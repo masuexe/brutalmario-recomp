@@ -19,7 +19,7 @@ placement.
 
 ## Evidence
 
-- `tools/qualify_demo11_sprites_free_two.py` passes.
+- `python3 tools/qualify_demo11_sprite_batches.py free-two` passes.
 - Whole-line audit: 941,481 changed bytes, zero unexpected.
 - Suite **71/71**; space budget passes.
 

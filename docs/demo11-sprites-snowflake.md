@@ -25,7 +25,7 @@ The capture then shows sprite `0x5A` on screen with four or more X
 positions and an active status. The fixture ROM hash is pinned in the
 capture receipt.
 
-- `tools/qualify_demo11_sprites_snowflake.py` passes.
+- `python3 tools/qualify_demo11_sprite_batches.py snowflake` passes.
 - Whole-line audit: 939,558 changed bytes, zero unexpected.
 - Suite **70/70**; space budget passes.
 
