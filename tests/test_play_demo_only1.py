@@ -100,7 +100,9 @@ class PracticeLauncherTests(unittest.TestCase):
         digest = hashlib.sha256(rom.read_bytes()).hexdigest()
         manifest = self.root / 'config/restorations' / (name + '.json')
         manifest.parent.mkdir(exist_ok=True)
-        manifest.write_text(json.dumps({'target': name, 'output': {
+        flags = {'demo11-native-pack-pilot': 'native_content', 'demo11-native-sprite9e': 'native_sprite'}
+        feature = {flags[name]: {}} if name in flags else {}
+        manifest.write_text(json.dumps({'schema': 1, 'id': name, **feature, 'target': name, 'output': {
             'size': len(rom.read_bytes()), 'sha256': digest}}))
         receipt = build / 'm1-build.json'
         receipt.write_text(json.dumps({
@@ -156,8 +158,9 @@ class PracticeLauncherTests(unittest.TestCase):
         pack.write_bytes(b'graphics payload')
         spec = {'pack_file': pack.name, 'payload': {
             'size': len(pack.read_bytes()), 'sha256': hashlib.sha256(pack.read_bytes()).hexdigest()}}
-        with patch.object(play, 'content_identity', return_value=content), \
-                patch.object(play, 'content_settings', return_value=(None, spec)):
+        with patch.object(play.native_runtime, 'ROOT', self.root), \
+                patch.object(play.native_runtime.native_content, 'identity', return_value=content), \
+                patch.object(play.native_runtime.native_content, 'settings', return_value=(None, spec)):
             _, execute, _ = self.invoke(['--restoration', name])
             self.assertEqual(execute.call_args.args[0], str(binary))
             sessions = list((self.root / 'local/play' / name / 'practice').iterdir())
@@ -169,7 +172,7 @@ class PracticeLauncherTests(unittest.TestCase):
     def test_native_pack_rejects_stale_runtime_identity(self):
         self.restoration_fixture('demo11-native-pack-pilot',
                                  'BrutalMarioDemo11NativePackPilotSNESRecomp')
-        with patch.object(play, 'content_identity', return_value={'test_manifest': 'new'}), \
+        with patch.object(play.native_runtime.native_content, 'identity', return_value={'test_manifest': 'new'}), \
                 self.assertRaises(SystemExit) as error:
             self.invoke(['--restoration', 'demo11-native-pack-pilot'])
         self.assertEqual(error.exception.code, 2)
@@ -182,17 +185,15 @@ class PracticeLauncherTests(unittest.TestCase):
         data = json.loads(receipt.read_text())
         data['native_content'] = feature
         receipt.write_text(json.dumps(data))
-        with patch.object(play, 'content_identity', return_value=None), \
-                patch.object(play, 'sprite_identity', return_value=feature), \
-                patch.object(play, 'sprite_environment') as configure:
+        with patch.object(play.native_runtime.native_sprite, 'identity', return_value=feature), \
+                patch.object(play.native_runtime.native_sprite, 'environment') as configure:
             _, execute, _ = self.invoke(['--restoration', name, '--room', '0x97'])
             self.assertEqual(execute.call_args.args[0], str(binary))
             self.assertEqual(configure.call_args.args[0], name)
 
     def test_native_sprite_rejects_stale_feature_before_creating_session(self):
         self.restoration_fixture('demo11-native-sprite9e', 'BrutalMarioDemo11NativeSprite9ESNESRecomp')
-        with patch.object(play, 'content_identity', return_value=None), \
-                patch.object(play, 'sprite_identity', return_value={'kind': 'new'}), \
+        with patch.object(play.native_runtime.native_sprite, 'identity', return_value={'kind': 'new'}), \
                 self.assertRaises(SystemExit) as error:
             self.invoke(['--restoration', 'demo11-native-sprite9e', '--room', '0x97'])
         self.assertEqual(error.exception.code, 2)

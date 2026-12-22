@@ -10,6 +10,7 @@ if str(ROOT / "tools") not in sys.path:
 
 import build_smw_delta
 import native_sprite_gap
+from restoration_targets import RESTORATIONS
 from restore_star_world_1 import graphics_pointer, lorom, lz2, pointer_offset, sha, write_verified
 
 PARENT = "demo11-native-product-r44"
@@ -279,6 +280,7 @@ def prepare() -> None:
 
     cfg = json.loads(json.dumps(parent_cfg))
     cfg["id"] = TARGET
+    cfg["target"] = RESTORATIONS[TARGET]["title"]
     cfg["base_restoration"] = PARENT
     cfg["base_output"] = {"size": 4194304, "sha256": R44_SHA}
     cfg["parent_restoration"] = PARENT

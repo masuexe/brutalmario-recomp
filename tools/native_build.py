@@ -38,10 +38,14 @@ def inputs(target, build, *, windows=False):
     paths = [
         ROOT / 'config/restorations' / (target + '.json'),
         ROOT / 'config/runtime-patches.json', ROOT / 'config/upstreams.json',
-        ROOT / 'tools/m1.py', ROOT / 'tools/native_build.py', exp / 'CMakeLists.txt', exp / 'rom_identity.txt',
+        ROOT / 'tools/m1.py', ROOT / 'tools/native_build.py', ROOT / 'tools/native_runtime.py',
+        exp / 'CMakeLists.txt', exp / 'rom_identity.txt',
         build / 'build.ninja', build / 'CMakeFiles/rules.ninja',
         build / 'snesrecomp_rom_identity/snesrecomp_rom_identity.h',
     ]
+    cfg = json.loads(paths[0].read_text())
+    if 'music_region_pack' in cfg:
+        paths.append(ROOT / cfg['music_region_pack']['manifest'])
     roots = [ROOT / 'recomp', ROOT / 'local/runtime', ROOT / 'local/native-content-runtime' / target,
              exp / 'src', exp / 'recomp', upstream / 'runner/src', upstream / 'third_party']
     if windows:

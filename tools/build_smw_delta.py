@@ -129,59 +129,14 @@ def encode_stream(target: bytes, base: bytes, index: dict[bytes, list[int]]) -> 
 
 
 def collect_target_packs(target: str) -> list[dict]:
-    """Collect ALL runtime packs for a target (sprite_gap + music_region + sprite_graphics)."""
-    import native_sprite_gap
-    import native_sprite_graphics
-
-    cfg = json.loads((ROOT / "config/restorations" / f"{target}.json").read_text())
-    rest_dir = ROOT / "local/restoration" / target
-    entries: list[dict] = []
-
-    for p in native_sprite_gap.packs(target):
-        path = rest_dir / p["pack_file"]
-        data = path.read_bytes()
-        if len(data) != p["size"] or sha256_bytes(data) != p["sha256"]:
-            raise ValueError(f"pack mismatch for {p['variable']}: {path}")
-        entries.append({
-            "variable": p["variable"],
-            "pack_file": p["pack_file"],
-            "rel_path": f"data/packs/{p['pack_file']}",
-            "size": p["size"],
-            "sha256": p["sha256"],
-            "source_path": path,
-        })
-
-    region = cfg.get("music_region_pack")
-    if region:
-        path = rest_dir / region["pack_file"]
-        data = path.read_bytes()
-        if len(data) != region["pack_size"] or sha256_bytes(data) != region["pack_sha256"]:
-            raise ValueError(f"music region pack mismatch: {path}")
-        entries.append({
-            "variable": "BM_NATIVE_CONTENT_PACK",
-            "pack_file": region["pack_file"],
-            "rel_path": f"data/packs/{region['pack_file']}",
-            "size": region["pack_size"],
-            "sha256": region["pack_sha256"],
-            "source_path": path,
-        })
-
-    for p in native_sprite_graphics.packs(target):
-        path = rest_dir / p["pack_file"]
-        data = path.read_bytes()
-        if len(data) != p["size"] or sha256_bytes(data) != p["sha256"]:
-            raise ValueError(f"sprite graphics pack mismatch for {p['variable']}: {path}")
-        entries.append({
-            "variable": p["variable"],
-            "pack_file": p["pack_file"],
-            "rel_path": f"data/packs/{p['pack_file']}",
-            "size": p["size"],
-            "sha256": p["sha256"],
-            "source_path": path,
-        })
-
-    # Deduplicate files if two variables ever alias the same pack_file while preserving all variables
-    return entries
+    """Map the same verified inputs used by the host to bundle-relative paths."""
+    from native_runtime import verified_product_packs
+    return [
+        dict(variable=pack["variable"], pack_file=pack["pack_file"],
+             rel_path=f"data/packs/{pack['pack_file']}", size=pack["size"],
+             sha256=pack["sha256"], source_path=path)
+        for pack, path in verified_product_packs(target)
+    ]
 
 
 def build_patch_bytes(target: str, base_rom_path: Path) -> tuple[bytes, dict]:

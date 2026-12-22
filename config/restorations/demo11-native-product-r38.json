@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "demo11-native-product-r38",
-  "target": "Brutal Mario Demo11 Product R25",
+  "target": "Brutal Mario Demo11 Product R38",
   "recipient": "demo-1-1",
   "donor": "cheap-demo",
   "base_restoration": "demo11-native-product-r22",
@@ -229,7 +229,7 @@
     ],
     "pack_size": 8999,
     "pack_sha256": "aa44e8ca1426f24a9390c0339a94327f8cdb6fd09fc86ba1d849aebe3e6e8fef",
-    "manifest": "config/native-content/product-r19-music.json"
+    "manifest": "config/native-content/product-music-r37.json"
   },
   "output": {
     "size": 4194304,

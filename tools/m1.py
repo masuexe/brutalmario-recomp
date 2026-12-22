@@ -18,13 +18,7 @@ import time
 
 from prepare_rom import verify
 from runtime_patches import configure_runtime, patch_plan
-from native_content import identity as content_identity, configure as configure_content
-from native_sprite import identity as sprite_identity, configure as configure_sprite, environment as sprite_environment
-from native_seven import identity as seven_identity, configure as configure_seven, environment as seven_environment
-from native_mazo import identity as mazo_identity, configure as configure_mazo, environment as mazo_environment
-from native_sprite_gap import (identity as gap_identity, configure as configure_gap,
-                               environment as gap_environment)
-from native_seven_child import identity as child_identity, configure as configure_child, environment as child_environment
+import native_runtime
 from generator_patches import identity as generator_identity, prepare as prepare_generator
 from restoration_targets import RESTORATIONS
 import native_build
@@ -182,29 +176,47 @@ def install_native_enhancements():
         cmake.write_text(cmake_src)
 
 
-def analysis_identity():
-    cfg = EXPERIMENT / 'recomp'
+def analysis_identity(target, experiment, rom):
+    cfg = experiment / 'recomp'
     files = sorted(cfg.glob('bank*.cfg')) + [cfg / 'symbols.toml']
-    generated = EXPERIMENT / 'src/gen'
+    generated = experiment / 'src/gen'
     result = {
         'generated_sources': {p.name: hashlib.sha256(p.read_bytes()).hexdigest()
                               for p in sorted(generated.iterdir())
                               if p.suffix in ('.c', '.h')},
-        'generator': generator_identity(TARGET_ID),
+        'generator': generator_identity(target),
         'inputs': {p.name: hashlib.sha256(p.read_bytes()).hexdigest()
                    for p in files if p.is_file()},
         'program_manifest_sha256': hashlib.sha256(
-            (EXPERIMENT / 'src/gen/program_manifest.json').read_bytes()).hexdigest(),
+            (experiment / 'src/gen/program_manifest.json').read_bytes()).hexdigest(),
     }
-    if TARGET_ID in RESTORATIONS:
-        result['rom_sha256'] = hashlib.sha256(ROM.read_bytes()).hexdigest()
+    if target in RESTORATIONS:
+        result['rom_sha256'] = hashlib.sha256(rom.read_bytes()).hexdigest()
     return result
 
 
+def verify_generation(target, experiment, rom):
+    if generator_identity(target) is not None or target in RESTORATIONS:
+        generation_receipt = experiment / 'recomp/generation.json'
+        if (not generation_receipt.is_file() or
+                json.loads(generation_receipt.read_text()) != analysis_identity(target, experiment, rom)):
+            raise ValueError('generator policy or generated sources changed; run tools/m1.py generate first')
+    owned_symbols = ROOT / 'recomp/targets' / target / 'symbols.toml'
+    if (owned_symbols.is_file() and
+            owned_symbols.read_bytes() != (experiment / 'recomp/symbols.toml').read_bytes()):
+        raise ValueError('analysis symbols changed; run tools/m1.py generate for this target first')
+
+
 def pins_check():
-    pins = json.loads((ROOT / 'config/upstreams.json').read_text())
     inputs = json.loads(INPUT_MANIFEST.read_text())
+    if not ROM.is_file() and TARGET_ID in RESTORATIONS:
+        raise ValueError(f'missing {ROM}. Run tools/native_preflight.py --target {TARGET_ID} for the input list')
     verify(ROM.read_bytes(), inputs['output'], 'target ROM')
+    return verify_upstreams()
+
+
+def verify_upstreams():
+    pins = json.loads((ROOT / 'config/upstreams.json').read_text())
     for label, pin in pins['repositories'].items():
         directory = ROOT / pin['local_path']
         actual = subprocess.check_output(['git', '-C', str(directory), 'rev-parse', 'HEAD'], text=True).strip()
@@ -287,28 +299,15 @@ def main():
         parser.error('--renderer applies only to the native stage')
     pins = pins_check()
     runtime_patches = patch_plan()
-    native_sprite = sprite_identity(args.target)
-    native_mazo = mazo_identity(args.target)
-    native_gap = gap_identity(args.target)
-    native_seven = None if (native_mazo or native_gap) else seven_identity(args.target)
-    native_child = child_identity(args.target)
-    native_content = (content_identity(args.target) or native_sprite or native_seven or
-                      native_child or native_mazo or native_gap)
+    provider = native_runtime.provider(args.target)
+    native_content = provider.identity(args.target) if provider else None
     if native_content and args.stage == 'reference':
         parser.error('this content target requires the native PC runtime')
     generator_identity(args.target)
     if args.target in RESTORATIONS and args.stage in ('generate', 'build', 'native'):
         verify_scaffold_rom(EXPERIMENT, ROM)
     if args.stage in ('build', 'native'):
-        if generator_identity(args.target) is not None or args.target in RESTORATIONS:
-            generation_receipt = EXPERIMENT / 'recomp/generation.json'
-            if (not generation_receipt.is_file() or
-                    json.loads(generation_receipt.read_text()) != analysis_identity()):
-                raise ValueError('generator policy or generated sources changed; run tools/m1.py generate first')
-        owned_symbols = ROOT / 'recomp/targets' / args.target / 'symbols.toml'
-        if (owned_symbols.is_file() and
-                owned_symbols.read_bytes() != (EXPERIMENT / 'recomp/symbols.toml').read_bytes()):
-            raise ValueError('analysis symbols changed; run tools/m1.py generate for this target first')
+        verify_generation(args.target, EXPERIMENT, ROM)
     enhanced = args.target in RESTORATIONS and json.loads(INPUT_MANIFEST.read_text()).get('native_enhancements')
     if args.stage == 'native':
         receipt_path = BUILD / 'm1-build.json'
@@ -326,7 +325,7 @@ def main():
                 build_receipt['binary_sha256'] != binary_sha or
                 build_receipt.get('audio_diagnostics', False) != args.audio or
                 (build_receipt.get('analysis') is not None and
-                 build_receipt['analysis'] != analysis_identity())):
+                 build_receipt['analysis'] != analysis_identity(args.target, EXPERIMENT, ROM))):
             raise ValueError('binary does not match the current runtime patch receipt; rebuild first')
     reports = ROOT / 'local/reports'
     if args.target != 'demo-1-1':
@@ -361,17 +360,12 @@ def main():
         for name in ('main.c', 'game_rtl.c', 'host_contract.c'):
             command.extend(['--source-root', EXPERIMENT / 'src' / name])
         run(command, log=reports / 'emission-repeat.log', memory_gib=4)
-        (cfg / 'generation.json').write_text(json.dumps(analysis_identity(), indent=2) + '\n')
+        (cfg / 'generation.json').write_text(json.dumps(analysis_identity(args.target, EXPERIMENT, ROM), indent=2) + '\n')
     elif args.stage == 'build':
         install_metrics()
         configure_runtime(EXPERIMENT, TARGET)
-        configure_content(EXPERIMENT, TARGET, args.target)
-        configure_sprite(EXPERIMENT, TARGET, args.target)
-        if native_seven:
-            configure_seven(EXPERIMENT, TARGET, args.target)
-        configure_child(EXPERIMENT, TARGET, args.target)
-        configure_mazo(EXPERIMENT, TARGET, args.target)
-        configure_gap(EXPERIMENT, TARGET, args.target)
+        if provider:
+            provider.configure(EXPERIMENT, TARGET, args.target)
         # Diagnostic only: log the first read of every ROM address so a capture
         # can show which stream feeds a graphics buffer. Off unless asked.
         if os.environ.get('BM_DIAG_ROM_TRACE') == '1':
@@ -478,7 +472,7 @@ def main():
             'runtime_patches': runtime_patches,
             'native_content': native_content,
             'audio_diagnostics': args.audio,
-            'analysis': analysis_identity(),
+            'analysis': analysis_identity(args.target, EXPERIMENT, ROM),
         }, indent=2) + '\n')
     else:
         name = args.capture or args.stage + '-' + datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')
@@ -524,22 +518,7 @@ def main():
             if SEPARATE_ECHO:
                 env.setdefault('SNESRECOMP_SEPARATE_ECHO', '1')
             env.setdefault('SNESRECOMP_APU_MASTER_CLOCK', '1')
-            if native_child:
-                child_environment(args.target, env)
-            elif native_mazo:
-                mazo_environment(args.target, env)
-            elif native_gap:
-                gap_environment(args.target, env)
-            elif native_seven:
-                seven_environment(args.target, env)
-            elif native_sprite:
-                sprite_environment(args.target, env)
-            elif native_content:
-                from native_content import settings
-                spec = settings(args.target)[1]
-                pack = ROOT / 'local/restoration' / args.target / spec['pack_file']
-                verify(pack.read_bytes(), spec['payload'], 'native external pack')
-                env['BM_NATIVE_CONTENT_PACK'] = str(pack)
+            native_runtime.mount(provider, args.target, env)
             if args.interpreter_only:
                 manifest = json.loads((EXPERIMENT / 'src/gen/program_manifest.json').read_text())
                 pcs = {int(key.split(':')[0], 16) for key in manifest['nodes']}
@@ -572,7 +551,7 @@ def main():
             'audio_device_rate_override': args.audio_device_rate,
             'separate_echo_compatibility': env.get('SNESRECOMP_SEPARATE_ECHO', '0'),
             'apu_master_clock_override': env.get('SNESRECOMP_APU_MASTER_CLOCK', '0'),
-            'analysis': analysis_identity() if args.stage == 'native' else None,
+            'analysis': analysis_identity(args.target, EXPERIMENT, ROM) if args.stage == 'native' else None,
             'boot_instruction_trace': env.get('M1_BOOT_TRACE'),
             'instruction_trace_frames': env.get('M1_TRACE_FRAMES'),
             'reference_core_options': env.get('SNESREF_CORE_OPTIONS', 'defaults'),

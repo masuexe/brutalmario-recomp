@@ -126,10 +126,8 @@ def build_script(**options):
 
 def pack_environment(target):
     """Return the content pack variables for one target."""
-    import native_sprite_gap
-    directory = ROOT / 'local/restoration' / target
-    return {pack['variable']: win(directory / pack['pack_file'])
-            for pack in native_sprite_gap.packs(target)}
+    from native_runtime import verified_product_packs
+    return {pack['variable']: win(path) for pack, path in verified_product_packs(target)}
 
 
 def launch_command(executable, rom, script_path, config):
