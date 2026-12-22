@@ -51,7 +51,7 @@ the ported code runs. The intended look needs a user check.
 
 | Base | Candidate |
 | --- | --- |
-| ![base](local/reports/sprite-w234-03A-before.png) | ![candidate](local/reports/sprite-w234-03A-after.png) |
+| `local/reports/sprite-w234-03A-before.png` | `local/reports/sprite-w234-03A-after.png` |
 
 ## Checks
 

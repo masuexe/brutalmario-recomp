@@ -1,5 +1,9 @@
 # Windows practice cheats and the ROM identity rewrite
 
+This historical workflow uses the r14 bundle. For current r52 play, use
+the Windows ZIP built by the [Public Beta packager](../README.md#build-and-test).
+An identity rewrite does not update compiled game logic.
+
 ## Purpose
 
 This document records how to start the native product on Windows with the same

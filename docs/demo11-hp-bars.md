@@ -117,3 +117,51 @@ The qualifier requires the named captures; it refuses mismatched identities.
 Use `tools/m1.py reference` or `native` with the tracked `demo11-hp-*` inputs to create fresh captures.
 The donor BC input uses a room-exit fixture because donor translevel `0x83` loads a different room.
 A numeric translevel match alone does not identify matching content.
+
+## Additional room checks on 2026-10-26
+
+All three recipes repoint the `$00:8DE1` hook. The routine calls the shim at
+`$3E:A008` and extends the previous room list, initially `0xBC` and `0xCC`.
+In game mode `0x14` with a nonzero `$7F:FFDF` flag it uploads the 16 characters
+at `$7F:FFE0..FFEF` to VRAM word `$5028`. DMA channel 1 writes only `VMDATAL`,
+preserving the attribute bytes.
+
+Each capture showed a populated row and a HUD change. The gameplay field
+matched its base byte for byte. The whole-line audits found no unexpected
+changes and each space check passed. These checks cover room entry only.
+
+| Added room | RATS header | Routine | Bytes | Entry fixture | Changed bytes | Suite |
+| --- | --- | --- | ---: | --- | ---: | ---: |
+| `0x128` | `$40:2300` | `$40:2308` | 88 | Map `0x04C` | 889,012 | 63/63 |
+| `0x146` | `$40:2400` | `$40:2408` | 93 | Map `0x06A` | 889,105 | 64/64 |
+| `0xCF` | `$40:2500` | `$40:2508` | 98 | Forced room exit | 930,252 | 68/68 |
+
+### Room 0x128
+
+The player reported a missing HP bar despite the populated legacy row.
+
+- Recipe `demo11-hp-room128` passed `tools/qualify_demo11_hp_room128.py`.
+- Base `demo11-sprites-cc`
+- ROM `d41eda4d1014f1796164fff5490ee840ed81908379c8b14f618c5e39f1b909a9`
+- Native binary `f3975d6ff4bbc02fabc3a84ae253c5e3c4cbfe75bf10875a6e5b22ec277b73d6`
+
+### Room 0x146
+
+At this checkpoint the scan found five captured rooms with the flag and a
+nonempty row. The fuel shim covered `0x009` and the HP routines covered
+`0xBC`, `0xCC`, `0x128` and `0x146`. The scan excluded unvisited rooms.
+
+- Recipe `demo11-hp-room146` passed `tools/qualify_demo11_hp_room146.py`.
+- Base `demo11-hp-room128`
+- ROM `616074b46151499792991d0728f0e10b88f3dc06896dac0a74c7e7e09b36f8f7`
+- Native binary `a831eeebd523a4422f263c7d4e5a3b28a4339a77ed7ed6855d3c94cb5bcefbd0`
+
+### Room 0xCF
+
+A later player report identified another missing bar. The forced exit
+verified the upload. Manual acceptance was pending at this checkpoint.
+
+- Recipe `demo11-hp-roomcf` passed `tools/qualify_demo11_hp_roomcf.py`.
+- Base `demo11-sprites-remaining-free`
+- ROM `925b004a02d195a6d12cc14220aa79ab1d88eae1e05236d519acfbf0e85e2aff`
+- Native binary `476247ce0671bc8bf6b4b5f389a7bdc9dafde4993901efa689bd107789eb1558`

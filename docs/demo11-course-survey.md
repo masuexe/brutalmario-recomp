@@ -122,21 +122,21 @@ Room `0x173` layer-1 data matches 7hero room `0x173` and demoOnly1 room
 `0x173` exactly. Both new-family builds leave the room unplayable, so the
 legacy donors are the only resource source.
 
-The [music batch A and fix batch B candidates](demo11-course-batch-a.md) now
+The [music batch A and fix batch B candidates](demo11-course-batches.md#batches-a-and-b) now
 fix three stalled translevels: `01E` and `043` with music only, and `038`
 with music and graphics. Their captures reach gameplay on reference and native.
 
-The [music batch C and fix batch D candidates](demo11-course-batch-c.md) add
+The [music batch C and fix batch D candidates](demo11-course-batches.md#batches-c-and-d) add
 songs `55`-`57` and five more graphics IDs. They fix `04B`, `0A5`, `00E`,
 `01F` and `06D`.
 
-The [graphics fix batches E and F](demo11-course-batch-e.md) add sixteen more
+The [graphics fix batches E and F](demo11-course-batches.md#batches-e-and-f) add sixteen more
 graphics IDs. They fix `080`, `081` and `068`.
 
-The [music batch G](demo11-course-batch-g.md) uses raw legacy group slices for
+The [music batch G](demo11-course-batches.md#batch-g) uses raw legacy group slices for
 songs with unreviewed commands. It fixes `02B`, `02F` and `06C`.
 
-The [graphics fix batches H and I](demo11-course-batch-h.md) port sixteen more
+The [graphics fix batches H and I](demo11-course-batches.md#batches-h-and-i) port sixteen more
 graphics IDs. They fix `027`, `03A`, `040`, `051` and `066`, and reach
 gameplay on `018` and `01B`.
 
@@ -155,12 +155,12 @@ The chain improves 22 reviewed translevels and removes 27 stalls in total. The
 51 remaining stalls need the low ids (`02`, `03`, `05`, `06`, `1A`),
 song `6D`, or graphics that are not ported yet.
 
-The [music batch J and graphics batches K1-M](demo11-course-batch-j.md) add
+The [music batch J and graphics batches K1-M](demo11-course-batches.md#batches-j-through-m) add
 five more legacy songs and 21 graphics IDs. They fix `00D`, `01A`, `02C`,
 `034`, `03C`, `048`, `04E`, `055`, `056`, `062`, `06F` and
 `070`.
 
-The [music batch N and graphics batches O1/O2](demo11-course-batch-n.md)
+The [music batch N and graphics batches O1/O2](demo11-course-batches.md#batches-n-and-o)
 resolve the low-id blocker. The engine plays its own built-in song for those
 ids; a valid payload only satisfies the upload handshake. All 39 remaining
 chain stalls now reach gameplay.
@@ -225,7 +225,7 @@ receipts and the result classes. The suite now reports **43/43**.
 
 The chain end leaves some extended graphics slots empty. The base Demo 1-1 ROM
 has 190 unique empty slots across 111 room headers, so empty slots are normal in
-this game. The [graphics batch P](demo11-course-batch-p.md) reduces the chain
+this game. The [graphics batch P](demo11-course-batches.md#batch-p) reduces the chain
 end to 88 unique empty slots across 53 room headers.
 
 No room that stalled on the head has an empty slot anymore. The 53 remaining
