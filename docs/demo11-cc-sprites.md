@@ -33,7 +33,7 @@ and then stop (status 0). After the batch they stay active (status 8) and the
 room frame shows the additional object next to Mario. The HP HUD region is
 byte-identical between the two captures, so the HP-bar recipe is untouched.
 
-- `tools/qualify_demo11_sprites_cc.py` passes.
+- `python3 tools/qualify_demo11_sprite_batches.py cc` passes.
 - Whole-line audit: 888,924 changed bytes, zero unexpected.
 - Suite **62/62**; space budget passes.
 
@@ -61,11 +61,12 @@ default record. The CC boss sprites `0x63` and `0x65` already use
 ### Evidence
 
 A room-exit fixture enters room `0xDA` from the level `0x15F` corridor.
-The sprite number list contains `0x69` before and after the batch.
+Sprite `0x69` starts in status 8 in both captures. At the later sample
+it stops in the base (status 0) and stays active in the port (status 8).
 The room frame changes (554 pixels at entry, 1109 pixels later).
 The HUD region stays identical. A yellow creature appears next to Mario.
 
-- `tools/qualify_demo11_sprites_cc_lobby.py` passes.
+- `python3 tools/qualify_demo11_sprite_batches.py cc-lobby` passes.
 - Whole-line audit: 890,311 changed bytes, zero unexpected.
 - Suite **65/65**; space budget passes.
 
@@ -104,12 +105,14 @@ same pixels before and after the move.
 
 ### Evidence
 
-Room-exit fixtures enter rooms `0xCD`, `0xD3`, `0xD8`, `0xC4` and
-`0xC1`. The room frames change after the batch. The HUD region stays
-identical. Room `0xCD` uses game mode `0x12`; its frame does not change
-in the captured window. The other four rooms change in the gameplay field.
+The qualifier compares the entry frame for room `0xC1` and the later frame
+for `0xD3`, `0xD8` and `0xC4`. Each selected frame changes in the gameplay
+field and keeps the same HUD. In the 2026-12-22 replay, the earlier
+`0xC4` frame differed by 138 HUD pixels. The HUD comparison applies only
+to the later sample there. Room `0xCD` stayed in mode `0x12` and showed
+no frame change. It is outside the four room checks.
 
-- `tools/qualify_demo11_sprites_cc_lobby_full.py` passes.
+- `python3 tools/qualify_demo11_sprite_batches.py cc-lobby-full` passes.
 - Whole-line audit: 922,380 changed bytes, zero unexpected.
 - Suite **66/66**; space budget passes.
 

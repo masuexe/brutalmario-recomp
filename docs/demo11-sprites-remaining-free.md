@@ -23,10 +23,15 @@ Room-exit fixtures enter rooms `0x66`, `0x89`, `0x62`, `0x7C`,
 Rooms `0x89`, `0x62`, `0x96` and `0x7C` change.
 The room frame shows the ported sprites. Rooms `0x89`, `0x62` and `0x96`
 keep an identical HUD. Room `0x7C` changes its HUD because sprite `0x6D`
-owns HUD content there. The other sampled rooms stay unchanged because the
-sprite is idle or off screen in the capture window.
+owns HUD content there. The qualifier compares the entry frame in `0x96`
+and the later frame in `0x89`, `0x62` and `0x7C`.
 
-- `tools/qualify_demo11_sprites_remaining_free.py` passes.
+The 2026-12-22 replay reproduced the archived WRAM and frame dumps for
+all nine pairs. The five other pairs showed no frame difference. Rooms
+`0x9C` and `0xA0` stayed in transition, and `0xA7` reached gameplay only
+at the later sample. These controls do not establish sprite activity.
+
+- `python3 tools/qualify_demo11_sprite_batches.py remaining-free` passes.
 - Whole-line audit: 930,155 changed bytes, zero unexpected.
 - Suite **67/67**; space budget passes.
 
