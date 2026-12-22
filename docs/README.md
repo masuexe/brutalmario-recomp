@@ -10,7 +10,7 @@ to individual targets. Check their recorded identities before reusing a result.
 | Restore content | [Roadmap](content-restoration.md) · [Native expansion](native-content-expansion.md) · [Routes](walkthrough-reference.md) |
 | Identify music | [Version mapping](music-mapping.md) · [External music packs](native-region-packs.md) |
 | Revisit Demo 1-1 | [Course survey](demo11-course-survey.md) · [Music and graphics batches](demo11-course-batches.md) · [Sprite relocations](demo11-sprites-blocked.md) · [CC actors](demo11-cc-sprites.md) · [HP bars](demo11-hp-bars.md) |
-| Maintain local files | [Capture storage](storage-maintenance.md) · [Fixture recovery](native-launch-play.md#historical-test-inputs) |
+| Maintain local files | [Save backups and recovery](rollback.md) · [Capture storage](storage-maintenance.md) · [Fixture recovery](native-launch-play.md#historical-test-inputs) |
 | Inspect historical Windows builds | [r14 product tool](product-tool.md) · [Legacy practice launcher](windows-practice-cheats.md) |
 
 ## Source inventory

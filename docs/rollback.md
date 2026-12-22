@@ -1,22 +1,47 @@
-# Rollback: reverting a content migration
+# Back up saves and recover a build
 
-Date 2026-10-23. Written before replacing World 1-1's layout with Demo 1-1's newer
-version, so the current state can be recovered two independent ways.
+## Save snapshot
 
-## Two independent rollback routes
+Close sessions that write to the profiles being backed up. Run this from
+the repository root before archiving an old build.
 
-1. **Rebuild from pinned inputs.** Every restoration is a reviewed recipe whose base,
-   donor and output are hash-pinned. Re-running the chain reproduces the exact bytes
-   without any backup:
+```sh
+python3 tools/backup_state.py --saves-only --label before-archive
+```
 
-       python3 -c "import sys; sys.path.insert(0,'tools'); import restore_star_world_1 as R; R.prepare('<target>')"
+The snapshot mirrors the root `saves/` directory and every `saves/` directory
+under `local/play`, `local/build` and `local/build-windows`. It includes backups
+and nested practice sessions even when a build has no ROM or receipt. Back up
+custom play directories elsewhere and standalone installations separately.
+The scan rejects symlinks in the searched trees.
 
-   Targets form a chain via `base_restoration`, so rebuilding the head rebuilds each
-   ancestor it depends on.
-2. **Restore the file snapshot.** `tools/backup_state.py --label <name>` copies every
-   recipe-backed ROM, the native build receipts and binaries, and the practice-save
-   tree into `local/backups/<label>-<timestamp>/`, with a `manifest.json` of SHA-256
-   identities and the git HEAD at snapshot time.
+Use the printed directory under `local/backups/`. Check the printed SHA-256
+of `manifest.json` before recovery. The `profiles` keys are original paths
+relative to the repository. Each record gives the snapshot path, size and
+SHA-256. A failed backup can leave a partial directory. Only use a snapshot
+from a successful run with a matching manifest.
+
+For a restore test, copy `profiles/` from a saves-only snapshot to an empty
+directory. Check each file against the recorded size and digest. To load
+one profile, pass the restored parent of its `saves/` directory to
+`tools/play_native_target.py --play-dir` with the matching target. Work on
+a copy so the game cannot change the backup or overwrite newer progress.
+These snapshots stay on the same machine. Keep a separate copy for disk
+failure recovery.
+
+## Build recovery
+
+Omit `--saves-only` to also snapshot available recipe-backed ROMs, native
+build receipts, binaries and the entire practice tree. Full snapshots keep
+the practice tree under `saves/`. Use each profile record's `path` to locate
+the saved bytes. Keep the matching packs, patches and source inputs separately.
+
+Use the [active preparation workflow](content-restoration.md#active-product-inputs)
+for the current product. Older targets may require a [historical replay](content-restoration.md#preparing-products-r47-through-r52).
+Before archiving, retain accepted baselines and check for tests that read
+the old host or receipt. Preserve the original layout in the archive.
+Restore into an isolated workspace, verify the identities and run the
+target's qualifier before relying on the build.
 
 ## Snapshot taken before the 1-1 migration
 
@@ -28,19 +53,3 @@ version, so the current state can be recovered two independent ways.
 | Git HEAD | `b08067bfd37ac2176d95be041ca10c1f5a0dd182` |
 | Head target | `demo11-extra-graphics` |
 | Head binary SHA-256 (prefix) | `3520b3a1622fbcc2` |
-
-Backups live under gitignored `local/`, so they are machine-local: the durable
-guarantee is route 1, and the snapshot is the convenient one.
-
-## To revert after a migration
-
-1. Identify the pre-migration head target from this table.
-2. Either rebuild it (route 1) or copy its `roms/<target>.sfc` back to
-   `local/restoration/<target>/rom.sfc` and its binary back to
-   `local/build/<target>/` (route 2).
-3. Verify the restored ROM against the manifest entry.
-4. Re-run the target's qualifier (`tools/qualify_*.py`) and the unit suite.
-5. Play the restored build: `python3 tools/play_demo_only1.py --restoration <target> --show-location`.
-
-A migration is only ever appended as a **descendant** target, so reverting is
-choosing the ancestor; no committed recipe or pinned input is destroyed by it.
