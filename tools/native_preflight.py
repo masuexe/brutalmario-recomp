@@ -104,7 +104,7 @@ def inspect(target, stage, from_target=None, base_rom=None, patch=None):
         report["source"] = "BMPT" if active else "history"
         report["steps"] = [target] if active else [cfg["id"] for _, cfg in plan.steps]
         for path, (label, pin) in plan.inputs.items():
-            check(label, path, pin, base=active and path == plan.base)
+            check(label, path, pin, base=path == plan.base)
         if not issues:
             attempt("product preparation", plan.validate)
     elif stage == "build":

@@ -35,14 +35,14 @@ entry and the delta round trip. It also checks the all-levels cheat and the
 Special Zone warp on temporary profiles. Listening quality and unassisted
 completion remain separate checks.
 
-## Preparing products r42 through r52
+## Preparing products r41 through r52
 
 Historical replay remains available through `--from-target`. To prepare
 r52 from r51 explicitly, pass `--from-target demo11-native-product-r51`.
-The following example produces r42 through r52 from a prepared r41 in a fresh workspace.
+The following example produces r41 through r52 from a prepared r40 in a fresh workspace.
 
 ```sh
-base=demo11-native-product-r41
+base=demo11-native-product-r40
 target=demo11-native-product-r52
 python3 tools/native_preflight.py --stage prepare --from-target "$base" --target "$target" &&
   python3 tools/prepare_product.py --from-target "$base" --target "$target"
@@ -50,7 +50,7 @@ python3 tools/native_preflight.py --stage prepare --from-target "$base" --target
 
 Append `--json` to the preflight command for the ordered steps, input
 paths and hashes. Use the same command for a single historical step.
-For r42 through r51, pass just the target to select its content parent.
+For r41 through r51, pass just the target to select its content parent.
 For r52, specify r51 explicitly so the command selects historical replay.
 
 ```sh
@@ -61,18 +61,23 @@ python3 tools/prepare_product.py --target demo11-native-product-r52 --from-targe
 Keep historical receipts in place. A different existing output or receipt
 requires an isolated destination.
 
-Starting from r41 requires 67 local inputs plus the tracked sources and
-pinned upstream cartridge code. The inputs are the r41 ROM, 62 packs
-and four official donor images (demoOnly1, Boss, cheap_demo and Demo 7).
+Replaying r40 through r52 requires 68 input files plus the tracked sources
+and pinned upstream cartridge code. Supply the r40 ROM, 62 packs, four
+official donor images (demoOnly1, Boss, cheap_demo and Demo 7) and the
+same US SMW base used for active preparation. To select another location
+for this base, add `--base-rom PATH` to both commands. The digest covers
+the body after removing any 512-byte copier header. Historical replay
+accepts this option only when building r41. Starting from r41 still
+requires 67 inputs and skips the US base.
+
 The preflight lists the exact sources. If a donor is absent under
 `local/content-versions/<name>/rom.sfc`, the same pinned image can be read
 from `local/roms/<name>.sfc`. A mismatched primary image fails validation.
 
-The r42 and r43 recipes record r22 as their common ROM ancestor.
+The r41 through r43 recipes record r22 as their common ROM ancestor.
 Historical replay checks that pin against the r22 recipe, then applies
-each sprite record patch to its verified content parent (r41 and r42,
-respectively). It needs no r22 image. The separate `--stage history`
-audit still follows the declared ROM ancestry and checks those images.
+each step to its verified content parent. It needs no r22 image. The separate
+`--stage history` audit follows the declared ROM ancestry and checks those images.
 
 The preparation tool checks every step in memory before writing outputs.
 Repeated runs leave matching files untouched. Starting at r43 still
@@ -83,6 +88,7 @@ ROM for the r49 language update. Starting at r46 still uses 73 inputs.
 
 | Step | Additional work |
 | --- | --- |
+| r41 | [Restore five vanilla tracks](#vanilla-smw-music-restoration-demo11-native-product-r41-2026-11-08) in the ROM and music pack. |
 | r42 | Install sprite 0A from cheap_demo for room 081 in bank 86. |
 | r43 | Install the Boss programs for sprites 6A and 8C in banks 87 and 88. |
 | r44 | Restore the 16 missing tiles in ExGFX 1B2 from demoOnly1. |
@@ -1870,6 +1876,14 @@ restored the light circle and terrain response.
 
 ## Vanilla SMW music restoration (`demo11-native-product-r41`, 2026-11-08)
 
+The first 12 patch records already apply to r40. The next two describe
+only the first 16 bytes of the new ROM blocks. The replay tool extracts
+the full songs from US SMW and splits the previous 6 KiB slot 1A
+allocation between 1A and 02. For the external pack, the recipe offsets
+are virtual ROM addresses. The file stores the blocks consecutively in
+manifest order. Slots 03, 05 and 06 start at file offsets 6144, 12288
+and 18432. Slots 4F, 07 and 08 retain their r40 bytes.
+
 The [vanilla SMW audio image checkpoint](vanilla-smw-audio-image.md) and
 [low-ID music note](demo11-low-id-music.md) document the restoration of the five
 vanilla Super Mario World music tracks into `demo11-native-product-r41`:
@@ -1877,10 +1891,10 @@ vanilla Super Mario World music tracks into `demo11-native-product-r41`:
 - Slot `02` (Overworld, vanilla `$18AA`, `2,321` B payload at `ARAM $5400`) is
   unaliased from Slot `4F` (`468008`) to `4DD008` (`0x26D000`).
 - Slot `03` (Water, vanilla `$16C6`, `1,063` B payload at `ARAM $5400`) replaces
-  the `r40` *Undersea Palace* substitute at `music-pack.bin` offset `2476352`.
+  the `r40` *Undersea Palace* substitute at virtual ROM offset `2476352`.
 - Slot `05` (Boss, vanilla `$13B0`, `1,150` B payload at `ARAM $5400`) and Slot
   `06` (Underground/Cave, vanilla `$1772`, `447` B payload at `ARAM $5400`)
-  replace the placeholder blocks at `music-pack.bin` offsets `2490368` and
+  replace the placeholder blocks at virtual ROM offsets `2490368` and
   `2530904`.
 - Slot `1A` (Bowser Phase 3, vanilla `$1B64`, `924` B payload at `ARAM $5400`)
   replaces the `4DCBF0` (`0x26CBE8`) STAR block.

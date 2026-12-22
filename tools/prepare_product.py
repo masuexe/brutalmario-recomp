@@ -24,17 +24,17 @@ def add_input_options(parser):
 def plan(target, from_target=None, base_rom=None, patch=None):
     if target == ACTIVE_PRODUCT and from_target is None:
         return ActivePreparation(base_rom, patch)
-    if base_rom is not None or patch is not None:
-        raise ValueError("--base-rom and --patch apply only to the active product without --from-target")
+    if patch is not None:
+        raise ValueError("--patch applies only to the active product without --from-target")
     from product_history import Preparation
-    return Preparation(target, from_target)
+    return Preparation(target, from_target, base_rom)
 
 
 class ActivePreparation:
     """Reconstruct the release assets without consulting any previous product."""
 
     def __init__(self, base_rom=None, patch=None):
-        self.base = base_rom or ROOT.parent / "roms/Super Mario World (U) [!].smc"
+        self.base = base_rom or delta.DEFAULT_BASE_ROM
         self.patch = patch or ROOT / "local/inputs/active/brutalmario.bmpatch"
         self.directory = ROOT / "local/restoration" / ACTIVE_PRODUCT
         self.pin = json.loads((ROOT / "config/products/active.json").read_text())
