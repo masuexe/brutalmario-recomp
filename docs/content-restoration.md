@@ -35,14 +35,14 @@ entry and the delta round trip. It also checks the all-levels cheat and the
 Special Zone warp on temporary profiles. Listening quality and unassisted
 completion remain separate checks.
 
-## Preparing products r47 through r52
+## Preparing products r44 through r52
 
 Historical replay remains available through `--from-target`. To prepare
 r52 from r51 explicitly, pass `--from-target demo11-native-product-r51`.
-The following example produces r47 through r52 in a fresh workspace.
+The following example produces r44 through r52 from a prepared r43 in a fresh workspace.
 
 ```sh
-base=demo11-native-product-r46
+base=demo11-native-product-r43
 target=demo11-native-product-r52
 python3 tools/native_preflight.py --stage prepare --from-target "$base" --target "$target" &&
   python3 tools/prepare_product.py --from-target "$base" --target "$target"
@@ -50,7 +50,7 @@ python3 tools/native_preflight.py --stage prepare --from-target "$base" --target
 
 Append `--json` to the preflight command for the ordered steps, input
 paths and hashes. Use the same command for a single historical step.
-For r47 through r51, pass just the target to select its immediate parent.
+For r44 through r51, pass just the target to select its immediate parent.
 For r52, specify r51 explicitly so the command selects historical replay.
 
 ```sh
@@ -61,15 +61,24 @@ python3 tools/prepare_product.py --target demo11-native-product-r52 --from-targe
 Keep historical receipts in place. A different existing output or receipt
 requires an isolated destination.
 
-The full range needs 73 local assets alongside the tracked sources and
-pinned upstream cartridge code. They comprise the r46 ROM and 53 inherited
-packs, 16 external packs and three verified donor ROMs. The intermediate
-ROMs and both versions of the language packs are outputs. The two language
-audits supply the reviewed strings. Preparing a product leaves tracked
-recipes and symbol maps unchanged.
+Starting from r43 requires 70 local inputs plus the tracked sources and
+pinned upstream cartridge code. The inputs are the r43 ROM, 65 packs
+and four official donor images (demoOnly1, Boss, cheap_demo and Demo 7).
+The preflight lists the exact sources. If a donor is absent under
+`local/content-versions/<name>/rom.sfc`, the same pinned image can be read
+from `local/roms/<name>.sfc`. A mismatched primary image fails validation.
+
+The preparation tool checks every step before writing outputs. It uses
+the reviewed recipes in Git and leaves them and the symbol maps unchanged.
+The language steps retain the verified r46 graphics in memory when the
+same run builds r46. A replay starting at r47 or r48 needs a separate r46
+ROM for the r49 language update. Starting at r46 still uses 73 inputs.
 
 | Step | Additional work |
 | --- | --- |
+| r44 | Restore the 16 missing tiles in ExGFX 1B2 from demoOnly1. |
+| r45 | Verify eight ExGFX replacements, including five sets of tile additions and two missing pointers. |
+| r46 | Build the room 1C5 intro data and DMA routines. Check the song remapping and both language graphics. |
 | r47 | Generate the language packs from the r47 audit and Boss and r46 graphics. Verify the hooks and symbol map. |
 | r48 | Apply the three countdown graphics patches for room 116. |
 | r49 | Regenerate the language packs from the r49 audit using the same graphics sources. |
@@ -2047,8 +2056,8 @@ in `r43` and `demo-only-1`, but Room `0x134`'s Super GFX Bypass table (`$14:AD08
   `23c81a9ae6106d21facd642e54e1a6b9ec338c2f19ca1b03f06548198b14d529`) adds those
   exact 16 tiles from zero (`0` modified, `0` zeroed): sun (`AE,AF,BE,BF`),
   horizon glow (`CE,CF,DE,DF`), and moving snow/ice platform (`A8..AB,B8..BB`).
-- `tools/prepare_product_r44.py` extracts the `demo-only-1` stream into
-  `local/native-modules/exgfx-1b2-v1/exgfx-1b2.bin`, generates
+- `tools/prepare_product.py --target demo11-native-product-r44` extracts the `demo-only-1` stream into
+  `local/native-modules/exgfx-1b2-v1/exgfx-1b2.bin`, reads
   `config/restorations/demo11-native-product-r44.json` (with all 50 sprite-gap
   manifests frozen and `BM_EXGFX_1B2_PACK` mounted at `$D2:8000`), and patches
   the 3 bytes at `0x0A021E` from `38f22f` to `0080d2`.
@@ -2086,7 +2095,7 @@ in `r43` and `demo-only-1`, but Room `0x134`'s Super GFX Bypass table (`$14:AD08
     room usages: `0x0DA` (PC `0x07F70E`, restored from `boss` `$4A:94A6`) and `0x0BE`
     (PC `0x07F6BA`, restored from `demo-only-1` `$28:DCE8`).
 - **Recipe & pack**:
-  - `tools/prepare_product_r45.py`, `config/restorations/demo11-native-product-r45.json`
+  - `tools/prepare_product.py --target demo11-native-product-r45`, `config/restorations/demo11-native-product-r45.json`
     (descendant of `demo11-native-product-r44`, ROM `4,194,304` B, SHA-256
     `d13003a1e9a7c0a473f97af885a0740cdb40539d2b10b30c4f5fa676de7611e2`, exact 24-byte
     pointer diff across 8 slots).
@@ -2175,7 +2184,7 @@ in `r43` and `demo-only-1`, but Room `0x134`'s Super GFX Bypass table (`$14:AD08
   `0x239/0x23A/0x23C` and the Japanese `GFX 0x02A` font tiles needed by custom Sprite `0x00`'s
   opening story sequence (`0x1C5 -> 0x14B -> 0x14C -> 0x14D -> World 1 Overworld`).
 - **Recipe & packs**:
-  - `tools/prepare_product_r46.py`, `config/restorations/demo11-native-product-r46.json`
+  - `tools/prepare_product.py --target demo11-native-product-r46`, `config/restorations/demo11-native-product-r46.json`
     (descendant of `demo11-native-product-r45`, ROM `4,194,304` B, SHA-256
     `142ee768d1d5cd436a17d459719b30a02ba5dafaa79271b9d3c37da4965a0b7e`, exact `56`-byte
     diff across `15` patches).

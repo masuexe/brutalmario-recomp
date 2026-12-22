@@ -2,7 +2,6 @@
 import hashlib
 import json
 from pathlib import Path
-import re
 import sys
 import unittest
 
@@ -11,36 +10,28 @@ TOOLS_DIR = ROOT / "tools"
 if str(TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(TOOLS_DIR))
 
-from capture_fixtures import capture_dir
+from capture_fixtures import bank_counts, capture_dir
 
 import build_smw_delta
-import launch_native
-import package_public_beta
-import play_native_cheats
-import play_native_target
-import prepare_product_r45 as p45
+from product_exgfx import STREAMS
+from product_history import ROM_SHA
 from restore_star_world_1 import lz2
 
 
-def _sha256(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
-
-
-def _parse_bank_counts(log_text: str, bank: str) -> tuple[int, int]:
-    match = re.search(
-        rf"\[native-seven\] bank={bank} resolutions=(\d+) executed_page_instructions=(\d+)",
-        log_text,
-    )
-    if match is None:
-        raise AssertionError(f"missing bank={bank} summary line in run.log")
-    return int(match.group(1)), int(match.group(2))
+R44 = "demo11-native-product-r44"
+R45 = "demo11-native-product-r45"
+PACK_VAR = "BM_EXGFX_R45_PACK"
+PACK_SIZE = 14530
+PACK_SHA = "965b85b0ea22473deb44a74eab0e57c0a0f2d38658cbbf16420f8089df22252a"
+BOSS_SHA = "337fe036f943dafb0df70bdb556e588b785c58ff019b1b00c08f77743e2b3ccd"
+DO1_SHA = "b8d86f894f6c07aeb74794c59adab8f336080285b4781a3e1c921615a2d8216b"
 
 
 class ExGfxR45BatchTest(unittest.TestCase):
     def test_pack_recipe_and_rom_diff(self) -> None:
-        pack_path = ROOT / p45.PACK_SOURCE / p45.PACK_FILE
-        r44_rom_path = ROOT / "local/restoration" / p45.PARENT / "rom.sfc"
-        r45_rom_path = ROOT / "local/restoration" / p45.TARGET / "rom.sfc"
+        pack_path = ROOT / "local/native-modules/exgfx-r45-v1/exgfx-r45.bin"
+        r44_rom_path = ROOT / "local/restoration" / R44 / "rom.sfc"
+        r45_rom_path = ROOT / "local/restoration" / R45 / "rom.sfc"
         boss_rom_path = ROOT / "local/content-versions/boss/rom.sfc"
         do1_rom_path = ROOT / "local/content-versions/demo-only-1/rom.sfc"
 
@@ -48,32 +39,32 @@ class ExGfxR45BatchTest(unittest.TestCase):
             self.assertTrue(required.exists(), f"missing {required}")
 
         pack_bytes = pack_path.read_bytes()
-        self.assertEqual(len(pack_bytes), p45.PACK_SIZE)
-        self.assertEqual(hashlib.sha256(pack_bytes).hexdigest(), p45.PACK_SHA)
+        self.assertEqual(len(pack_bytes), PACK_SIZE)
+        self.assertEqual(hashlib.sha256(pack_bytes).hexdigest(), PACK_SHA)
 
         r44_rom = r44_rom_path.read_bytes()
         r45_rom = r45_rom_path.read_bytes()
         boss_rom = boss_rom_path.read_bytes()
         do1_rom = do1_rom_path.read_bytes()
 
-        self.assertEqual(hashlib.sha256(r44_rom).hexdigest(), p45.R44_SHA)
-        self.assertEqual(hashlib.sha256(r45_rom).hexdigest(), p45.R45_SHA)
-        self.assertEqual(hashlib.sha256(boss_rom).hexdigest(), p45.BOSS_SHA)
-        self.assertEqual(hashlib.sha256(do1_rom).hexdigest(), p45.DO1_SHA)
+        self.assertEqual(hashlib.sha256(r44_rom).hexdigest(), ROM_SHA[44])
+        self.assertEqual(hashlib.sha256(r45_rom).hexdigest(), ROM_SHA[45])
+        self.assertEqual(hashlib.sha256(boss_rom).hexdigest(), BOSS_SHA)
+        self.assertEqual(hashlib.sha256(do1_rom).hexdigest(), DO1_SHA)
 
         diffs = [i for i in range(len(r44_rom)) if r44_rom[i] != r45_rom[i]]
         expected_offsets = sorted(
-            spec["pc_offset"] + j for spec in p45.EXGFX_SPECS for j in range(3)
+            spec.pc_offset + j for spec in STREAMS[45] for j in range(3)
         )
         self.assertEqual(len(diffs), 24)
         self.assertEqual(diffs, expected_offsets)
 
         cursor = 0
-        for spec in p45.EXGFX_SPECS:
-            donor_rom = boss_rom if spec["donor"] == "boss" else do1_rom
-            decoded, compressed = lz2(donor_rom, spec["donor_ptr"])
+        for spec in STREAMS[45]:
+            donor_rom = boss_rom if spec.donor == "boss" else do1_rom
+            decoded, compressed = lz2(donor_rom, spec.donor_ptr)
             self.assertEqual(len(decoded), 4096)
-            self.assertEqual(len(compressed), spec["stream_size"])
+            self.assertEqual(len(compressed), spec.stream_size)
             stream = pack_bytes[cursor : cursor + len(compressed)]
             self.assertEqual(stream, compressed)
             cursor += len(compressed)
@@ -81,32 +72,32 @@ class ExGfxR45BatchTest(unittest.TestCase):
         self.assertEqual(cursor, len(pack_bytes))
 
         manifest = json.loads(
-            (ROOT / "config/restorations" / f"{p45.TARGET}.json").read_text(encoding="utf-8")
+            (ROOT / "config/restorations" / f"{R45}.json").read_text(encoding="utf-8")
         )
-        self.assertEqual(manifest["base_restoration"], p45.PARENT)
-        self.assertEqual(manifest["parent_restoration"], p45.PARENT)
+        self.assertEqual(manifest["base_restoration"], R44)
+        self.assertEqual(manifest["parent_restoration"], R44)
         nsg = manifest["native_sprite_gap"]
         self.assertEqual(len(nsg["frozen_manifests"]), 50)
         self.assertEqual(len(nsg["extra_packs"]), 12)
-        self.assertEqual(nsg["extra_packs"][-1]["variable"], p45.PACK_VAR)
+        self.assertEqual(nsg["extra_packs"][-1]["variable"], PACK_VAR)
         self.assertEqual(nsg["extra_packs"][-1]["address"], "D38000")
         self.assertFalse(nsg["extra_packs"][-1]["executable"])
         self.assertEqual(len(nsg["extra_patches"]), 8)
         self.assertEqual(len(manifest["code_patches"]), 8)
-        self.assertEqual(manifest["output"]["sha256"], p45.R45_SHA)
+        self.assertEqual(manifest["output"]["sha256"], ROM_SHA[45])
 
     def test_launchers_mount_product_r45_env(self) -> None:
-        packs = build_smw_delta.collect_target_packs(p45.TARGET)
+        packs = build_smw_delta.collect_target_packs(R45)
         self.assertEqual(len(packs), 67)
         by_var = {pack["variable"]: pack for pack in packs}
-        self.assertIn(p45.PACK_VAR, by_var)
-        self.assertEqual(by_var[p45.PACK_VAR]["size"], p45.PACK_SIZE)
-        self.assertEqual(by_var[p45.PACK_VAR]["sha256"], p45.PACK_SHA)
+        self.assertIn(PACK_VAR, by_var)
+        self.assertEqual(by_var[PACK_VAR]["size"], PACK_SIZE)
+        self.assertEqual(by_var[PACK_VAR]["sha256"], PACK_SHA)
 
     def test_capture_r45_room0e4_exgfx1e3(self) -> None:
         cap = capture_dir("r45-room0e4-exgfx1e3")
         run_log = (cap / "run.log").read_text(encoding="utf-8")
-        d3_res, d3_exec = _parse_bank_counts(run_log, "D3")
+        d3_res, d3_exec = bank_counts(run_log, "D3")
         self.assertGreater(d3_res, 0)
         self.assertEqual(d3_exec, 0)
 
@@ -120,7 +111,7 @@ class ExGfxR45BatchTest(unittest.TestCase):
     def test_capture_r45_room175_exgfx18f_192(self) -> None:
         cap = capture_dir("r45-room175-exgfx18f-192")
         run_log = (cap / "run.log").read_text(encoding="utf-8")
-        d3_res, d3_exec = _parse_bank_counts(run_log, "D3")
+        d3_res, d3_exec = bank_counts(run_log, "D3")
         self.assertGreater(d3_res, 0)
         self.assertEqual(d3_exec, 0)
 
@@ -148,7 +139,7 @@ class ExGfxR45BatchTest(unittest.TestCase):
     def test_capture_r45_multi_rooms(self) -> None:
         cap = capture_dir("r45-multi-rooms")
         run_log = (cap / "run.log").read_text(encoding="utf-8")
-        d3_res, d3_exec = _parse_bank_counts(run_log, "D3")
+        d3_res, d3_exec = bank_counts(run_log, "D3")
         self.assertGreater(d3_res, 0)
         self.assertEqual(d3_exec, 0)
 
@@ -196,8 +187,8 @@ class ExGfxR45BatchTest(unittest.TestCase):
     def test_capture_r45_room15d_wily257(self) -> None:
         cap = capture_dir("r45-room15d-wily257")
         run_log = (cap / "run.log").read_text(encoding="utf-8")
-        d3_res, d3_exec = _parse_bank_counts(run_log, "D3")
-        b85_res, b85_exec = _parse_bank_counts(run_log, "85")
+        d3_res, d3_exec = bank_counts(run_log, "D3")
+        b85_res, b85_exec = bank_counts(run_log, "85")
         self.assertGreater(d3_res, 0)
         self.assertEqual(d3_exec, 0)
         self.assertGreater(b85_res, 0)

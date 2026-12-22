@@ -507,10 +507,10 @@ class LanguagePack:
     source: str
     sha256: str
 
-    def build(self) -> bytes:
+    def build(self, boss_rom: bytes, r46_rom: bytes) -> bytes:
         path = ROOT / "config/native-content" / self.audit
         audit = json.loads(path.read_text(encoding="utf-8"))
-        pack = audit_localization.build_bmlg_pack(audit, local_dir=ROOT / "local")
+        pack = audit_localization.assemble_bmlg_pack(audit, boss_rom, r46_rom)
         verify(pack, {"size": DATA_PACK_SIZE, "sha256": self.sha256}, self.audit)
         return pack
 

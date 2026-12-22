@@ -20,6 +20,7 @@ import product_history as product
 from restore_star_world_1 import lorom
 
 
+R43 = "demo11-native-product-r43"
 R46 = "demo11-native-product-r46"
 R51 = "demo11-native-product-r51"
 R52 = "demo11-native-product-r52"
@@ -138,19 +139,39 @@ class NativeInputTests(unittest.TestCase):
         self.assertEqual(paths['BM_LANG_R47_DATA_PACK'].parent.name, 'lang-r47-v2')
         self.assertEqual(paths['BM_SPRITE_GRAPHICS_PACK'].parent.name, 'sprite-graphics-175-obj')
 
+    @staticmethod
+    def rom_inputs(plan):
+        return {p.parent.name if p.name == 'rom.sfc' else p.stem
+                for p in plan.inputs if p.suffix == '.sfc'}
+
     def test_range_inputs_exclude_intermediates_and_generated_language_packs(self):
         plan = product.Preparation(R52, R46)
         self.assertEqual([v for v, _ in plan.steps], list(range(47, 53)))
         self.assertEqual(len(plan.inputs), 73)
         self.assertEqual(len(plan.outputs), 6 * 72 + 4)
         self.assertFalse(plan.inputs.keys() & plan.outputs.keys())
-        self.assertEqual({path.parent.name for path in plan.inputs if path.name == "rom.sfc"},
+        self.assertEqual(self.rom_inputs(plan),
                          {R46, "demo7", "boss", "demo-only-1"})
         self.assertEqual([len(product.Preparation(f"demo11-native-product-r{v}").inputs)
                           for v in range(47, 53)], [71, 72, 72, 73, 73, 72])
 
+    def test_r43_replay_requires_no_intermediate_rom_or_generated_modules(self):
+        plan = product.Preparation(R52, R43)
+        self.assertEqual([v for v, _ in plan.steps], list(range(44, 53)))
+        self.assertEqual(len(plan.inputs), 70)
+        self.assertEqual(len(plan.outputs), 645)
+        self.assertFalse(plan.inputs.keys() & plan.outputs.keys())
+        self.assertEqual(self.rom_inputs(plan),
+                         {R43, 'boss', 'cheap-demo', 'demo-only-1', 'demo7'})
+        for version in (44, 45, 46):
+            cfg, pairs = native_runtime.native_sprite_gap.settings(f'demo11-native-product-r{version}')
+            parent, _ = native_runtime.native_sprite_gap.settings(cfg['base_restoration'])
+            cfg['native_sprite_gap']['extra_packs'][-1]['source'] += '-other'
+            with self.assertRaisesRegex(ValueError, 'reviewed recipe'):
+                product.check_recipe(version, cfg, parent, pairs)
+
     def test_unsupported_and_backwards_ranges_are_rejected(self):
-        for target, base in [(R46, None), (R52, R52), (R51, R52), (R52, 'demo-only-1')]:
+        for target, base in [(R43, None), (R46, R46), (R52, R52), (R51, R52), (R52, 'demo-only-1')]:
             with self.subTest(target=target, base=base), self.assertRaises(ValueError):
                 product.Preparation(target, base)
         with self.assertRaisesRegex(ValueError, 'requires --stage prepare'):
@@ -172,16 +193,27 @@ class NativeInputTests(unittest.TestCase):
                 product.check_recipe(52, cfg, parent, pairs)
 
     def test_clean_range_replay_and_late_conflicts_under_optimized_python(self):
-        plan = product.Preparation(R52, R46)
+        self.check_clean_replay(R46)
+
+    def test_clean_replay_from_r43_with_legacy_donor_paths(self):
+        self.check_clean_replay(R43, legacy=True)
+
+    def check_clean_replay(self, base, *, legacy=False):
+        plan = product.Preparation(R52, base)
         cart = ROOT / 'local/upstream/snesrecomp/runner/src/snes/cart.c'
         if not all(p.is_file() for p in [cart, *plan.inputs]):
-            self.skipTest('requires verified r46 packs, official donors and cartridge source')
+            self.skipTest(f'requires verified {base} inputs, official donors and cartridge source')
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             for folder in ('config', 'tools', 'recomp', 'patches'):
                 shutil.copytree(ROOT / folder, root / folder, ignore=shutil.ignore_patterns('__pycache__'))
             for src in [cart, *plan.inputs]:
                 dst = root / src.relative_to(ROOT)
+                label = plan.inputs[src][0] if src in plan.inputs else None
+                if legacy and label in ('cheap-demo', 'demo-only-1', 'boss'):
+                    dst = root / 'local/roms' / f'{label}.sfc'
+                if label == 'demo-only-1':
+                    ref = dst
                 dst.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(src, dst)
 
@@ -193,18 +225,17 @@ class NativeInputTests(unittest.TestCase):
                 return {p.relative_to(root): hashlib.sha256(p.read_bytes()).digest()
                         for p in root.rglob('*') if p.is_file()}
 
-            args = ['--target', R52, '--from-target', R46]
+            args = ['--target', R52, '--from-target', base]
             initial = snapshot()
             check = run('tools/native_preflight.py', '--stage', 'prepare', '--json', *args)
             self.assertEqual(check.returncode, 0, check.stdout + check.stderr)
-            self.assertEqual(len(json.loads(check.stdout)['steps']), 6)
+            self.assertEqual(json.loads(check.stdout)['steps'], [cfg['id'] for _, cfg in plan.steps])
             self.assertEqual(initial, snapshot())
 
-            # A late failure must leave even the first language module absent.
+            # A late failure must leave even the first generated module absent.
             receipt = root / 'local/restoration' / R52 / 'input-manifest.json'
             receipt.parent.mkdir(parents=True)
             receipt.write_text('{}')
-            ref = root / 'local/content-versions/demo-only-1/rom.sfc'
             original = ref.read_bytes()
             ref.write_bytes(original[:-1] + bytes([original[-1] ^ 1]))
             for failure in ('demo-only-1', 'historical receipt'):
@@ -215,6 +246,17 @@ class NativeInputTests(unittest.TestCase):
                 self.assertEqual(before, snapshot())
                 ref.write_bytes(original)
             receipt.unlink()
+            if legacy:
+                # Never mask a corrupt primary donor by quietly using its valid fallback.
+                primary = root / 'local/content-versions/boss/rom.sfc'
+                primary.parent.mkdir(parents=True)
+                primary.write_bytes(b'wrong donor')
+                before = snapshot()
+                result = run('tools/prepare_product.py', *args)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn('boss', result.stderr)
+                self.assertEqual(snapshot(), before)
+                primary.unlink()
             result = run('tools/prepare_product.py', *args)
             self.assertEqual(result.returncode, 0, result.stderr)
             for path, pin in plan.outputs.items():
@@ -223,7 +265,7 @@ class NativeInputTests(unittest.TestCase):
                 self.assertEqual(hashlib.sha256(data).hexdigest(), pin['sha256'])
             prepared = snapshot()
             self.assertEqual(initial, {p: prepared[p] for p in initial})
-            for v in range(47, 53):
+            for v, _ in plan.steps:
                 target = f'demo11-native-product-r{v}'
                 args = ['--target', target]
                 if target == R52:

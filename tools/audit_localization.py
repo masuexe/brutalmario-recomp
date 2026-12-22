@@ -384,9 +384,13 @@ def pack_messages(msgs: list[bytes]) -> tuple[list[int], bytes]:
 
 def build_bmlg_pack(audit: dict, local_dir: Path | None = None) -> bytes:
     """Assemble the <=32 KiB `"BMLG"` v1 binary data pack for `$D5:8000`."""
-    boss_rom = (resolve_local_dir(str(local_dir) if local_dir else None) / PINNED_ROMS["boss"][0]).read_bytes()
-    r46_rom = (resolve_local_dir(str(local_dir) if local_dir else None) / PINNED_ROMS["r46"][0]).read_bytes()
+    root = resolve_local_dir(str(local_dir) if local_dir else None)
+    return assemble_bmlg_pack(audit, (root / PINNED_ROMS["boss"][0]).read_bytes(),
+                              (root / PINNED_ROMS["r46"][0]).read_bytes())
 
+
+def assemble_bmlg_pack(audit: dict, boss_rom: bytes, r46_rom: bytes) -> bytes:
+    """Use in-memory graphics when an earlier replay step produces r46."""
     ja_028 = lz2(boss_rom, graphics_pointer(boss_rom, 0x28), 2048)[0]
     ja_02a = lz2(boss_rom, graphics_pointer(boss_rom, 0x2A), 2048)[0]
     ja_02b = lz2(boss_rom, graphics_pointer(boss_rom, 0x2B), 2048)[0]
