@@ -1,21 +1,28 @@
 #!/usr/bin/env python3
-"""Review gates for the 31-record gap target."""
+"""Review gates for the 35-record gap target."""
 import json
 from pathlib import Path
 import sys
+import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools'))
 import native_sprite_gap as gap
 from prepare_rom import verify
+import replay_sprite_full as replay
+
+REPLAY = ROOT / 'local/sprite-full-replay'
+requires_replay = unittest.skipUnless(REPLAY.exists(), "run tools/replay_sprite_full.py local/sprite-full-replay")
 
 
 @unittest.skipUnless((ROOT / "local/restoration/demo11-native-sprite-full/rom.sfc").exists(),
-                     "requires the built 31-record target")
+                     "requires the built 35-record target")
 class FullGapTargetTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        if REPLAY.exists():
+            cls.report = replay.check(REPLAY)
         cls.cfg = json.loads((ROOT / "config/restorations/demo11-native-sprite-full.json").read_text())
         cls.pairs = gap.settings("demo11-native-sprite-full")[1]
         cls.rom = (ROOT / "local/restoration/demo11-native-sprite-full/rom.sfc").read_bytes()
@@ -36,7 +43,7 @@ class FullGapTargetTests(unittest.TestCase):
         self.assertEqual(packs[-1]["variable"], "BM_NATIVE_GRAPHICS_PACK")
 
     def test_every_record_is_installed(self):
-        verify(self.rom, self.cfg["output"], "31-record target ROM")
+        verify(self.rom, self.cfg["output"], "35-record target ROM")
         for _, recipe in self.pairs:
             record = bytes.fromhex(recipe["record"]["native_raw"])
             offset = recipe["unapplied_rom_patches"][0]["offset"]
@@ -52,10 +59,9 @@ class FullGapTargetTests(unittest.TestCase):
                 else:
                     self.assertEqual(len(patch["before"]), 6)
 
-    @unittest.skipUnless((ROOT / "local/reports/native-sprite-full-final.json").exists(),
-                         "requires the 31-record qualification report")
+    @requires_replay
     def test_qualification_report(self):
-        report = json.loads((ROOT / "local/reports/native-sprite-full-final.json").read_text())
+        report = self.report
         self.assertEqual(report["records"], 35)
         self.assertEqual(report["packs"], 37)
         self.assertEqual(sorted(report["exact_rooms"]),
@@ -74,10 +80,19 @@ class FullGapTargetTests(unittest.TestCase):
             self.assertEqual(entry["donor"]["mode"], 0x14, room)
             self.assertFalse(entry["donor"]["frozen"], room)
         self.assertFalse(report["open_rooms"]["151"]["rows_equal"])
-        self.assertEqual(sorted(report["room_lists"]["different_rooms"]),
-                         ["001", "075", "086", "15E"])
+        self.assertEqual(len(report["receipt_sha256"]), 86)
+        self.assertEqual(sum(room["checked"] for room in report["rooms"].values()), 22)
+        self.assertEqual(set(report["later_samples"]), {"083", "087"})
+        self.assertEqual(report["rom_sha256"], self.cfg["output"]["sha256"])
         self.assertEqual(report["rooms"]["155"]["matched"], 4)
 
+    @unittest.skipUnless((ROOT / "local/reports/native-sprite-full-final.json").exists(),
+                         "requires the historical mixed-build report")
+    def test_historical_room_list_snapshot(self):
+        body = (ROOT / "local/reports/native-sprite-full-final.json").read_bytes()
+        self.assertEqual(replay.sha(body), "1a04206364c2cdbf53fb8abefa7aa743f011dff4ee42fe8059d82a9c938d929e")
+        self.assertEqual(sorted(json.loads(body)["room_lists"]["different_rooms"]),
+                         ["001", "075", "086", "15E"])
 
     @unittest.skipUnless((ROOT / "local/reports/native-sprite-full-regression.json").exists(),
                          "requires the unchanged-route regression report")
@@ -124,10 +139,9 @@ class FullGapTargetTests(unittest.TestCase):
         self.assertEqual(len(payload), 1641)
 
 
-    @unittest.skipUnless((ROOT / "local/reports/native-sprite-full-final.json").exists(),
-                         "requires the eleven-record qualification report")
+    @requires_replay
     def test_oneframe_phase_of_room_0a5(self):
-        report = json.loads((ROOT / "local/reports/native-sprite-full-final.json").read_text())
+        report = self.report
         phase = report["oneframe_phase"]["0A5"]
         self.assertEqual(phase["offset"], -29)
         self.assertEqual(phase["residual"], 3)
@@ -135,28 +149,25 @@ class FullGapTargetTests(unittest.TestCase):
         self.assertGreaterEqual(phase["equal"], 25)
 
 
-    @unittest.skipUnless((ROOT / "local/reports/native-sprite-full-final.json").exists(),
-                         "requires the qualification report")
+    @requires_replay
     def test_oneframe_phase_of_room_091(self):
-        report = json.loads((ROOT / "local/reports/native-sprite-full-final.json").read_text())
+        report = self.report
         phase = report["oneframe_phase"]["091"]
         self.assertEqual(phase["offset"], -28)
         self.assertEqual(phase["residual"], 0)
         self.assertEqual(phase["mismatch_frames"], [])
         self.assertEqual(phase["equal"], phase["checked"])
 
-    @unittest.skipUnless((ROOT / "local/reports/native-sprite-full-final.json").exists(),
-                         "requires the qualification report")
+    @requires_replay
     def test_oneframe_phase_of_room_190(self):
-        report = json.loads((ROOT / "local/reports/native-sprite-full-final.json").read_text())
+        report = self.report
         phase = report["oneframe_phase"]["190"]
         self.assertEqual(phase["offset"], 18)
         self.assertEqual(phase["residual"], 5)
 
-    @unittest.skipUnless((ROOT / "local/reports/native-sprite-full-final.json").exists(),
-                         "requires the qualification report")
+    @requires_replay
     def test_oneframe_phase_of_three_more_rooms(self):
-        report = json.loads((ROOT / "local/reports/native-sprite-full-final.json").read_text())
+        report = self.report
         phase = report["oneframe_phase"]
         self.assertEqual(sorted(phase), ["091", "0A2", "0A5", "0B5", "151", "190"])
         self.assertEqual(phase["0A2"]["residual"], 0)
@@ -169,6 +180,69 @@ class FullGapTargetTests(unittest.TestCase):
         doc = (ROOT / "docs/native-sprite-full.md").read_text()
         self.assertIn("## Why the second actor is missing", doc)
         self.assertIn("`$1504` is a symptom and not the cause", doc)
+
+
+class ReplayEvidenceTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.directory = Path(tmp.name)
+        self.script = b'dump r1\nquit\n'
+        self.identity = dict(host=replay.TARGET, identity_sha256='reviewed',
+                             script='route.script', script_sha256=replay.sha(self.script))
+        (self.directory / 'input.script').write_bytes(self.script)
+        (self.directory / 'run.log').write_text('script f=160 quit\n')
+        self.dump = self.directory / 'r1.wram.bin'
+        self.dump.write_bytes(bytes(131072))
+        receipt = dict(self.identity, outputs=replay.outputs(self.directory, self.script))
+        (self.directory / 'receipt.json').write_text(json.dumps(receipt))
+
+    def test_mixed_hosts_and_script_substitution_are_rejected(self):
+        replay.check_capture(self.directory, self.script, self.identity)
+        for field in ('identity_sha256', 'host', 'script_sha256'):
+            with self.subTest(field=field), self.assertRaisesRegex(ValueError, 'receipt differs'):
+                replay.check_capture(self.directory, self.script, dict(self.identity, **{field: 'old'}))
+        (self.directory / 'input.script').write_bytes(b'quit\n')
+        with self.assertRaisesRegex(ValueError, 'script differs'):
+            replay.check_capture(self.directory, self.script, self.identity)
+
+    def test_missing_wrong_room_and_changed_dumps_are_rejected(self):
+        with self.assertRaisesRegex(ValueError, 'did not enter'):
+            replay.check_room(self.directory, '083', ('r1',))
+        self.dump.write_bytes(b'x' + bytes(131071))
+        with self.assertRaisesRegex(ValueError, 'WRAM differs'):
+            replay.check_capture(self.directory, self.script, self.identity)
+        self.dump.unlink()
+        with self.assertRaises(FileNotFoundError):
+            replay.check_capture(self.directory, self.script, self.identity)
+
+    def test_loading_donor_is_not_a_live_reference(self):
+        body = bytearray(131072)
+        body[0x10B:0x10D] = bytes.fromhex('5101')
+        body[0x100] = 0x11
+        path = self.directory / 'r2.wram.bin'
+        path.write_bytes(body)
+        with self.assertRaisesRegex(ValueError, 'did not reach gameplay'):
+            replay.check_room(self.directory, '151', ('r2',), require_live=True)
+        body[0x100] = 0x14
+        path.write_bytes(body)
+        replay.check_room(self.directory, '151', ('r2',), require_live=True)
+
+    def test_incomplete_and_brk_logs_are_rejected(self):
+        for log in ('script f=0 turbo on', 'BRK\nscript f=160 quit\n'):
+            (self.directory / 'run.log').write_text(log)
+            with self.assertRaisesRegex(ValueError, 'finish cleanly'):
+                replay.outputs(self.directory, self.script)
+
+    def test_replay_routes_cover_distinct_captures_and_official_donors(self):
+        cases = list(replay.routes())
+        self.assertEqual(len(cases), 43)
+        self.assertEqual(len({n for d, n, *_ in cases} | {d for d, *_ in cases}), 86)
+        self.assertEqual({p.name for _, _, donor, p, *_ in cases if donor == 'mazo'},
+                         {'room151-shared.script', 'room190-shared.script',
+                          'room151-one.script', 'room190-one.script'})
+        self.assertTrue(all(p.is_file() for _, _, _, p, *_ in cases))
+
 
 if __name__ == "__main__":
     unittest.main()
