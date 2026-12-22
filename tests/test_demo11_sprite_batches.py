@@ -25,30 +25,72 @@ class SpriteBatchTests(unittest.TestCase):
                        core_sha256=batches.CORE, reference_core_options='defaults')
         path = self.root / 'receipt.json'
         path.write_text(json.dumps(receipt))
-        with patch.object(batches, 'capture_dir', return_value=self.root), \
-                patch.dict(batches.SCRIPTS, {0x95: digest}):
-            self.assertEqual(batches.capture('fixed', 'current', 0x95), self.root)
+        with patch.object(batches, 'capture_dir', return_value=self.root):
+            self.assertEqual(batches.capture('fixed', 'current', digest), self.root)
             with self.assertRaisesRegex(ValueError, 'ROM differs'):
-                batches.capture('fixed', 'other', 0x95)
+                batches.capture('fixed', 'other', digest)
             route.write_bytes(b'wait 2\n')
             receipt['script_sha256'] = batches.sha(route.read_bytes())
             path.write_text(json.dumps(receipt))
             with self.assertRaisesRegex(ValueError, 'script differs'):
-                batches.capture('fixed', 'current', 0x95)
+                batches.capture('fixed', 'current', digest)
 
     def test_presence_check_still_requires_complete_wram_in_the_right_room(self):
         path = self.root / 'active.wram.bin'
         body = bytearray(131072)
         body[0x100], body[0x10B] = 0x12, 0x94
         path.write_bytes(body)
-        batches.wram(self.root, 'active', 0x94, gameplay=False)
+        batches.wram(self.root, 'active', 0x94, modes=None)
         with self.assertRaisesRegex(ValueError, 'gameplay'):
             batches.wram(self.root, 'active', 0x94)
         with self.assertRaisesRegex(ValueError, 'wrong room'):
-            batches.wram(self.root, 'active', 0x95, gameplay=False)
+            batches.wram(self.root, 'active', 0x95, modes=None)
         path.write_bytes(body[:-1])
         with self.assertRaisesRegex(ValueError, 'size'):
-            batches.wram(self.root, 'active', 0x94, gameplay=False)
+            batches.wram(self.root, 'active', 0x94, modes=None)
+
+    def test_boss_sprites_must_stay_active_only_in_the_port(self):
+        fixed = self.root / 'fixed'
+        fixed.mkdir()
+        body = bytearray(131072)
+        body[0x100], body[0x10B] = 0x14, 0xCC
+        body[0x1AB9E:0x1ABA0] = bytes([0x63, 0x65])
+        body[0x14C8:0x14CA] = bytes([8, 8])
+        for directory in (self.root, fixed):
+            (directory / 'active.wram.bin').write_bytes(body)
+        (fixed / 'later.wram.bin').write_bytes(body)
+        body[0x14C8:0x14CA] = bytes([0, 0])
+        (self.root / 'later.wram.bin').write_bytes(body)
+        batches.check_activity(self.root, fixed, 0xCC, (0x63, 0x65))
+        body[0x14C8] = 8
+        (fixed / 'later.wram.bin').write_bytes(body)
+        with self.assertRaisesRegex(ValueError, 'later sprite 65'):
+            batches.check_activity(self.root, fixed, 0xCC, (0x63, 0x65))
+        (self.root / 'later.wram.bin').write_bytes(body)
+        with self.assertRaisesRegex(ValueError, 'later sprite 63'):
+            batches.check_activity(self.root, fixed, 0xCC, (0x63, 0x65))
+
+    def test_remaining_free_uses_the_reviewed_frame_and_hud_per_room(self):
+        for room in (0x89, 0x62, 0x96, 0x7C):
+            body = bytearray(131072)
+            body[0x100], body[0x10B] = 0x14, room
+            tag = 'active' if room == 0x96 else 'later'
+            for suffix in ('base', 'free'):
+                directory = self.root / f'remfree-{room:02X}-{suffix}'
+                directory.mkdir()
+                (directory / 'active.wram.bin').write_bytes(body)
+                frame = bytearray(256 * 224 * 4)
+                if suffix == 'free':
+                    frame[24 * 1024] = 1
+                    if room == 0x7C:
+                        frame[0] = 1
+                (directory / f'{tag}.fb.bgrx').write_bytes(frame)
+        with patch.object(batches, 'capture', side_effect=lambda name, *_: self.root / name):
+            batches.check_rooms('remaining-free', 'base', 'target')
+            path = self.root / 'remfree-89-free/later.fb.bgrx'
+            path.write_bytes(b'\x01' + path.read_bytes()[1:])
+            with self.assertRaisesRegex(ValueError, 'HUD changed'):
+                batches.check_rooms('remaining-free', 'base', 'target')
 
     def test_gameplay_and_hud_compare_only_color_channels(self):
         fixed = self.root / 'fixed'
