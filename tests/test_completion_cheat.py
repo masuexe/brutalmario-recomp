@@ -35,7 +35,6 @@ class CompletionCheatTests(unittest.TestCase):
         text = (ROOT / "tools/play_native_target.py").read_text()
         self.assertIn("--complete-all", text)
         self.assertIn("cheat-complete-all.script", text)
-        self.assertIn("save.srm.before-cheat", text)
 
     def test_document_records_the_measured_result(self):
         doc = DOC.read_text()

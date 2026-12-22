@@ -6,6 +6,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
+
+from capture_fixtures import capture_dir
 import prepare_sprite_module as psm
 from restore_star_world_1 import lorom
 
@@ -93,49 +95,50 @@ class TestRoom081Sprite0A(unittest.TestCase):
             )
 
     def test_runtime_captures_room081_sprite0a(self):
-        r41_cap = ROOT / "local/captures/r41-room081"
-        r42_cap = ROOT / "local/captures/r42-room081-sprite0a-v2"
-        cd_cap = ROOT / "local/captures/cheap-demo-room081-sprite0a"
+        r41_cap = capture_dir("r41-room081")
+        r42_cap = capture_dir("r42-room081-sprite0a-v2")
+        cd_cap = capture_dir("cheap-demo-room081-sprite0a")
+        for directory in (r41_cap, r42_cap, cd_cap):
+            if not directory.is_dir():
+                self.skipTest(f"missing historical capture {directory.name}")
 
-        if r41_cap.is_dir():
-            for name in ("arrived", "later"):
-                w = (r41_cap / f"{name}.wram.bin").read_bytes()
+        for name in ("arrived", "later"):
+            w = (r41_cap / f"{name}.wram.bin").read_bytes()
+            self.assertEqual(w[0x14C8 + 9], 0x08)
+            self.assertEqual(w[0x9E + 9], 0x28)
+            self.assertEqual(w[0x1AB9E + 9], 0x0A)
+            self.assertEqual(w[0x1570 + 9], 0x00)
+            self.assertEqual(w[0x1558 + 9], 0x00)
+            self.assertEqual(w[0xB6 + 9], 0x00)
+
+        for cap in (r42_cap, cd_cap):
+            xs, ys = set(), set()
+            for name in ("arrived", "approach", "active1", "active2", "active3"):
+                w = (cap / f"{name}.wram.bin").read_bytes()
+                self.assertEqual(w[0x100], 0x14)
+                self.assertEqual(w[0x10B] | (w[0x10C] << 8), 0x081)
                 self.assertEqual(w[0x14C8 + 9], 0x08)
-                self.assertEqual(w[0x9E + 9], 0x28)
+                self.assertEqual(w[0x9E + 9], 0x36)
                 self.assertEqual(w[0x1AB9E + 9], 0x0A)
-                self.assertEqual(w[0x1570 + 9], 0x00)
-                self.assertEqual(w[0x1558 + 9], 0x00)
-                self.assertEqual(w[0xB6 + 9], 0x00)
+                self.assertIn((w[0x1570 + 9] + w[0x1558 + 9]) & 0xFF, (0xD0, 0x70))
+                self.assertIn(w[0xB6 + 9], (0x08, 0xF8))
+                xs.add(w[0xE4 + 9] | (w[0x14E0 + 9] << 8))
+                ys.add(w[0xD8 + 9] | (w[0x14D4 + 9] << 8))
+            self.assertGreater(len(xs), 1)
+            self.assertTrue(any(y < 0x0140 for y in ys))
 
-        if r42_cap.is_dir() and cd_cap.is_dir():
-            for cap in (r42_cap, cd_cap):
-                xs, ys = set(), set()
-                for name in ("arrived", "approach", "active1", "active2", "active3"):
-                    w = (cap / f"{name}.wram.bin").read_bytes()
-                    self.assertEqual(w[0x100], 0x14)
-                    self.assertEqual(w[0x10B] | (w[0x10C] << 8), 0x081)
-                    self.assertEqual(w[0x14C8 + 9], 0x08)
-                    self.assertEqual(w[0x9E + 9], 0x36)
-                    self.assertEqual(w[0x1AB9E + 9], 0x0A)
-                    self.assertIn((w[0x1570 + 9] + w[0x1558 + 9]) & 0xFF, (0xD0, 0x70))
-                    self.assertIn(w[0xB6 + 9], (0x08, 0xF8))
-                    xs.add(w[0xE4 + 9] | (w[0x14E0 + 9] << 8))
-                    ys.add(w[0xD8 + 9] | (w[0x14D4 + 9] << 8))
-                self.assertGreater(len(xs), 1)
-                self.assertTrue(any(y < 0x0140 for y in ys))
+        # Child projectile sprite 0xB3 spawned during jump in r42 approach dump
+        w_app = (r42_cap / "approach.wram.bin").read_bytes()
+        self.assertEqual(w_app[0x14C8 + 7], 0x08)
+        self.assertEqual(w_app[0x9E + 7], 0xB3)
 
-            # Child projectile sprite 0xB3 spawned during jump in r42 approach dump
-            w_app = (r42_cap / "approach.wram.bin").read_bytes()
-            self.assertEqual(w_app[0x14C8 + 7], 0x08)
-            self.assertEqual(w_app[0x9E + 7], 0xB3)
-
-            # Interpreter coverage hits $86:FC20 (INIT) and $86:FC40 (MAIN)
-            cov_files = sorted((r42_cap / "coverage").rglob("*.json"))
-            self.assertTrue(cov_files)
-            cov = json.loads(cov_files[-1].read_text())
-            hits = {d["target_pc24"].upper(): d["observed_hits"] for d in cov["discoveries"]}
-            self.assertGreater(hits.get("0X86FC20", 0), 0)
-            self.assertGreater(hits.get("0X86FC40", 0), 0)
+        # Interpreter coverage hits $86:FC20 (INIT) and $86:FC40 (MAIN)
+        cov_files = sorted((r42_cap / "coverage").rglob("*.json"))
+        self.assertTrue(cov_files)
+        cov = json.loads(cov_files[-1].read_text())
+        hits = {d["target_pc24"].upper(): d["observed_hits"] for d in cov["discoveries"]}
+        self.assertGreater(hits.get("0X86FC20", 0), 0)
+        self.assertGreater(hits.get("0X86FC40", 0), 0)
 
 
 if __name__ == "__main__":

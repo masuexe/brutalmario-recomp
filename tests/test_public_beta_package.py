@@ -209,6 +209,27 @@ class PublicBetaPackageTests(unittest.TestCase):
             r_ver = subprocess.run([str(launcher), "--verify"], capture_output=True, text=True)
             self.assertEqual(r_ver.returncode, 0, r_ver.stderr)
 
+            game = pkg / "bin/BrutalMario"
+            game.write_text("#!/bin/sh\nexit 0\n")
+            game.chmod(0o755)
+            (pkg / "scripts").mkdir()
+            (pkg / "saves").mkdir(exist_ok=True)
+            save = pkg / "saves/save.srm"
+            save.write_bytes(b"current")
+            backup = pkg / "saves/save.srm.before-cheat"
+            backup.write_bytes(b"previous")
+            cmd = [str(launcher), "--complete-all"]
+            self.assertNotEqual(subprocess.run(cmd, capture_output=True).returncode, 0)
+            self.assertEqual(save.read_bytes(), b"current")
+            (pkg / "scripts/cheat-complete-all.script").write_text("quit\n")
+            subprocess.run(cmd, check=True, capture_output=True)
+            self.assertFalse(save.exists())
+            self.assertEqual(backup.read_bytes(), b"previous")
+            self.assertEqual(Path(f"{backup}.1").read_bytes(), b"current")
+            save.mkdir()
+            self.assertNotEqual(subprocess.run(cmd, capture_output=True).returncode, 0)
+            self.assertTrue(save.is_dir())
+
     def test_r48_delta_patch_roundtrip_and_manifest(self):
         r48_rom_path = ROOT / "local/restoration/demo11-native-product-r48/rom.sfc"
         if not r48_rom_path.is_file():

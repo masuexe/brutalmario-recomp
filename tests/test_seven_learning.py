@@ -10,6 +10,8 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools'))
+
+from capture_fixtures import capture_dir
 import native_seven_child as seven
 from prepare_rom import verify
 
@@ -23,7 +25,7 @@ class SevenLearningTests(unittest.TestCase):
         directory = ROOT / 'local/restoration' / target
         cfg, _ = seven.settings(target)
         donor = ROOT / 'local/content-versions/boss/rom.sfc'
-        fixture = ROOT / 'local/captures/seven-opening-v1-donor/attack1200.wram.bin'
+        fixture = capture_dir("seven-opening-v1-donor") / "attack1200.wram.bin"
         if not fixture.is_file():
             self.skipTest('requires the pinned donor WRAM fixture')
         verify((directory / 'rom.sfc').read_bytes(), cfg['output'], 'current native target')

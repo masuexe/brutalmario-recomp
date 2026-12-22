@@ -1,5 +1,12 @@
 """Names shared by isolated restoration builders, captures and practice launchers."""
 
+ACTIVE_PRODUCT = 'demo11-native-product-r52'
+
+
+def add_product_target(parser):
+    parser.add_argument('--target', default=ACTIVE_PRODUCT, help='product target (default %(default)s)')
+
+
 RESTORATIONS = {
     'demo11-native-mazo-progress-v1': {
         'binary': 'BrutalMarioDemo11NativeMazoProgressV1SNESRecomp',

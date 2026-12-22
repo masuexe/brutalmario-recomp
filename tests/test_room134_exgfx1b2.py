@@ -8,6 +8,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 
+from capture_fixtures import capture_dir
+
 from restore_star_world_1 import graphics_pointer, lorom, lz2
 
 R43_ROM = ROOT / "local/restoration/demo11-native-product-r43/rom.sfc"
@@ -110,61 +112,61 @@ class TestRoom134ExGfx1B2(unittest.TestCase):
             self.assertEqual(r44[off : off + 3], bytes.fromhex("0080d2"))
 
     def test_runtime_captures_room134_sun_and_room174_sp4(self):
-        cap_134 = ROOT / "local/captures/r44-room134-sun"
-        do1_134 = ROOT / "local/captures/diag-room134-do1-ref"
-        cap_174 = ROOT / "local/captures/r44-room174-exgfx1b2"
+        cap_134 = capture_dir("r44-room134-sun")
+        do1_134 = capture_dir("diag-room134-do1-ref")
+        cap_174 = capture_dir("r44-room174-exgfx1b2")
+        for directory in (cap_134, do1_134, cap_174):
+            if not directory.is_dir():
+                self.skipTest(f"missing historical capture {directory.name}")
 
-        if cap_134.is_dir():
-            receipt = json.loads((cap_134 / "receipt.json").read_text())
-            self.assertEqual(receipt["target"], "demo11-native-product-r44")
-            self.assertEqual(receipt["rom_sha256"], R44_SHA)
-            r44_bin = (
-                ROOT
-                / "local/build/demo11-native-product-r44"
-                / "BrutalMarioDemo11ProductR44SNESRecomp"
+        receipt = json.loads((cap_134 / "receipt.json").read_text())
+        self.assertEqual(receipt["target"], "demo11-native-product-r44")
+        self.assertEqual(receipt["rom_sha256"], R44_SHA)
+        r44_bin = (
+            ROOT
+            / "local/build/demo11-native-product-r44"
+            / "BrutalMarioDemo11ProductR44SNESRecomp"
+        )
+        if r44_bin.is_file():
+            self.assertEqual(
+                receipt["host_binary_sha256"],
+                hashlib.sha256(r44_bin.read_bytes()).hexdigest(),
             )
-            if r44_bin.is_file():
-                self.assertEqual(
-                    receipt["host_binary_sha256"],
-                    hashlib.sha256(r44_bin.read_bytes()).hexdigest(),
-                )
 
-            wram = (cap_134 / "room134_f60.wram.bin").read_bytes()
-            self.assertEqual(wram[0x010B] | (wram[0x010C] << 8), 0x134)
+        wram = (cap_134 / "room134_f60.wram.bin").read_bytes()
+        self.assertEqual(wram[0x010B] | (wram[0x010C] << 8), 0x134)
 
-            for frame_tag in ("room134_f0", "room134_f60"):
-                sp4 = (cap_134 / f"{frame_tag}.vram.bin").read_bytes()[0xF000:0x10000]
-                self.assertEqual(hashlib.sha256(sp4).hexdigest(), DECODED_SHA)
-                if do1_134.is_dir():
-                    do1_sp4 = (do1_134 / f"{frame_tag}.vram.bin").read_bytes()[0xF000:0x10000]
-                    self.assertEqual(sp4, do1_sp4)
-
-            fb = (cap_134 / "room134_f60.fb.bgrx").read_bytes()
-            i_center = (64 * 256 + 128) * 4
-            b, g, r, _ = fb[i_center : i_center + 4]
-            self.assertEqual((r, g, b), (255, 255, 156))
-
-            sun_ys, sun_xs = [], []
-            for y in range(49, 79):
-                row_xs = []
-                for x in range(100, 160):
-                    idx = (y * 256 + x) * 4
-                    pb, pg, pr, _ = fb[idx : idx + 4]
-                    if (pr, pg, pb) == (255, 255, 156):
-                        row_xs.append(x)
-                self.assertTrue(row_xs, f"missing sun pixels on scanline y={y}")
-                sun_ys.append(y)
-                sun_xs.extend(row_xs)
-            self.assertEqual(min(sun_ys), 49)
-            self.assertEqual(max(sun_ys), 78)
-            self.assertLessEqual(min(sun_xs), 115)
-            self.assertGreaterEqual(max(sun_xs), 140)
-
-        if cap_174.is_dir():
-            wram = (cap_174 / "room174_f60.wram.bin").read_bytes()
-            self.assertEqual(wram[0x010B] | (wram[0x010C] << 8), 0x174)
-            sp4 = (cap_174 / "room174_f60.vram.bin").read_bytes()[0xF000:0x10000]
+        for frame_tag in ("room134_f0", "room134_f60"):
+            sp4 = (cap_134 / f"{frame_tag}.vram.bin").read_bytes()[0xF000:0x10000]
             self.assertEqual(hashlib.sha256(sp4).hexdigest(), DECODED_SHA)
+            do1_sp4 = (do1_134 / f"{frame_tag}.vram.bin").read_bytes()[0xF000:0x10000]
+            self.assertEqual(sp4, do1_sp4)
+
+        fb = (cap_134 / "room134_f60.fb.bgrx").read_bytes()
+        i_center = (64 * 256 + 128) * 4
+        b, g, r, _ = fb[i_center : i_center + 4]
+        self.assertEqual((r, g, b), (255, 255, 156))
+
+        sun_ys, sun_xs = [], []
+        for y in range(49, 79):
+            row_xs = []
+            for x in range(100, 160):
+                idx = (y * 256 + x) * 4
+                pb, pg, pr, _ = fb[idx : idx + 4]
+                if (pr, pg, pb) == (255, 255, 156):
+                    row_xs.append(x)
+            self.assertTrue(row_xs, f"missing sun pixels on scanline y={y}")
+            sun_ys.append(y)
+            sun_xs.extend(row_xs)
+        self.assertEqual(min(sun_ys), 49)
+        self.assertEqual(max(sun_ys), 78)
+        self.assertLessEqual(min(sun_xs), 115)
+        self.assertGreaterEqual(max(sun_xs), 140)
+
+        wram = (cap_174 / "room174_f60.wram.bin").read_bytes()
+        self.assertEqual(wram[0x010B] | (wram[0x010C] << 8), 0x174)
+        sp4 = (cap_174 / "room174_f60.vram.bin").read_bytes()[0xF000:0x10000]
+        self.assertEqual(hashlib.sha256(sp4).hexdigest(), DECODED_SHA)
 
     def test_launchers_mount_product_r44_env(self):
         import launch_native

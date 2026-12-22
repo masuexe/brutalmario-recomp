@@ -4,12 +4,11 @@ import hashlib
 import json
 import os
 from pathlib import Path
-import re
-import shutil
 import struct
 import subprocess
 import sys
 import unittest
+import uuid
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT / "tools") not in sys.path:
@@ -19,11 +18,12 @@ import native_sprite_gap
 import package_public_beta as ppb
 import prepare_product_r51 as r51
 from restore_star_world_1 import lorom
+from restoration_targets import ACTIVE_PRODUCT
 
 TARGET = "demo11-native-product-r51"
 BINARY = ROOT / "local/build" / TARGET / "BrutalMarioDemo11ProductR51SNESRecomp"
 ROM_PATH = ROOT / "local/restoration" / TARGET / "rom.sfc"
-CAPTURE_ROOT = ROOT / "local/captures/r51-overworld-music-verify"
+CAPTURE_ROOT = ROOT / "local/captures" / f"r51-overworld-music-verify-{uuid.uuid4().hex[:12]}"
 
 EXPECTED_TABLE = bytes.fromhex("1e232225292726")
 TABLE_A_OFF = lorom(0x048D8A)
@@ -82,8 +82,6 @@ def _extract_song_payload(rom: bytes, slot: int) -> tuple[int, int, bytes]:
 
 def _run_submap_session(session_dir: Path, submap: int) -> dict:
     """Boot native r51 to Overworld, transfer to `submap`, and capture 1DFB + APU RAM."""
-    if session_dir.exists():
-        shutil.rmtree(session_dir)
     session_dir.mkdir(parents=True)
     (session_dir / "saves").mkdir()
 
@@ -254,23 +252,21 @@ class ProductR51OverworldMusicTests(unittest.TestCase):
             )
 
         # Permanent active-target regression guard so future r52+ merges cannot lose this fix.
-        launch_text = (ROOT / "tools/launch_native.py").read_text(encoding="utf-8")
-        m = re.search(r'--target",\s*default="([^"]+)"', launch_text)
-        self.assertIsNotNone(m, "could not parse default --target from tools/launch_native.py")
-        active_target = m.group(1)
+        active_target = ACTIVE_PRODUCT
         active_rom_path = ROOT / "local/restoration" / active_target / "rom.sfc"
-        if active_rom_path.is_file():
-            active_rom = active_rom_path.read_bytes()
-            self.assertEqual(
-                active_rom[TABLE_A_OFF : TABLE_A_OFF + 7],
-                EXPECTED_TABLE,
-                f"active target {active_target} regressed OverworldMusic ($04:8D8A)",
-            )
-            self.assertEqual(
-                active_rom[TABLE_B_OFF : TABLE_B_OFF + 7],
-                EXPECTED_TABLE,
-                f"active target {active_target} regressed OverworldMusic2 ($04:DBC8)",
-            )
+        if not active_rom_path.is_file():
+            self.skipTest(f"requires {active_target} ROM")
+        active_rom = active_rom_path.read_bytes()
+        self.assertEqual(
+            active_rom[TABLE_A_OFF : TABLE_A_OFF + 7],
+            EXPECTED_TABLE,
+            f"active target {active_target} regressed OverworldMusic ($04:8D8A)",
+        )
+        self.assertEqual(
+            active_rom[TABLE_B_OFF : TABLE_B_OFF + 7],
+            EXPECTED_TABLE,
+            f"active target {active_target} regressed OverworldMusic2 ($04:DBC8)",
+        )
 
     def test_native_overworld_submaps_1dfb_and_aram_5400(self):
         captures = self._ensure_captures()
