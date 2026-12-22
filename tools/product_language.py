@@ -1,5 +1,5 @@
-#!/usr/bin/env python3
-"""Prepare demo11-native-product-r47: bilingual EN/JA native product target."""
+"""Build the two historical BMLG data packs and their shared bank 90 code."""
+from dataclasses import dataclass
 import json
 from pathlib import Path
 import struct
@@ -9,13 +9,8 @@ from prepare_rom import verify
 from restore_star_world_1 import lorom
 
 ROOT = Path(__file__).resolve().parents[1]
-TARGET = "demo11-native-product-r47"
-R46_SHA = "142ee768d1d5cd436a17d459719b30a02ba5dafaa79271b9d3c37da4965a0b7e"
-AUDIT_JSON = ROOT / "config/native-content/localization-audit-r47.json"
-EXPECTED_BMLG_SHA = "dc88751479e1342c31da4fd292a8c371b4c792179de547439b258ee24f7b819a"
-EXPECTED_BMLG_SIZE = 30814
-
-PACK_SOURCE = "local/native-modules/lang-r47-v1"
+DATA_PACK_SIZE = 30814
+CODE_PACK_SHA = "ea1c8cef78d1f32b68fa9db0dfdc5767f11d3ad36fa9f94aff9df75555e0deb8"
 
 DATA_PACK_ADDRESS = 0xD58000
 DATA_PACK_FILE = "lang-r47-data.bin"
@@ -506,12 +501,27 @@ def build_code_pack_and_entrypoints() -> tuple[bytes, dict[str, int]]:
     return bytes(pack), entrypoints
 
 
-def build_data_pack() -> bytes:
-    """Build deterministic BMLG v1 pack for $D5:8000 from pinned localization audit."""
-    audit = json.loads(AUDIT_JSON.read_text())
-    pack = audit_localization.build_bmlg_pack(audit, local_dir=ROOT / "local")
-    verify(pack, {"size": EXPECTED_BMLG_SIZE, "sha256": EXPECTED_BMLG_SHA}, "r47 language data")
-    return pack
+@dataclass(frozen=True)
+class LanguagePack:
+    audit: str
+    source: str
+    sha256: str
+
+    def build(self) -> bytes:
+        path = ROOT / "config/native-content" / self.audit
+        audit = json.loads(path.read_text(encoding="utf-8"))
+        pack = audit_localization.build_bmlg_pack(audit, local_dir=ROOT / "local")
+        verify(pack, {"size": DATA_PACK_SIZE, "sha256": self.sha256}, self.audit)
+        return pack
+
+
+# Only these two revisions change the language data. Later steps inherit it.
+PACKS = {
+    47: LanguagePack("localization-audit-r47.json", "local/native-modules/lang-r47-v1",
+                     "dc88751479e1342c31da4fd292a8c371b4c792179de547439b258ee24f7b819a"),
+    49: LanguagePack("localization-audit-r49.json", "local/native-modules/lang-r47-v2",
+                     "1fe91ec2d233cb300251461b93ca869fe3a6f5a641e32894f92e6c026a7cca3f"),
+}
 
 
 def _addr24_hex(addr: int) -> str:
@@ -605,12 +615,3 @@ def symbol_map(entrypoints: dict[str, int]) -> str:
             'note = "BM_LANG_R47_CODE_PACK forged bank $90"',
         ])
     return "\n".join(lines) + "\n"
-
-
-def prepare():
-    from prepare_product import prepare as prepare_target
-    prepare_target(TARGET)
-
-
-if __name__ == "__main__":
-    prepare()

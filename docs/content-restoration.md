@@ -49,9 +49,15 @@ python3 tools/native_preflight.py --stage prepare --from-target "$base" --target
 ```
 
 Append `--json` to the preflight command for the ordered steps, input
-paths and hashes. The six `prepare_product_rNN.py` compatibility commands still run individual
-historical steps, including the r51 to r52 replay. A non-active target
-without `--from-target` uses its immediate parent.
+paths and hashes. Use the same command for a single historical step.
+For r47 through r51, pass just the target to select its immediate parent.
+For r52, specify r51 explicitly so the command selects historical replay.
+
+```sh
+python3 tools/prepare_product.py --target demo11-native-product-r48
+python3 tools/prepare_product.py --target demo11-native-product-r52 --from-target demo11-native-product-r51
+```
+
 Keep historical receipts in place. A different existing output or receipt
 requires an isolated destination.
 
@@ -1838,6 +1844,12 @@ technical observation, not a defect: the platform actors stand at different
 object coordinates, which matches the known `99` start-position offset. The
 design and the next work are in `docs/native-sprite-content-packs.md`.
 
+## Sprite 34 in room 16A (2026-11-05)
+
+The [r22, r24 and r25 comparison](native-sprite-34-light-fix.md) records
+why the platform branch in r24 failed and how the accepted r25 program
+restored the light circle and terrain response.
+
 ## Vanilla SMW music restoration (`demo11-native-product-r41`, 2026-11-08)
 
 The [vanilla SMW audio image checkpoint](vanilla-smw-audio-image.md) and
@@ -2263,7 +2275,7 @@ in `r43` and `demo-only-1`, but Room `0x134`'s Super GFX Bypass table (`$14:AD08
       strings and Japanese rooms (`0x0FF`, `0x17B`, `0x191`, `0x192`, `0x1C5..0x14D`) in EN mode
       automatically display with Japanese `GFX 0x2A` instead of garbled glyphs.
 - **Recipe, packs & runtime UI**:
-  - `tools/prepare_product_r47.py` + `config/restorations/demo11-native-product-r47.json`
+  - `tools/prepare_product.py --target demo11-native-product-r47` + `config/restorations/demo11-native-product-r47.json`
     (descendant of `demo11-native-product-r46`, ROM `4,194,304` B, SHA-256
     `2123f5e3415364d3a5def92b8ac3ab1f581ec68f0cf6469ffda12f4a9da80b0a`, `8` code hooks across
     `0005D4`, `003A28`, `01BB20`, `01BB90`, `01BBC9`, `02B11D`, `1FE296`, `1FE44D`):
@@ -2337,7 +2349,7 @@ in `r43` and `demo-only-1`, but Room `0x134`'s Super GFX Bypass table (`$14:AD08
     fallback, e.g. `0x104`) have `effective_sp2 == 0x0001` where Autumn `GFX 0x31` is legitimately
     expected (`$01:9825` / `$01:B9CC` also inspect `$1F01` bit 7).
 - **Recipe & 3 ROM patches**:
-  - `tools/prepare_product_r48.py` + `config/restorations/demo11-native-product-r48.json`
+  - `tools/prepare_product.py --target demo11-native-product-r48` + `config/restorations/demo11-native-product-r48.json`
     (descendant of `demo11-native-product-r47`, ROM `4,194,304` B, SHA-256
     `bbd52ff43fe86e872ee2c55da7adf40ca0eb52e117d529bc5449f3aae5b1bc52`, `71` `BM_*` packs /
     `72` manifest files with `frozen_manifests` preserving all `50` `r47` manifests and `16`
@@ -2414,7 +2426,7 @@ in `r43` and `demo-only-1`, but Room `0x134`'s Super GFX Bypass table (`$14:AD08
     which automatically switch `GFX 0x2A` to `ja_gfx02a` cleanly via `needs_jp_font = 1`; in-level
     SMW (`144` slots) and Mazo (`0x191`/`0x192`) message boxes remain unchanged.
 - **Cumulative recipe (`demo11-native-product-r49`)**:
-  - `tools/prepare_product_r49.py` + `config/restorations/demo11-native-product-r49.json` +
+  - `tools/prepare_product.py --target demo11-native-product-r49` + `config/restorations/demo11-native-product-r49.json` +
     `recomp/targets/demo11-native-product-r49/symbols.toml` descend from
     `demo11-native-product-r48` (`ROM` `4,194,304` B, SHA-256
     `bbd52ff43fe86e872ee2c55da7adf40ca0eb52e117d529bc5449f3aae5b1bc52` — keeping 100% of `r48`'s
@@ -2464,7 +2476,7 @@ in `r43` and `demo-only-1`, but Room `0x134`'s Super GFX Bypass table (`$14:AD08
 
 - **Rationale & root fix**:
   - Prior native builds (`r14..r49`) kept `demo 1-1` / `demoOnly1` Overworld spawn bytes at `$00:9EF0` (`InitialSaveData`), which started new saves at `1-1` (`X=72`, tile `4`), and relied on a runtime hook (`bm_yoshi_start_override` / `BM_YOSHI_START` in `recomp/native_seven.c`) that forced Mario to Yoshi's House `(104, 408)` whenever `$1F17 == 72` and `$1F19 == 408` — inadvertently teleporting Mario away from node `1-1` when walking onto it or reloading a save made on `1-1`.
-  - `demo11-native-product-r50` (`tools/prepare_product_r50.py`, `config/restorations/demo11-native-product-r50.json`) restores the exact `4` `InitialSaveData` bytes from official donor `demo7` (`local/content-versions/demo7/rom.sfc`, SHA-256 `f462ddd7c30a641e57b586ebae003adc5eb3a5f19579d2348022b2be8934eae4`) over `demo11-native-product-r49`: ROM offsets `0x1EF6` (`0x48 -> 0x68`), `0x1EFA` (`0x04 -> 0x06`), `0x1EFE` (`0x48 -> 0x68`), `0x1F02` (`0x04 -> 0x06`), so `r50[0x1EF0:0x1F06] == demo7[0x1EF0:0x1F06]` (Mario/Luigi initial Overworld pixel `($1F17, $1F19)` / `($1F1B, $1F1D) = (104, 408)` and tile `($1F1F, $1F21)` / `($1F23, $1F25) = (6, 25)`).
+  - `demo11-native-product-r50` (`tools/prepare_product.py --target demo11-native-product-r50`, `config/restorations/demo11-native-product-r50.json`) restores the exact `4` `InitialSaveData` bytes from official donor `demo7` (`local/content-versions/demo7/rom.sfc`, SHA-256 `f462ddd7c30a641e57b586ebae003adc5eb3a5f19579d2348022b2be8934eae4`) over `demo11-native-product-r49`: ROM offsets `0x1EF6` (`0x48 -> 0x68`), `0x1EFA` (`0x04 -> 0x06`), `0x1EFE` (`0x48 -> 0x68`), `0x1F02` (`0x04 -> 0x06`), so `r50[0x1EF0:0x1F06] == demo7[0x1EF0:0x1F06]` (Mario/Luigi initial Overworld pixel `($1F17, $1F19)` / `($1F1B, $1F1D) = (104, 408)` and tile `($1F1F, $1F21)` / `($1F23, $1F25) = (6, 25)`).
   - Removes `bm_yoshi_start_override` and `BM_YOSHI_START` completely from `recomp/native_seven.c` (SHA-256 `2d63df3337c6fcaba5c51dbd749a21f12d53d386d8046566526e370705911379`, pinned in `local/restoration/demo11-native-product-r50/input-manifest.json`), eliminating all Overworld 1-1 teleport interference while preserving all `r49` localization, Room `0x116`, and cumulative restoration packs.
 - **Target & pack identities (`demo11-native-product-r50`)**:
   - Target ROM (`local/restoration/demo11-native-product-r50/rom.sfc`): `4,194,304` B, SHA-256 `81ef0720233c18a2fa687f3d0d69768ce7c94904e21f00cceaed5379e88909a4` (parent `demo11-native-product-r49`: `bbd52ff43fe86e872ee2c55da7adf40ca0eb52e117d529bc5449f3aae5b1bc52`).
@@ -2510,7 +2522,7 @@ custom songs and all 71 packs intact.
 ## Native Mod Runtime, 16:9 Widescreen & Public Beta `r52` (`demo11-native-product-r52`)
 
 - **Scope & zero-regression isolation**:
-  - `demo11-native-product-r52` (`tools/prepare_product_r52.py`, `config/restorations/demo11-native-product-r52.json`, `recomp/targets/demo11-native-product-r52/symbols.toml`) descends from `demo11-native-product-r51` with **0 ROM byte changes** (`ROM` `4,194,304` B, SHA-256 `be82cf49edd22a975fbce35ac7d570260494fc7812715fd2862f497504ce5948`), preserving all `71` `BM_*` packs and leaving `recomp/native_seven.c` byte-identical to `r50`/`r51` (`2d63df3337c6fcaba5c51dbd749a21f12d53d386d8046566526e370705911379`).
+  - `demo11-native-product-r52` (`tools/prepare_product.py --from-target demo11-native-product-r51`, `config/restorations/demo11-native-product-r52.json`, `recomp/targets/demo11-native-product-r52/symbols.toml`) descends from `demo11-native-product-r51` with **0 ROM byte changes** (`ROM` `4,194,304` B, SHA-256 `be82cf49edd22a975fbce35ac7d570260494fc7812715fd2862f497504ce5948`), preserving all `71` `BM_*` packs and leaving `recomp/native_seven.c` byte-identical to `r50`/`r51` (`2d63df3337c6fcaba5c51dbd749a21f12d53d386d8046566526e370705911379`).
   - Opt-in `"native_enhancements": true` wiring in `tools/m1.py` links `recomp/native_mods.c` + `recomp/native_widescreen.c`, stages the preloaded mod catalog (`recomp/mods/preloaded/packages/`), and enables `SnesDesktopHostGame` widescreen/MSU-1 hooks without modifying any historical target (`r14..r51`, `demo-1-1`, `demo-only-1`).
 - **SNESRecomp Mod Runtime & Preloaded Catalog**:
   - Preloaded packages (`default_enabled = false`):

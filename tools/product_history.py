@@ -6,20 +6,20 @@ from pathlib import Path
 import audit_localization
 import native_runtime
 import native_sprite_gap
-import prepare_product_r47 as r47
-import prepare_product_r49 as r49
+import product_language as language
 from prepare_rom import verify
 from restoration_targets import RESTORATIONS
 from restore_star_world_1 import lorom, sha, write_verified
 
 ROOT = Path(__file__).resolve().parents[1]
 PREFIX = "demo11-native-product-r"
+R48_SHA = "bbd52ff43fe86e872ee2c55da7adf40ca0eb52e117d529bc5449f3aae5b1bc52"
 R51_SHA = "be82cf49edd22a975fbce35ac7d570260494fc7812715fd2862f497504ce5948"
 ROM_SHA = {
-    46: r47.R46_SHA,
+    46: "142ee768d1d5cd436a17d459719b30a02ba5dafaa79271b9d3c37da4965a0b7e",
     47: "2123f5e3415364d3a5def92b8ac3ab1f581ec68f0cf6469ffda12f4a9da80b0a",
-    48: r49.R48_SHA,
-    49: r49.R48_SHA,
+    48: R48_SHA,
+    49: R48_SHA,
     50: "81ef0720233c18a2fa687f3d0d69768ce7c94904e21f00cceaed5379e88909a4",
     51: R51_SHA,
     52: R51_SHA,
@@ -33,7 +33,6 @@ REFERENCES = {
     50: ("demo7", [(lorom(0x009EF0), SAVE)]),
     51: ("demo-only-1", [(lorom(0x048D8A), MUSIC), (lorom(0x04DBC8), MUSIC)]),
 }
-LANGUAGE = {47: r47, 49: r49}
 
 
 def revisions(target, from_target=None):
@@ -82,25 +81,25 @@ def check_recipe(version, cfg, parent, pairs):
         raise ValueError(f"{target}: inconsistent patch records")
 
     extras = parent["native_sprite_gap"]["extra_packs"]
-    if version in LANGUAGE:
-        lang = LANGUAGE[version]
-        extras = [p for p in extras if p["variable"] not in (r47.DATA_PACK_VAR, r47.CODE_PACK_VAR)]
+    if version in language.PACKS:
+        lang = language.PACKS[version]
+        extras = [p for p in extras if p["variable"] not in (language.DATA_PACK_VAR, language.CODE_PACK_VAR)]
         extras.extend([
-            dict(variable=r47.DATA_PACK_VAR, pack_file=r47.DATA_PACK_FILE,
-                 address=f"{r47.DATA_PACK_ADDRESS:06X}", source=lang.PACK_SOURCE,
-                 size=lang.EXPECTED_BMLG_SIZE, sha256=lang.EXPECTED_BMLG_SHA, executable=False),
-            dict(variable=r47.CODE_PACK_VAR, pack_file=r47.CODE_PACK_FILE,
-                 address=f"{r47.CODE_PACK_ADDRESS:06X}", source=lang.PACK_SOURCE,
-                 size=r47.CODE_PACK_SIZE, sha256=r49.EXPECTED_CODE_SHA, executable=True),
+            dict(variable=language.DATA_PACK_VAR, pack_file=language.DATA_PACK_FILE,
+                 address=f"{language.DATA_PACK_ADDRESS:06X}", source=lang.source,
+                 size=language.DATA_PACK_SIZE, sha256=lang.sha256, executable=False),
+            dict(variable=language.CODE_PACK_VAR, pack_file=language.CODE_PACK_FILE,
+                 address=f"{language.CODE_PACK_ADDRESS:06X}", source=lang.source,
+                 size=language.CODE_PACK_SIZE, sha256=language.CODE_PACK_SHA, executable=True),
         ])
     if gap["extra_packs"] != extras:
         raise ValueError(f"{target}: unexpected external pack change")
     symbols = ROOT / "recomp/targets"
     if version == 47:
-        _, entries = r47.build_code_pack_and_entrypoints()
-        if patches != r47.build_patches(entries):
+        _, entries = language.build_code_pack_and_entrypoints()
+        if patches != language.build_patches(entries):
             raise ValueError("r47 patches differ from language entry points")
-        expected = r47.symbol_map(entries)
+        expected = language.symbol_map(entries)
     else:
         expected = (symbols / base / "symbols.toml").read_text().replace(
             f"Product R{version-1}.", f"Product R{version}.", 1)
@@ -161,7 +160,7 @@ class Preparation:
             raise ValueError(f"{target}: expected 71 distinct packs")
         if version == 47:
             banks = {int(p["address"], 16) >> 16 for p in native_sprite_gap.packs(base)}
-            if banks.intersection({r47.CODE_PACK_ADDRESS >> 16, r47.DATA_PACK_ADDRESS >> 16}):
+            if banks.intersection({language.CODE_PACK_ADDRESS >> 16, language.DATA_PACK_ADDRESS >> 16}):
                 raise ValueError("language bank already occupied")
         root = ROOT / "local/restoration"
         self.require("ROM", root / base / "rom.sfc", cfg["base_output"])
@@ -169,7 +168,7 @@ class Preparation:
         if version in REFERENCES:
             name, _ = REFERENCES[version]
             self.require(name, *donor(name))
-        if version in LANGUAGE:
+        if version in language.PACKS:
             self.require("boss", *donor("boss"))
             path, digest = audit_localization.PINNED_ROMS["r46"]
             self.require("r46", ROOT / "local" / path, dict(size=4194304, sha256=digest))
@@ -178,7 +177,7 @@ class Preparation:
             variable = p["variable"]
             directory = ROOT / p["source"] if "source" in p else sources.get(variable, root / base)
             path = directory / p["pack_file"]
-            if version in LANGUAGE and variable in (r47.DATA_PACK_VAR, r47.CODE_PACK_VAR):
+            if version in language.PACKS and variable in (language.DATA_PACK_VAR, language.CODE_PACK_VAR):
                 self.outputs[path] = p
             else:
                 self.require(variable, path, p)
@@ -210,11 +209,11 @@ class Preparation:
                 expected = dict(config=cfg, content=identity, module_receipt_sha256=receipts)
                 if receipt.read_bytes() != (json.dumps(expected, indent=2) + "\n").encode():
                     raise ValueError(f"historical receipt differs at {receipt}, use a fresh workspace")
-            if version in LANGUAGE:
-                lang = LANGUAGE[version]
-                folder = ROOT / lang.PACK_SOURCE
-                generated[folder / r47.DATA_PACK_FILE] = lang.build_data_pack()
-                generated[folder / r47.CODE_PACK_FILE] = r47.build_code_pack_and_entrypoints()[0]
+            if version in language.PACKS:
+                lang = language.PACKS[version]
+                folder = ROOT / lang.source
+                generated[folder / language.DATA_PACK_FILE] = lang.build()
+                generated[folder / language.CODE_PACK_FILE] = language.build_code_pack_and_entrypoints()[0]
             preview_rom(version, cfg, rom)
         for path, data in generated.items():
             verify(data, self.outputs[path], str(path))

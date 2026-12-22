@@ -224,7 +224,11 @@ class NativeInputTests(unittest.TestCase):
             prepared = snapshot()
             self.assertEqual(initial, {p: prepared[p] for p in initial})
             for v in range(47, 53):
-                result = run(f'tools/prepare_product_r{v}.py')
+                target = f'demo11-native-product-r{v}'
+                args = ['--target', target]
+                if target == R52:
+                    args.extend(['--from-target', R51])
+                result = run('tools/prepare_product.py', *args)
                 self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(prepared, snapshot())
 

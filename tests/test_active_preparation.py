@@ -69,7 +69,8 @@ class ActivePreparationTests(unittest.TestCase):
             root = Path(tmp)
             for name in ("tools", "config", "recomp", "patches"):
                 shutil.copytree(ROOT / name, root / name, ignore=shutil.ignore_patterns(
-                    "__pycache__", "product_history.py", "prepare_product_r*.py", "restorations", "targets"))
+                    "__pycache__", "product_history.py", "product_language.py",
+                    "prepare_product_r*.py", "restorations", "targets"))
             for src in (cart, ROOT / "config/restorations" / f"{ACTIVE_PRODUCT}.json",
                         ROOT / "recomp/targets" / ACTIVE_PRODUCT / "symbols.toml"):
                 dest = root / src.relative_to(ROOT)

@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
-"""Qualify the sprite 34 light circle fix for room 16A.
+"""Reproduce the superseded r24 sprite 34 experiment against r22.
 
-The checker verifies the r24 image, the single patched byte and the sprite
-state in two rooms. Room 16A must now run the circle branch. Room 167 must
-keep the accepted frame.
+Rooms 16A and 16D reached platform state 0C. The accepted light circle in
+16A uses state 0E in r25. See qualify_product_sprite_34_light.py.
 """
 import argparse
 import hashlib
