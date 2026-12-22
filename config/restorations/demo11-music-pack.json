@@ -4,7 +4,7 @@
  "target": "Brutal Mario Demo11 Music Pack",
  "recipient": "demo-1-1",
  "donor": "cheap-demo",
- "base_restoration": "demo11-overworld-music",
+ "base_restoration": "demo11-music-retarget",
  "base_output": {
   "size": 4194304,
   "sha256": "82741528f9d8c335901157184a6398eb1f05d4ec7395f7ec3c6c72249168e9fa"
@@ -1977,37 +1977,43 @@
     "slot": "4F",
     "offset": 2293760,
     "size": 6144,
-    "block_sha256": "2c8fe09da90afe653b410e685fec2bcc638497edcd6bdb671b5b474649647bce"
+    "block_sha256": "2c8fe09da90afe653b410e685fec2bcc638497edcd6bdb671b5b474649647bce",
+    "source_block_sha256": "d9bd8454ad26e76ce303e3d12d17c0307541c5ac9e6fdc7aa230e04932262ec0"
    },
    {
     "slot": "03",
     "offset": 2476352,
     "size": 6144,
-    "block_sha256": "d9bd8454ad26e76ce303e3d12d17c0307541c5ac9e6fdc7aa230e04932262ec0"
+    "block_sha256": "fd9243e1ba57263ed469c3bdbd7ade6ec5254e7ed924a9f5737fa44749933cc0",
+    "source_block_sha256": "d9bd8454ad26e76ce303e3d12d17c0307541c5ac9e6fdc7aa230e04932262ec0"
    },
    {
     "slot": "05",
     "offset": 2490368,
     "size": 6144,
-    "block_sha256": "d9bd8454ad26e76ce303e3d12d17c0307541c5ac9e6fdc7aa230e04932262ec0"
+    "block_sha256": "fd9243e1ba57263ed469c3bdbd7ade6ec5254e7ed924a9f5737fa44749933cc0",
+    "source_block_sha256": "d9bd8454ad26e76ce303e3d12d17c0307541c5ac9e6fdc7aa230e04932262ec0"
    },
    {
     "slot": "06",
     "offset": 2530904,
     "size": 6144,
-    "block_sha256": "d9bd8454ad26e76ce303e3d12d17c0307541c5ac9e6fdc7aa230e04932262ec0"
+    "block_sha256": "fd9243e1ba57263ed469c3bdbd7ade6ec5254e7ed924a9f5737fa44749933cc0",
+    "source_block_sha256": "d9bd8454ad26e76ce303e3d12d17c0307541c5ac9e6fdc7aa230e04932262ec0"
    },
    {
     "slot": "54",
     "offset": 1716224,
     "size": 716,
-    "block_sha256": "baa57ced539dee5ebc76cbc9fa142c76081abcbdc52b03afa2b9011bbb7913dc"
+    "block_sha256": "9d07d0612ffec02a518f9613569f2b8756d54bfd1e576140d278df39eff347a9",
+    "source_block_sha256": "baa57ced539dee5ebc76cbc9fa142c76081abcbdc52b03afa2b9011bbb7913dc"
    },
    {
     "slot": "60",
     "offset": 774283,
     "size": 1224,
-    "block_sha256": "61e6db505173e4b2b55e295edd2886f285bd201791d3f16475e2fcc073d043dd"
+    "block_sha256": "e28b98a94e0077340a3aece749f2d400c3f06890cec9447f4c2567bd1e7a5839",
+    "source_block_sha256": "61e6db505173e4b2b55e295edd2886f285bd201791d3f16475e2fcc073d043dd"
    }
   ],
   "manifest": "config/native-content/music-region.json"
@@ -2021,7 +2027,7 @@
    "pointer_address": "07E0ED",
    "before": "000000",
    "allocation": {
-    "offset": 2476346,
+    "offset": 2293760,
     "size": 6144
    },
    "adapted": {
@@ -2029,7 +2035,7 @@
     "sha256": "4da5153a5286086dad0db32c130b57ba168cee2be6921736a1d5b02a5b5634a1"
    },
    "block_sha256": "2c8fe09da90afe653b410e685fec2bcc638497edcd6bdb671b5b474649647bce",
-   "pointer": "4BC942",
+   "pointer": "468008",
    "role": "X vs. Zero (Mega Man X5) for room 0A2"
   }
  ]

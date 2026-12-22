@@ -15,27 +15,27 @@
   {
    "offset": 2476352,
    "size": 6144,
-   "block_sha256": "d9bd8454ad26e76ce303e3d12d17c0307541c5ac9e6fdc7aa230e04932262ec0"
+   "block_sha256": "fd9243e1ba57263ed469c3bdbd7ade6ec5254e7ed924a9f5737fa44749933cc0"
   },
   {
    "offset": 2490368,
    "size": 6144,
-   "block_sha256": "d9bd8454ad26e76ce303e3d12d17c0307541c5ac9e6fdc7aa230e04932262ec0"
+   "block_sha256": "fd9243e1ba57263ed469c3bdbd7ade6ec5254e7ed924a9f5737fa44749933cc0"
   },
   {
    "offset": 2530904,
    "size": 6144,
-   "block_sha256": "d9bd8454ad26e76ce303e3d12d17c0307541c5ac9e6fdc7aa230e04932262ec0"
+   "block_sha256": "fd9243e1ba57263ed469c3bdbd7ade6ec5254e7ed924a9f5737fa44749933cc0"
   },
   {
    "offset": 1716224,
    "size": 716,
-   "block_sha256": "baa57ced539dee5ebc76cbc9fa142c76081abcbdc52b03afa2b9011bbb7913dc"
+   "block_sha256": "9d07d0612ffec02a518f9613569f2b8756d54bfd1e576140d278df39eff347a9"
   },
   {
    "offset": 774283,
    "size": 1224,
-   "block_sha256": "61e6db505173e4b2b55e295edd2886f285bd201791d3f16475e2fcc073d043dd"
+   "block_sha256": "e28b98a94e0077340a3aece749f2d400c3f06890cec9447f4c2567bd1e7a5839"
   }
  ],
  "runtime_patch": "patches/runtime/0008-native-content-bank.patch",

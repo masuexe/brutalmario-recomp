@@ -22,37 +22,16 @@ from restoration_targets import add_product_target
 
 def environment(target, *, interactive=False):
     """Return the environment that the native stage uses for this target."""
-    import native_sprite
-    import native_seven
-    import native_mazo
-    import native_sprite_gap
-    import native_seven_child
-    import native_content
+    import native_runtime
 
     env = os.environ.copy()
     env.setdefault("SNESRECOMP_APU_MASTER_CLOCK", "1")
     if not interactive:
         env["SNESRECOMP_REWIND"] = "0"
-    child = native_seven_child.identity(target)
-    mazo = native_mazo.identity(target)
-    gap = native_sprite_gap.identity(target)
-    seven = None if (mazo or gap) else native_seven.identity(target)
-    sprite = native_sprite.identity(target)
-    if child:
-        native_seven_child.environment(target, env)
-    elif mazo:
-        native_mazo.environment(target, env)
-    elif gap:
-        native_sprite_gap.environment(target, env)
-    elif seven:
-        native_seven.environment(target, env)
-    elif sprite:
-        native_sprite.environment(target, env)
-    elif native_content.identity(target):
-        from native_content import settings
-        spec = settings(target)[1]
-        pack = ROOT / "local/restoration" / target / spec["pack_file"]
-        env["BM_NATIVE_CONTENT_PACK"] = str(pack)
+    module = native_runtime.provider(target)
+    if module:
+        module.identity(target)
+    native_runtime.mount(module, target, env)
     return env
 
 
