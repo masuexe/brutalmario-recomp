@@ -8,55 +8,21 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 
 from capture_fixtures import capture_dir
-import prepare_sprite_module as psm
-from restore_star_world_1 import lorom
-
-CHEAP_DEMO_ROM = ROOT / "local/content-versions/cheap-demo/rom.sfc"
+from sprite_fixtures import SpriteChecks
 
 
-class TestRoom081Sprite0A(unittest.TestCase):
+class TestRoom081Sprite0A(SpriteChecks, unittest.TestCase):
     def test_sprite0a_module_manifest_and_audit(self):
-        manifest_path = ROOT / "config/native-content/sprite0a-module.json"
-        self.assertTrue(manifest_path.is_file())
-        recipe = json.loads(manifest_path.read_text())
-        self.assertEqual(recipe["id"], "sprite0a-module")
-        self.assertEqual(recipe["record"]["slot"], "0A")
-        self.assertEqual(recipe["record"]["raw"], "013601062f01196c20fc1340fc130000")
-        self.assertEqual(recipe["record"]["native_raw"], "013601062f01196c20fc8640fc860000")
-        self.assertEqual(recipe["code"]["source_address"], "13FBC5")
-        self.assertEqual(recipe["code"]["native_address"], "86FBC5")
-        self.assertEqual(recipe["code"]["size"], 885)
-
-        if CHEAP_DEMO_ROM.is_file():
-            donor = CHEAP_DEMO_ROM.read_bytes()
-            r41_path = ROOT / "local/restoration/demo11-native-product-r41/rom.sfc"
-            if r41_path.is_file():
-                base = r41_path.read_bytes()
-                rec_info = psm.check_record(donor, recipe)
-                self.assertEqual(rec_info["slot"], "0A")
-                code, audit = psm.build_code(donor, base, recipe)
-                self.assertEqual(len(code), 885)
-                self.assertEqual(
-                    hashlib.sha256(code).hexdigest(),
-                    recipe["code"]["adapted_sha256"],
-                )
-                self.assertEqual(
-                    audit["outside_calls"],
-                    ["01802A", "018032", "01A7DC", "01B7B3", "02A9DE", "07F7D2"],
-                )
+        self.check_module(
+            "sprite0a-module", donor="cheap-demo", parent=41, slot="0A",
+            raw="013601062f01196c20fc1340fc130000", native="013601062f01196c20fc8640fc860000",
+            source="13FBC5", address="86FBC5", size=885,
+            calls="01802A 018032 01A7DC 01B7B3 02A9DE 07F7D2",
+        )
 
     def test_product_r42_recipe_and_rom_derivation(self):
-        cfg_path = ROOT / "config/restorations/demo11-native-product-r42.json"
-        self.assertTrue(cfg_path.is_file())
-        cfg = json.loads(cfg_path.read_text())
-        self.assertEqual(cfg["id"], "demo11-native-product-r42")
-        self.assertEqual(cfg["parent_restoration"], "demo11-native-product-r41")
-        self.assertIn(
-            "config/native-content/sprite0a-module.json",
-            cfg["native_sprite_gap"]["manifests"],
-        )
-        self.assertEqual(
-            cfg["code_patches"],
+        self.check_records(
+            42, {0x0A: "sprite0a-module"},
             [
                 {
                     "address": "188312",
@@ -66,33 +32,11 @@ class TestRoom081Sprite0A(unittest.TestCase):
                 }
             ],
         )
-
-        r41_rom_path = ROOT / "local/restoration/demo11-native-product-r41/rom.sfc"
-        r42_rom_path = ROOT / "local/restoration/demo11-native-product-r42/rom.sfc"
-        r42_pack_path = ROOT / "local/restoration/demo11-native-product-r42/sprite0a-code.bin"
-        if r41_rom_path.is_file() and r42_rom_path.is_file() and r42_pack_path.is_file():
-            r41_rom = r41_rom_path.read_bytes()
-            r42_rom = r42_rom_path.read_bytes()
-            self.assertEqual(hashlib.sha256(r42_rom).hexdigest(), cfg["output"]["sha256"])
-
-            expected = bytearray(r41_rom)
-            rec_off = lorom(0x318272) + 0x0A * 16
-            self.assertEqual(rec_off, 0x188312)
-            self.assertEqual(
-                expected[rec_off : rec_off + 16].hex(),
-                "012800003f9bb9c4be8313c283130000",
-            )
-            expected[rec_off : rec_off + 16] = bytes.fromhex(
-                "013601062f01196c20fc8640fc860000"
-            )
-            self.assertEqual(bytes(expected), r42_rom)
-
-            pack = r42_pack_path.read_bytes()
-            self.assertEqual(len(pack), 885)
-            self.assertEqual(
-                hashlib.sha256(pack).hexdigest(),
-                "cf5559f3eaedcf809aeb0fbbeddbabc50b04f334b5b8d40a1c434d507c90abcf",
-            )
+        pack = ROOT / "local/restoration/demo11-native-product-r42/sprite0a-code.bin"
+        if pack.is_file():
+            self.assertEqual(len(pack.read_bytes()), 885)
+            self.assertEqual(hashlib.sha256(pack.read_bytes()).hexdigest(),
+                             "cf5559f3eaedcf809aeb0fbbeddbabc50b04f334b5b8d40a1c434d507c90abcf")
 
     def test_runtime_captures_room081_sprite0a(self):
         r41_cap = capture_dir("r41-room081")

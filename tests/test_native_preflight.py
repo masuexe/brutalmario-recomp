@@ -20,6 +20,8 @@ import product_history as product
 from restore_star_world_1 import lorom
 
 
+R41 = "demo11-native-product-r41"
+R42 = "demo11-native-product-r42"
 R43 = "demo11-native-product-r43"
 R46 = "demo11-native-product-r46"
 R51 = "demo11-native-product-r51"
@@ -43,9 +45,9 @@ class CatalogTests(unittest.TestCase):
 
     def test_rom_ancestry_is_independent_of_content_parent(self):
         recipes = audit.catalog()
-        r43 = 'demo11-native-product-r43'
-        self.assertEqual(recipes[r43]['parent_restoration'], 'demo11-native-product-r42')
-        self.assertEqual(audit.lineage(recipes, r43)[1], 'demo11-native-product-r22')
+        for target, parent in [(R43, R42), (R42, R41)]:
+            self.assertEqual(recipes[target]['parent_restoration'], parent)
+            self.assertEqual(audit.lineage(recipes, target)[1], 'demo11-native-product-r22')
 
     def test_missing_parent_mismatched_pin_and_cycle(self):
         pin = dict(size=2, sha256='a' * 64)
@@ -170,8 +172,34 @@ class NativeInputTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'reviewed recipe'):
                 product.check_recipe(version, cfg, parent, pairs)
 
+    def test_sprite_replay_uses_content_parent_and_official_programs(self):
+        for target, parent, donors, count in [
+            (R42, R41, {"cheap-demo"}, 64),
+            (R43, R42, {"boss"}, 65),
+            (R52, R41, {"boss", "cheap-demo", "demo-only-1", "demo7"}, 67),
+        ]:
+            plan = product.Preparation(target, parent)
+            self.assertEqual(len(plan.inputs), count)
+            self.assertEqual(self.rom_inputs(plan), {parent} | donors)
+            self.assertFalse(plan.inputs.keys() & plan.outputs.keys())
+            generated = {"sprite6a-boss-code.bin", "sprite8c-boss-code.bin"}
+            if parent == R41:
+                generated.add("sprite0a-code.bin")
+            self.assertTrue(generated.isdisjoint(p.name for p in plan.inputs))
+
+    def test_sprite_replay_rejects_ancestry_and_program_drift(self):
+        cfg, pairs = native_runtime.native_sprite_gap.settings(R43)
+        parent, _ = native_runtime.native_sprite_gap.settings(R42)
+        for field, value in [("base_restoration", R42), ("base_output", parent["output"]),
+                             ("parent_restoration", R41)]:
+            with self.assertRaisesRegex(ValueError, "unexpected parent"):
+                product.check_recipe(43, dict(cfg, **{field: value}), parent, pairs)
+        pairs[-1][1]["code"]["native_address"] = "88AC38"
+        with self.assertRaisesRegex(ValueError, "sprite recipe"):
+            product.check_recipe(43, cfg, parent, pairs)
+
     def test_unsupported_and_backwards_ranges_are_rejected(self):
-        for target, base in [(R43, None), (R46, R46), (R52, R52), (R51, R52), (R52, 'demo-only-1')]:
+        for target, base in [(R41, None), (R43, "demo11-native-product-r22"), (R46, R46), (R52, R52), (R51, R52), (R52, 'demo-only-1')]:
             with self.subTest(target=target, base=base), self.assertRaises(ValueError):
                 product.Preparation(target, base)
         with self.assertRaisesRegex(ValueError, 'requires --stage prepare'):
@@ -197,6 +225,9 @@ class NativeInputTests(unittest.TestCase):
 
     def test_clean_replay_from_r43_with_legacy_donor_paths(self):
         self.check_clean_replay(R43, legacy=True)
+
+    def test_clean_replay_from_r41_without_r22_or_previous_modules(self):
+        self.check_clean_replay(R41)
 
     def check_clean_replay(self, base, *, legacy=False):
         plan = product.Preparation(R52, base)
@@ -246,6 +277,15 @@ class NativeInputTests(unittest.TestCase):
                 self.assertEqual(before, snapshot())
                 ref.write_bytes(original)
             receipt.unlink()
+            if base == R41:
+                # An invalid path at the very end must also block the sprite steps.
+                receipt.symlink_to("missing.json")
+                result = run('tools/prepare_product.py', *args)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn('symlink', result.stderr)
+                self.assertTrue(receipt.is_symlink())
+                receipt.unlink()
+                self.assertEqual(initial, snapshot())
             if legacy:
                 # Never mask a corrupt primary donor by quietly using its valid fallback.
                 primary = root / 'local/content-versions/boss/rom.sfc'
@@ -264,6 +304,7 @@ class NativeInputTests(unittest.TestCase):
                 self.assertEqual(len(data), pin['size'])
                 self.assertEqual(hashlib.sha256(data).hexdigest(), pin['sha256'])
             prepared = snapshot()
+            written = {path: (root / path).stat().st_mtime_ns for path in prepared.keys() - initial.keys()}
             self.assertEqual(initial, {p: prepared[p] for p in initial})
             for v, _ in plan.steps:
                 target = f'demo11-native-product-r{v}'
@@ -273,6 +314,7 @@ class NativeInputTests(unittest.TestCase):
                 result = run('tools/prepare_product.py', *args)
                 self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(prepared, snapshot())
+            self.assertEqual(written, {path: (root / path).stat().st_mtime_ns for path in written})
 
     def test_package_and_windows_match_the_original_runtime(self):
         if not (ROOT / 'local/restoration' / R52 / 'rom.sfc').is_file():
