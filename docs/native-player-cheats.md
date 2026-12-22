@@ -1,9 +1,9 @@
 # Runtime practice cheats for the native product
 
-## Result
+## Start a practice session
 
 `tools/play_native_cheats.py` starts the product build with practice cheats.
-It reaches any room, any map position, and can hold invincibility and air swim.
+Choose a room or map position and optionally hold invincibility or air swim.
 
 ```sh
 python3 tools/play_native_cheats.py --menu
@@ -13,8 +13,9 @@ python3 tools/play_native_cheats.py --room 0x190 --invincible --air-swim
 python3 tools/play_native_cheats.py --complete-all --lives 50
 ```
 
-The tool checks the ROM hash and the binary hash first. It mounts the 45 content
-packs and starts a normal window.
+The launcher verifies the ROM, binary and packs before starting the game.
+See [session and backup paths](native-launch-play.md) for save handling.
+For the backquote menu in the game window, see the [built-in console](native-cheat-console.md).
 
 ## Options
 
@@ -48,9 +49,10 @@ The tool builds a host script. The script writes these fields.
 A room transfer enters the map 6 lower-left node first, then writes `$19B8`,
 `$19D8`, `$94` and `$71`. The screen changes after the fade.
 
-## Verification
+## Historical headless checks
 
-Each row is a headless capture of the product build.
+The paths below identify the original recordings. The WRAM tests for room
+151, map 6 and air swim also accept [verified recovery copies](native-launch-play.md#historical-test-inputs).
 
 | Cheat | Request | Measured | Capture |
 | --- | --- | --- | --- |
@@ -61,42 +63,28 @@ Each row is a headless capture of the product build.
 | Invincible | on | `$1490`=0x40 | `local/captures/cheat-inv` |
 | Lives | 50 | `$0DBE`=50 | `local/captures/cheat-lives` |
 
-The tests are `tests/test_play_native_cheats.py` and pass 8/8.
-
-## Limits
-
-The script writes at the start of the session. To change the room again,
-relaunch the tool. The invincible and air-swim flags hold after the script ends.
-The room transfer uses the pipe fixture, so it moves the room and not the room
-entrance. A completion run moves the earlier save to `save.srm.before-cheat`.
+The room transfer uses a pipe action. It verifies the destination room
+without testing the usual entrance. Only the terminal console accepts
+further commands after the startup script ends.
 
 ## Fast room entry
 
-By default a --room run now uses a fast entry. The host script polls game mode
-with the until command and holds Turbo during the transition, instead of the old
-fixed waits. It skips the intro with a timed B press after the intro level loads.
-The script turns Turbo off when the room is reached.
+Room selection uses turbo during startup and waits for each required game
+mode. A fresh file goes through the intro. An existing file loads the
+overworld directly. The all-levels option starts with a fresh file after
+backing up the previous one. The script checks the destination in
+`$10B/$10C` and disables turbo on arrival. An expired wait returns status 3.
+Use `--legacy-entry` for the older fixed waits.
 
-The measured room 190 fixture drops from 2,789 frames (about 46 s at normal speed)
-to 1,807 frames (about 9-10 s with Turbo). The change only affects startup; the
-level and gameplay are the same.
+The historical room 190 fixture reached its destination in 1,807 frames
+with fast entry and 2,789 frames with fixed waits.
 
-- --legacy-entry keeps the original fixed-wait startup.
-- --fast forces the fast path (already the default for --room).
-
-The fast startup polls title mode 0x07 and file select 0x08. With no save file it
-waits for the intro level mode 0x14, waits 780 frames, presses B to skip it, then
-polls overworld mode 0x0E. With an existing save file the game loads straight to
-the overworld, so it polls 0x0E directly. The tool picks the variant from whether
-saves/save.srm exists. It then polls each level load and
-waits for the requested room number in $10B/$10C. A missing expected state exits
-with code 3 after the per-step timeout, so a mismatch does not hang.
 ## Live cheat console
 
-Use the console to change cheats while the game runs:
-
 ```sh
-python3 tools/play_native_cheats.py --target demo11-native-product-r12 --room 0x151 --console
+mkdir -p local/captures
+export SNESRECOMP_DUMP_DIR="$(mktemp -d "$PWD/local/captures/live-XXXXXX")"
+python3 tools/play_native_cheats.py --room 0x151 --console
 ```
 
 The game stays open and the terminal reads commands.
@@ -122,7 +110,16 @@ small file channels to the desktop host. The host reads them every frame.
   grammar (`wait`, `press`, `poke`, `dump`, `turbo`, `quit`). The console appends
   one teleport sequence to this file.
 
-The files are not set by default. A run without `--console` behaves as before.
+The file channels are enabled by `--console`. From a second terminal,
+use the session directory printed by the launcher and a fresh dump name.
+
+```sh
+python3 tools/live_input.py --play-dir local/play/demo11-native-product-r52 \
+  --line 'press right 120' --line 'press up+b 24' --line 'dump live1'
+```
+
+The host reads `cheats.script` by byte offset. Append complete lines and use
+`quit` in the launcher terminal to end the session.
 
 Teleport writes the map and room fields and then presses Y. It assumes that the
 game is on the overworld. A teleport from inside a level is not supported.
@@ -132,3 +129,14 @@ the sound driver state; treat it as a probe, not a guaranteed track change.
 
 An invalid value prints a usage message and the game keeps running. For example,
 `music 0xx48` prints `music needs a hex slot, for example music A5`.
+
+### Historical room 151 probe
+
+The r12 session used invincibility and scripted movement. A blind attack sequence from the right edge
+does not end the fight.
+
+The frame vertical scroll is `192`, so the orb at screen `y 86` is near world
+`y 278`. Earlier position writes to `y 80` went far above the orb. The player
+can stand on the crystal platform at `(180,251)`, next to the orb. A position
+write into that platform blocks the jump. The sampled frame still shows a boss
+attack text, not the immediate ruby prompt. This session did not establish a 9C clear.

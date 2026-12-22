@@ -61,7 +61,7 @@ The user permitted a placeholder. The result is better than a placeholder: the
 music is the engine's built-in track. Music batch N installs the handshake
 payloads and all 39 remaining chain stalls reach gameplay.
 
-See [the batch N note](demo11-course-batch-n.md).
+See [the batch N note](demo11-course-batches.md#batches-n-and-o).
 
 ## Correction, 2026-11-08
 

@@ -5,6 +5,10 @@ launchers, the delta builder and the Public Beta packager take their default
 from `ACTIVE_PRODUCT` in `tools/restoration_targets.py`. The separate
 `tools/product.py` workflow retains its historical r14 configuration.
 
+Open settings with Esc or O. Use 1, 2 or 3 for language, 4 or W for
+widescreen, 5 for the sprite limit and 6 to switch between square pixels
+(8:7 display) and CRT proportions (4:3 display). The same screen lists mods.
+
 ## Commands
 
 ```sh
@@ -26,6 +30,23 @@ then resolve the content packs. Running the executable without the pack
 environment can cause a missing `BM_SEVEN_CODE_PACK` error. On r52, a warning
 about old native inputs means that an interactive build needs a rebuild
 before qualification or packaging. Use the [build instructions](../README.md).
+
+## Runtime options
+
+| Variable | Effect |
+| --- | --- |
+| `BM_WIDESCREEN=1` / `0` | Force 16:9 widescreen on (`400x224`) or off (`256x224`) |
+| `BM_WIDESCREEN_EXTRA=72` | Override per-side widescreen pixel margin (default `72`) |
+| `BM_WS_PREFILL=0` | Disable Map16 BG1 margin prefill for A/B debugging |
+| `BM_LANG=en\|ja\|auto` | Override runtime localization language |
+| `BM_MOD_OVERRIDES_DIR=<dir>` | Override non-executable `BM_*` packs with exact-size files from a local directory |
+
+Package overrides require the package's own `pack_overrides` feature.
+The explicit directory override takes precedence. Empty, truncated or padded
+files are rejected before any bytes reach the shared game data.
+
+Use `--complete-all` to unlock the map or `--special-zone` to go directly
+to the Special Zone with `tools/play_native_target.py`.
 
 ## Save handling
 

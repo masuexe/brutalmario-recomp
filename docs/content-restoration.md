@@ -954,33 +954,33 @@ Stall root causes now split into two groups: 42 stalls have no missing extended
 graphics and request null songs; 19 stalls select 59 null extended graphics IDs.
 The remaining stalled songs still need donor restoration.
 
-The [music batch A and fix batch B candidates](demo11-course-batch-a.md) install
+The [music batch A and fix batch B candidates](demo11-course-batches.md#batches-a-and-b) install
 five cheap-demo songs with the validated mapping and nine 7hero graphics. Three
 stalled translevels now reach and keep gameplay on reference and native:
 `01E` and `043` with music only, and `038` with music and graphics.
 
-The [music batch C and fix batch D candidates](demo11-course-batch-c.md) add
+The [music batch C and fix batch D candidates](demo11-course-batches.md#batches-c-and-d) add
 songs `55`-`57` and five more graphics IDs. They fix `04B`, `0A5`, `00E`,
 `01F` and `06D`.
 
-The [graphics fix batches E and F](demo11-course-batch-e.md) add sixteen more
+The [graphics fix batches E and F](demo11-course-batches.md#batches-e-and-f) add sixteen more
 graphics IDs for rooms `0x15C`, `0x15D` and `0x144`. They fix `080`, `081` and
 `068`.
 
-The [music batch G](demo11-course-batch-g.md) installs six legacy songs as raw
+The [music batch G](demo11-course-batches.md#batch-g) installs six legacy songs as raw
 group slices. This path skips the command-graph walk, so songs with unreviewed
 commands are installable. It fixes `02B`, `02F` and `06C`.
 
-The [graphics fix batches H and I](demo11-course-batch-h.md) port sixteen more
+The [graphics fix batches H and I](demo11-course-batches.md#batches-h-and-i) port sixteen more
 graphics IDs for the remaining graphics-only stalls. They fix `027`, `03A`,
 `040`, `051` and `066`, and they let `018` and `01B` reach gameplay.
 
-The [music batch J and graphics batches K1-M](demo11-course-batch-j.md) add five
+The [music batch J and graphics batches K1-M](demo11-course-batches.md#batches-j-through-m) add five
 more legacy songs as raw slices and 21 more graphics IDs. They fix twelve
 stalled translevels: `00D`, `01A`, `02C`, `034`, `03C`, `048`, `04E`, `055`,
 `056`, `062`, `06F` and `070`.
 
-The [music batch N and graphics batches O1/O2](demo11-course-batch-n.md)
+The [music batch N and graphics batches O1/O2](demo11-course-batches.md#batches-n-and-o)
 resolve the low-id blocker. Audio comparison shows the engine plays its own
 built-in song for those ids; the payload only satisfies the upload handshake.
 All 39 remaining chain stalls now reach gameplay.
@@ -991,7 +991,7 @@ are 46 no-input deaths and 2 Yoshi's House returns. The
 [full-range survey qualifier](demo11-course-survey.md) checks both survey
 reports.
 
-The [graphics batch P](demo11-course-batch-p.md) ports the last two extended
+The [graphics batch P](demo11-course-batches.md#batch-p) ports the last two extended
 graphics IDs that the restored rooms reference. No room that stalled on the head
 has an empty graphics slot anymore. The whole-line audit passes with zero
 unexpected bytes. The suite reports **44/44**; the candidates are not accepted
@@ -1167,33 +1167,33 @@ The integrated suite passes 61/61 checks, and all 122 unit tests pass.
 The candidate byte audit reports zero unexpected changes.
 The head remains `demo11-fix-batch-p`; this checkpoint does not promote the restoration chain or qualify a full boss fight.
 
-The [CC sprite batch](demo11-cc-sprites.md) ports custom sprites `0x63` and `0x65`
+The [CC sprite batch](demo11-cc-sprites.md#boss-room) ports custom sprites `0x63` and `0x65`
 from cheap-demo onto `demo11-hp-bars`. Room `0xCC` now keeps both
 custom sprites active while the HP HUD region stays byte-identical. Chain end
 `demo11-sprites-cc` (ROM `8d9330de...`, native `e5e1a3e9...`).
 Suite **62/62**; audit zero unexpected.
 
-The [room 0x128 HP bar recipe](demo11-hp-room128.md) extends the accepted
+The [room 0x128 HP bar recipe](demo11-hp-bars.md#room-0x128) extends the accepted
 HP shim to room `0x128`. The room already filled the legacy `$7F:FFE0`
 row and set `$7F:FFDF`; only the HUD upload was missing. The fixed
 capture changes the HUD row and leaves the gameplay field byte-identical.
 Chain end `demo11-hp-room128` (ROM `d41eda4d...`, native
 `f3975d6f...`). Suite **63/63**; audit zero unexpected.
 
-The [room 0x146 HP bar recipe](demo11-hp-room146.md) adds the last captured
+The [room 0x146 HP bar recipe](demo11-hp-bars.md#room-0x146) adds the last captured
 missing HP row. A capture scan found only rooms `0x009`, `0x0BC`, `0x0CC`,
 `0x128` and `0x146` that fill the legacy row. Room `0x009` already
 displays its row through the accepted fuel shim. Room `0x146` now displays
 its row; the gameplay field stays byte-identical. Chain end
 `demo11-hp-room146` (ROM `616074b4...`). Suite **64/64**.
 
-The [CC lobby sprite batch](demo11-cc-lobby-sprites.md) ports custom sprite
+The [CC lobby sprite batch](demo11-cc-sprites.md#lobby-sprite-0x69) ports custom sprite
 `0x69` from cheap-demo. Rooms `0xD6`, `0xDA`, `0xDB`, `0xE0`,
 `0xE2` and `0x155` now run the custom code. The room frame changes
 and the HUD stays identical. Chain end `demo11-sprites-cc-lobby`
 (ROM `34bddb84...`). Suite **65/65**; audit zero unexpected.
 
-The [CC lobby sprite set](demo11-cc-lobby-sprites-full.md) ports the remaining
+The [CC lobby sprite set](demo11-cc-sprites.md#remaining-lobby-sprites) ports the remaining
 lobby sprites `0x67`, `0x68`, `0x6A`, `0x71` and `0x5B` with nine
 reviewed graphics relocations. Room frames change and the HUD stays identical.
 Chain end `demo11-sprites-cc-lobby-full` (ROM `3ef5817b...`).
@@ -1205,7 +1205,7 @@ fifteen free-window sprites: `0x1A`, `0x27`, `0x3D`, `0x4F`, `0x51`, `0x53`,
 and `0x8B`. Chain end `demo11-sprites-remaining-free` (ROM
 `fa986111...`). Suite **67/67**; audit zero unexpected.
 
-The [room 0xCF HP bar recipe](demo11-hp-roomcf.md) extends the HP shim to
+The [room 0xCF HP bar recipe](demo11-hp-bars.md#room-0xcf) extends the HP shim to
 room `0xCF`. The room already filled the legacy row and set the flag;
 only the HUD upload was missing. Chain end `demo11-hp-roomcf`
 (ROM `925b004a...`). Suite **68/68**; audit zero unexpected.
@@ -1226,24 +1226,24 @@ custom records: `0x03`, `0x1D`, `0x2F`, `0x41`, `0x59`, `0x84` and `0x85`.
 Chain end `demo11-sprites-free-two` (ROM `01bbcefa...`). Suite
 **71/71**; audit zero unexpected.
 
-The [blocked sprite batch one](demo11-sprites-blocked-one.md) ports twelve
+The [blocked sprite batch one](demo11-sprites-blocked.md#batch-one) ports twelve
 placed custom sprites with thirteen reviewed graphics relocations. Rooms
 `0x8F`, `0x95`, `0xB0` and `0x1D` change and keep an identical HUD.
 Chain end `demo11-sprites-blocked-one` (ROM `c4799ec8...`). Suite
 **72/72**; audit zero unexpected.
 
-The [blocked sprite batch two](demo11-sprites-blocked-two.md) ports ten more
+The [blocked sprite batch two](demo11-sprites-blocked.md#batch-two) ports ten more
 custom sprites with ten reviewed graphics relocations. Room `0xAC` changes
 its gameplay field. Chain end `demo11-sprites-blocked-two` (ROM
 `e99b8733...`). Suite **73/73**; audit zero unexpected.
 
-The [blocked sprite batch three](demo11-sprites-blocked-three.md) ports four
+The [blocked sprite batch three](demo11-sprites-blocked.md#batch-three) ports four
 custom sprites with four relocations. Rooms `0x3B`, `0x2C` and `0x7B`
 change and keep an identical HUD. The free-space review floor moves from
 300,000 to 290,000 bytes. Chain end `demo11-sprites-blocked-three`
 (ROM `9ec9c6a0...`). Suite **74/74**; audit zero unexpected.
 
-The [blocked sprite batch four](demo11-sprites-blocked-four.md) ports sprites
+The [blocked sprite batch four](demo11-sprites-blocked.md#batch-four) ports sprites
 `0x1B` and `0x0C` and adds sprite-block rebanking to the planner.
 Chain end `demo11-sprites-blocked-four` (ROM `7f20e474...`). Suite
 **75/75**; audit zero unexpected. The free-space review floor is now 150,000 bytes.
@@ -2501,3 +2501,22 @@ lookup order. Only explicitly enabled packages can override data. The loader
 checks the complete replacement against the declared size before copying.
 The explicit local override directory remains available. Code packs stay
 immutable. No gameplay or save-format changes were required.
+
+## Native dependency audit on 2026-12-22
+
+The [build guide](../README.md#build-and-test) separates the 307 tracked
+recipes from the local files required at each stage. The optional r52
+history check verified all 183 ROMs along the base chain. Preparation in a
+separate workspace used the pinned r51 ROM, 53 inherited packs and 18
+external files, with the tracked recipes and upstream cartridge source.
+It reproduced the r52 ROM and 71 packs without editing tracked inputs.
+This covers preparation from r51. Building all earlier targets from their
+original demos remains unverified.
+
+The isolated Linux rebuild matched the ROM, Linux host and frame-60 probe
+hashes in the preceding check. The Windows host was
+`ebb8a1e90a6e843e1da2c534d4725422c3786466fa6b0d304d4fa16788e84744`.
+The delta stayed at
+`aa601abad2e43cb1b77fac68c837b9e9b033b6c02b39bdea0b7b9a74e748ccfa`.
+Both ZIPs passed the headless launch and save backup checks. The two hosts
+matched on seven binary and five normalized text dumps at frame 60.

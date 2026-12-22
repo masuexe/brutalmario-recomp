@@ -49,8 +49,13 @@ same result.
 
 ## Music pilot
 
-Target `demo11-music-pack` moves six song slots that no level music object
-requests:
+The historical `demo11-music-pack` pilot cleared six ranges in
+`demo11-music-retarget`. The pack with digest `586036ea…` stores song 4F in
+the first range and zero fills the other five. The original slot 02 block
+was displaced. The recipe preserves each original ROM block hash in
+`source_block_sha256` and the packed bytes in `block_sha256`. The only
+other ROM difference is the three-byte pointer `46 80 08` at file offset
+`0x7E0ED`. Later product packs have separate identities.
 
 | Slot | Image offset | Bytes |
 | --- | --- | --- |
@@ -440,3 +445,21 @@ removes the bank-contiguity limit for the legacy raw songs.
 Level data is the next candidate. It is the largest block class, and every
 block has exactly one reference, so a move recipe has a clean input. The pilot
 does not prove the level read path yet: that path needs its own capture.
+
+## Historical product manifests
+
+The C host compiles the region table while the launchers check the payload
+in each recipe. The shared `product-r19-music.json` evolved through r41.
+Earlier products now select a table that matches their own pack.
+
+| Products | Snapshot of the shared file |
+| --- | --- |
+| r19 through r34, excluding the absent r23 | `74aec80` |
+| r35 | `79f27b8` with packed block hashes for 03, 05 and 06 corrected |
+| r36 and r39 | `d44822f` |
+| r37 and r38 | `3d33b1d` |
+| r40 | `f66615b` |
+
+The checks compare the table, the entire pinned payload and each block.
+The r35 correction retains the original whole-file digest. These metadata
+checks do not establish audible playback quality.
