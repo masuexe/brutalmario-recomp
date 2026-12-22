@@ -19,7 +19,10 @@ import build_smw_delta
 import native_sprite_gap
 import package_public_beta as ppb
 import prepare_product_r49 as r49
-import prepare_product_r50 as r50
+
+R49_SHA = "bbd52ff43fe86e872ee2c55da7adf40ca0eb52e117d529bc5449f3aae5b1bc52"
+DEMO7_SHA = "f462ddd7c30a641e57b586ebae003adc5eb3a5f19579d2348022b2be8934eae4"
+EXPECTED_R50_ROM_SHA = "81ef0720233c18a2fa687f3d0d69768ce7c94904e21f00cceaed5379e88909a4"
 
 TARGET = "demo11-native-product-r50"
 BINARY = ROOT / "local/build" / TARGET / "BrutalMarioDemo11ProductR50SNESRecomp"
@@ -295,7 +298,7 @@ class ProductR50YoshiStartTests(unittest.TestCase):
         self.assertEqual(r50_cfg["id"], TARGET)
         self.assertEqual(r50_cfg["parent_restoration"], "demo11-native-product-r49")
         self.assertEqual(r50_cfg["base_restoration"], "demo11-native-product-r49")
-        self.assertEqual(r50_cfg["output"], {"size": 4194304, "sha256": r50.EXPECTED_R50_ROM_SHA})
+        self.assertEqual(r50_cfg["output"], {"size": 4194304, "sha256": EXPECTED_R50_ROM_SHA})
         self.assertEqual(
             r50_cfg["native_sprite_gap"]["extra_packs"],
             r49_cfg["native_sprite_gap"]["extra_packs"],
@@ -322,9 +325,9 @@ class ProductR50YoshiStartTests(unittest.TestCase):
         r49_rom = r49_rom_path.read_bytes()
         r50_rom = ROM_PATH.read_bytes()
         demo7_rom = demo7_rom_path.read_bytes()
-        self.assertEqual(_sha256(r49_rom), r50.R49_SHA)
-        self.assertEqual(_sha256(r50_rom), r50.EXPECTED_R50_ROM_SHA)
-        self.assertEqual(_sha256(demo7_rom), r50.DEMO7_SHA)
+        self.assertEqual(_sha256(r49_rom), R49_SHA)
+        self.assertEqual(_sha256(r50_rom), EXPECTED_R50_ROM_SHA)
+        self.assertEqual(_sha256(demo7_rom), DEMO7_SHA)
 
         diffs = [i for i in range(len(r49_rom)) if r49_rom[i] != r50_rom[i]]
         self.assertEqual(diffs, [0x1EF6, 0x1EFA, 0x1EFE, 0x1F02])

@@ -10,7 +10,7 @@ import sys
 import m1
 import native_build
 import native_runtime
-import prepare_product_r52 as r52
+import prepare_product
 from restoration_targets import ACTIVE_PRODUCT, RESTORATIONS, add_product_target
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -60,7 +60,9 @@ def catalog():
     return recipes
 
 
-def inspect(target, stage):
+def inspect(target, stage, from_target=None):
+    if from_target is not None and stage != "prepare":
+        raise ValueError("--from-target requires --stage prepare")
     recipes = catalog()
     if target not in recipes:
         raise ValueError(f"unknown restoration {target}")
@@ -89,11 +91,12 @@ def inspect(target, stage):
         for name in chain:
             check(name, ROOT / "local/restoration" / name / "rom.sfc", recipes[name]["output"])
     elif stage == "prepare":
-        if target != r52.TARGET:
-            raise ValueError(f"preparation input tracing is only defined for {r52.TARGET}")
-        for label, path, pin in r52.preparation_inputs():
+        plan = prepare_product.Preparation(target, from_target)
+        report["steps"] = [cfg["id"] for _, cfg in plan.steps]
+        for path, (label, pin) in plan.inputs.items():
             check(label, path, pin)
-        attempt("native provider", native_runtime.provider(target).identity, target)
+        if not issues:
+            attempt("product preparation", plan.validate)
     elif stage == "build":
         directory = ROOT / "local/restoration" / target
         rom = directory / "rom.sfc"
@@ -125,11 +128,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     add_product_target(parser)
     parser.add_argument("--stage", choices=("recipes", "history", "prepare", "build"), default="build",
-                        help="check the catalog, historical ROMs, r52 preparation sources or staged Linux build inputs")
+                        help="check the catalog, historical ROMs, r47-r52 preparation sources or staged Linux build inputs")
+    parser.add_argument("--from-target", help="prepared ancestor for a multi-step preparation check")
     parser.add_argument("--json", action="store_true", help="include exact paths and expected input identities")
     args = parser.parse_args()
     try:
-        report = inspect(args.target, args.stage)
+        report = inspect(args.target, args.stage, args.from_target)
     except (KeyError, OSError, ValueError) as exc:
         report = dict(target=args.target, stage=args.stage, issues=[str(exc)])
     if args.json:
@@ -140,8 +144,8 @@ def main():
                   f"{len(report['rom_chain'])} ROMs in lineage, {len(report['files'])} pinned inputs checked")
         for issue in report["issues"]:
             print(issue, file=sys.stderr)
-        if report["issues"] and args.target == r52.TARGET and args.stage == "build":
-            print("For missing r52 assets, check --stage prepare before running tools/prepare_product_r52.py",
+        if report["issues"] and prepare_product.TARGETS.get(args.target, 0) >= 47 and args.stage == "build":
+            print("For missing assets, check --stage prepare before running tools/prepare_product.py",
                   file=sys.stderr)
     return int(bool(report["issues"]))
 

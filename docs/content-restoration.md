@@ -12,6 +12,41 @@ When code or data is missing, agents prioritize referencing the newest available
 and only reference code from these official demos. Note that `cheap_demo` is the last
 version that contains all custom sprite code.
 
+## Preparing products r47 through r52
+
+Use [the build guide](../README.md#build-and-test) for the default r51 to r52
+step. Each command also accepts a target and an already prepared ancestor.
+The following example produces r47 through r52 in a fresh workspace.
+
+```sh
+base=demo11-native-product-r46
+target=demo11-native-product-r52
+python3 tools/native_preflight.py --stage prepare --from-target "$base" --target "$target" &&
+  python3 tools/prepare_product.py --from-target "$base" --target "$target"
+```
+
+Append `--json` to the preflight command for the ordered steps, input
+paths and hashes. Without `--from-target`, only the selected revision runs.
+The six older `prepare_product_rNN.py` commands still run individual steps.
+Keep historical receipts in place. A different existing output or receipt
+requires an isolated destination.
+
+The full range needs 73 local assets alongside the tracked sources and
+pinned upstream cartridge code. They comprise the r46 ROM and 53 inherited
+packs, 16 external packs and three verified donor ROMs. The intermediate
+ROMs and both versions of the language packs are outputs. The two language
+audits supply the reviewed strings. Preparing a product leaves tracked
+recipes and symbol maps unchanged.
+
+| Step | Additional work |
+| --- | --- |
+| r47 | Generate the language packs from the r47 audit and Boss and r46 graphics. Verify the hooks and symbol map. |
+| r48 | Apply the three countdown graphics patches for room 116. |
+| r49 | Regenerate the language packs from the r49 audit using the same graphics sources. |
+| r50 | Verify initial save data against Demo 7. |
+| r51 | Verify both [Overworld music tables](demo11-overworld-music.md#product-integration-in-r51) against demoOnly1. |
+| r52 | Enable native enhancements while retaining the r51 ROM and packs. |
+
 ## Priorities
 
 ### Current direction: native PC delivery
@@ -2419,14 +2454,11 @@ in `r43` and `demo-only-1`, but Room `0x134`'s Super GFX Bypass table (`$14:AD08
 
 ## World 4 and World 6 Overworld map music restoration on product line (demo11-native-product-r51)
 
-- **Regression cause & fix**:
-  - The earlier isolated fix [`demo11-overworld-music`](demo11-overworld-music.md) (`27c8660`) lived on a branch parallel to `demo11-native-product-r9..r16`. When `tools/prepare_product_music.py` (`2be8efa`) replayed the course music retarget onto `r16` for `r17`, it omitted the four Overworld submap table patches, leaving `OverworldMusic` (`$04:8D8A`, offset `0x20D8A`) and `OverworldMusic2` (`$04:DBC8`, offset `0x25BC8`) at Demo 1-1's `1E 22 27 25 29 27 26` across `r17..r50` (playing World 4's `0x22` on World 6 submap 1 and Special Zone's `0x27` on World 4 submap 2).
-  - `demo11-native-product-r51` (`tools/prepare_product_r51.py`, `config/restorations/demo11-native-product-r51.json`, `recomp/targets/demo11-native-product-r51/symbols.toml`) restores the exact four table bytes from official donor `demo-only-1` (`local/content-versions/demo-only-1/rom.sfc`, SHA-256 `b8d86f894f6c07aeb74794c59adab8f336080285b4781a3e1c921615a2d8216b`) on top of `demo11-native-product-r50`:
-    - `0x20D8B` (`$04:8D8B`): `0x22 -> 0x23` (`OverworldMusic` submap 1, World 6 Sky)
-    - `0x20D8C` (`$04:8D8C`): `0x27 -> 0x22` (`OverworldMusic` submap 2, World 4 Cave)
-    - `0x25BC9` (`$04:DBC9`): `0x22 -> 0x23` (`OverworldMusic2` submap 1, World 6 Sky)
-    - `0x25BCA` (`$04:DBCA`): `0x27 -> 0x22` (`OverworldMusic2` submap 2, World 4 Cave)
-    - Both tables now hold `1E 23 22 25 29 27 26` while preserving all `r50` `InitialSaveData` (`0x1EF0..0x1F05`), custom song upload payloads at `$0F:E000`, and all `71` native `BM_*` packs.
+The [r51 music fix and six submap checks](demo11-overworld-music.md#product-integration-in-r51)
+restore the two Overworld tables from demoOnly1. Both tables had missed
+the migration to r17. The four changed bytes leave r50 save initialization,
+custom songs and all 71 packs intact.
+
 - **Target & pack identities (`demo11-native-product-r51`)**:
   - Target ROM (`local/restoration/demo11-native-product-r51/rom.sfc`): `4,194,304` B, SHA-256 `be82cf49edd22a975fbce35ac7d570260494fc7812715fd2862f497504ce5948` (parent `demo11-native-product-r50`: `81ef0720233c18a2fa687f3d0d69768ce7c94904e21f00cceaed5379e88909a4`).
   - Runtime packs: `71` `BM_*` packs / `72` manifest files retained from `r50`.
@@ -2434,9 +2466,7 @@ in `r43` and `demo-only-1`, but Room `0x134`'s Super GFX Bypass table (`$14:AD08
   - Native Windows binary (`local/build-windows/demo11-native-product-r51/BrutalMarioDemo11ProductR51SNESRecomp.exe`): `3,565,056` B, SHA-256 `98e58bf4b6d72ee2d3b42793257ef9e00e1565ea4b17d70dcbe017884579f9db`.
 - **Headless E2E & unit verification**:
   - `python3 tools/qualify_demo11_overworld_music.py`: `PASS: overworld music table corrected; 6 submap checks; target ROM 4ee6d47e0f3a6bfb`.
-  - `tests/test_product_r51_overworld_music.py` (`Ran 2 tests in 66.670s`, `OK`; captures in `local/captures/r51-overworld-music-verify/receipt.json`):
-    - Verifies exact 4-byte ROM diff against `r50`, `demo-only-1` table equality, `r50` `InitialSaveData` retention, intact `$0F:E000` custom song payloads for slots `0x1E, 0x22, 0x23, 0x25, 0x26, 0x27, 0x29`, and an active-target regression guard reading the default `--target` from `tools/launch_native.py`.
-    - Headless native execution across submaps `1..6` confirms both CPU `$1DFB` requests and byte-exact SPC700 ARAM `$5400` song payload uploads (`submap 1` World 6 Sky -> `0x23` `1,295` B; `submap 2` World 4 Cave -> `0x22` `949` B; `submap 3` World 7 -> `0x25` `1,465` B; `submap 4` Star World -> `0x29` `1,105` B; `submap 5` Special Zone -> `0x27` `580` B; `submap 6` World 5 -> `0x26` `1,273` B).
+  - The two r51 music tests passed in 66.670 seconds. The linked report lists the capture receipt.
   - `tests.test_product_r50_yoshi_start`, `tests.test_product_r47_multilang`, and `tests.test_public_beta_package` (`Ran 25 tests in 112.199s`, `OK`, including `test_r51_delta_patch_roundtrip_and_manifest`).
   - Full repository unit test suite (`python3 -m unittest discover -s tests -p "test_*.py" -v > local/reports/unit-tests-r51.log 2>&1`): `607/607` passed in `410.461s` (`0` failures, `0` errors, `0` skipped).
 - **Public Beta `r51` release packages (`dist/public-beta-r51/`, receipt `dist/public-beta-r51/release-receipt.json`)**:
@@ -2520,3 +2550,19 @@ The delta stayed at
 `aa601abad2e43cb1b77fac68c837b9e9b033b6c02b39bdea0b7b9a74e748ccfa`.
 Both ZIPs passed the headless launch and save backup checks. The two hosts
 matched on seven binary and five normalized text dumps at frame 60.
+
+
+## Product range replay on 2026-12-22
+
+An isolated r46 to r52 run under Python 3.12 with `-O` matched all 432
+historical files byte for byte (six ROMs and 426 packs). Only the recorded
+`recomp/native_seven.c` hash changed in the r47 through r49 input receipts.
+The other three receipts matched. The original directories remain intact.
+
+The r52 Linux host, delta and frame-60 probe matched the preceding check.
+The new Windows host SHA-256 was
+`342025983a27a17357bd8df563618055761d3b1b4ed0c7d56bdc7819ab807ead`.
+The four changed bytes were confined to two PE timestamps. Both ZIPs
+passed headless startup, frame-60 comparisons and save backup checks.
+The run started with r46 packs and existing external modules. Earlier
+revisions and complete gameplay remain outside this check.

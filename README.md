@@ -31,7 +31,7 @@ checkouts. Start with a read-only check for the stage you need.
 | Command | What it checks |
 | --- | --- |
 | `python3 tools/native_preflight.py --stage recipes` | Registered targets, recipe links and music manifests. Works without local game files. |
-| `python3 tools/native_preflight.py --stage prepare` | Inputs for preparing r52 from r51 and external packs |
+| `python3 tools/native_preflight.py --stage prepare` | Inputs, patches and existing outputs for r52 from r51 by default |
 | `python3 tools/native_preflight.py` | Staged ROM and packs, upstream pins, runtime patches, tools and generated sources for an incremental build |
 | `python3 tools/native_preflight.py --stage history` | Every local ROM along the selected base chain. This optional audit is independent of the build. |
 
@@ -42,10 +42,13 @@ inputs. The scaffold step requires a fresh experiment directory.
 ```sh
 target=demo11-native-product-r52
 python3 tools/native_preflight.py --stage prepare &&
-  python3 tools/prepare_product_r52.py &&
+  python3 tools/prepare_product.py &&
   python3 tools/m1.py --target "$target" scaffold &&
   python3 tools/m1.py --target "$target" generate
 ```
+
+To [rebuild a range from r46 or later](docs/content-restoration.md#preparing-products-r47-through-r52),
+pass the same `--from-target` and `--target` to both preparation commands.
 
 For an existing generated build, start here.
 
