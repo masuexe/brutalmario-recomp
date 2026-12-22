@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
-"""Qualify the boss sprite 34 light circle in the product line.
+"""Check the accepted r25 sprite 34 record and historical captures against r22.
 
-The checker verifies the r25 image, the module recipe and the code pack. It
-then reads two captures. Room 16A must run the light circle. Room 167 must
-keep the accepted frame.
+Verify the candidate ROM, module recipe and pointer changes. Room 16A
+must reach state 0E and room 167 must keep its previous frame.
 """
 import argparse
 import hashlib

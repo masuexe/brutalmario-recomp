@@ -11,12 +11,11 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 
-import audit_localization
 import build_smw_delta
 import native_sprite_gap
 import package_public_beta as ppb
-import prepare_product_r47 as r47
-import prepare_product_r49 as r49
+import product_language as language
+from product_history import ROM_SHA
 from restoration_targets import ACTIVE_PRODUCT, RESTORATIONS
 
 
@@ -32,23 +31,23 @@ class ProductR47MultilangTests(unittest.TestCase):
         self.assertEqual(cfg["id"], "demo11-native-product-r47")
         self.assertEqual(cfg["parent_restoration"], "demo11-native-product-r46")
         self.assertEqual(cfg["base_restoration"], "demo11-native-product-r46")
-        self.assertEqual(cfg["base_output"]["sha256"], r47.R46_SHA)
+        self.assertEqual(cfg["base_output"]["sha256"], ROM_SHA[46])
 
         extra = {p["variable"]: p for p in cfg["native_sprite_gap"]["extra_packs"]}
         self.assertIn("BM_LANG_R47_DATA_PACK", extra)
         self.assertIn("BM_LANG_R47_CODE_PACK", extra)
         self.assertEqual(extra["BM_LANG_R47_DATA_PACK"]["address"], "D58000")
-        self.assertEqual(extra["BM_LANG_R47_DATA_PACK"]["source"], r47.PACK_SOURCE)
-        self.assertEqual(r47.PACK_SOURCE, "local/native-modules/lang-r47-v1")
+        self.assertEqual(extra["BM_LANG_R47_DATA_PACK"]["source"], language.PACKS[47].source)
+        self.assertEqual(language.PACKS[47].source, "local/native-modules/lang-r47-v1")
         self.assertFalse(extra["BM_LANG_R47_DATA_PACK"]["executable"])
-        self.assertEqual(extra["BM_LANG_R47_DATA_PACK"]["size"], r47.EXPECTED_BMLG_SIZE)
-        self.assertEqual(extra["BM_LANG_R47_DATA_PACK"]["sha256"], r47.EXPECTED_BMLG_SHA)
+        self.assertEqual(extra["BM_LANG_R47_DATA_PACK"]["size"], language.DATA_PACK_SIZE)
+        self.assertEqual(extra["BM_LANG_R47_DATA_PACK"]["sha256"], language.PACKS[47].sha256)
 
         self.assertEqual(extra["BM_LANG_R47_CODE_PACK"]["address"], "908000")
         self.assertTrue(extra["BM_LANG_R47_CODE_PACK"]["executable"])
-        self.assertEqual(extra["BM_LANG_R47_CODE_PACK"]["size"], r47.CODE_PACK_SIZE)
+        self.assertEqual(extra["BM_LANG_R47_CODE_PACK"]["size"], language.CODE_PACK_SIZE)
 
-        code_blob, entrypoints = r47.build_code_pack_and_entrypoints()
+        code_blob, entrypoints = language.build_code_pack_and_entrypoints()
         self.assertEqual(len(code_blob), 4096)
         self.assertEqual(sha(code_blob), extra["BM_LANG_R47_CODE_PACK"]["sha256"])
         self.assertEqual(code_blob[0x0FF0:0x1000], b"\x00" * 16)
@@ -72,8 +71,8 @@ class ProductR47MultilangTests(unittest.TestCase):
         }))
 
     def test_code_pack_uses_nmi_vblank_dma_never_midframe_420b(self):
-        code_blob, entrypoints = r47.build_code_pack_and_entrypoints()
-        nmi_start = entrypoints["nmi_upload_ja_gfx02a"] - r47.CODE_PACK_ADDRESS
+        code_blob, entrypoints = language.build_code_pack_and_entrypoints()
+        nmi_start = entrypoints["nmi_upload_ja_gfx02a"] - language.CODE_PACK_ADDRESS
         # Find the single LDA #$04; STA $420B inside the NMI VBlank helper only.
         dma_seq = bytes.fromhex("a9048d0b42")
         hits = []
@@ -86,13 +85,13 @@ class ProductR47MultilangTests(unittest.TestCase):
             pos = idx + 1
         self.assertEqual(len(hits), 1)
         self.assertGreaterEqual(hits[0], nmi_start)
-        self.assertLess(hits[0], entrypoints["hook_ow_level_name"] - r47.CODE_PACK_ADDRESS)
+        self.assertLess(hits[0], entrypoints["hook_ow_level_name"] - language.CODE_PACK_ADDRESS)
         # Ensure $10:D8D0 NMI queue helper is referenced twice (ja + en).
         self.assertEqual(code_blob.count(bytes.fromhex("22d0d810")), 2)
 
         # Verify Mazo hook_msg_entry matches 0x191 -> $1426==2 (hdr+0x2E) and 0x192 -> $1426==1 (hdr+0x2C).
-        msg_entry_off = entrypoints["hook_msg_entry"] - r47.CODE_PACK_ADDRESS
-        msg_render_off = entrypoints["hook_msg_render"] - r47.CODE_PACK_ADDRESS
+        msg_entry_off = entrypoints["hook_msg_entry"] - language.CODE_PACK_ADDRESS
+        msg_render_off = entrypoints["hook_msg_render"] - language.CODE_PACK_ADDRESS
         msg_entry_slice = code_blob[msg_entry_off:msg_render_off]
         idx_191_cmp = msg_entry_slice.index(bytes.fromhex("e220ad2614c902"))
         idx_191_hdr = msg_entry_slice.index(bytes.fromhex("af2e80d5"))
@@ -141,31 +140,10 @@ class ProductR47MultilangTests(unittest.TestCase):
         self.assertIn("BM_LANG_R47_CODE_PACK", variables)
 
     def test_target_promoted_and_launchers_expose_lang_flags(self):
-        self.assertIn("demo11-native-product-r47", RESTORATIONS)
-        self.assertEqual(
-            RESTORATIONS["demo11-native-product-r47"]["binary"],
-            "BrutalMarioDemo11ProductR47SNESRecomp",
-        )
-        self.assertIn("demo11-native-product-r48", RESTORATIONS)
-        self.assertEqual(
-            RESTORATIONS["demo11-native-product-r48"]["binary"],
-            "BrutalMarioDemo11ProductR48SNESRecomp",
-        )
-        self.assertIn("demo11-native-product-r49", RESTORATIONS)
-        self.assertEqual(
-            RESTORATIONS["demo11-native-product-r49"]["binary"],
-            "BrutalMarioDemo11ProductR49SNESRecomp",
-        )
-        self.assertIn("demo11-native-product-r50", RESTORATIONS)
-        self.assertEqual(
-            RESTORATIONS["demo11-native-product-r50"]["binary"],
-            "BrutalMarioDemo11ProductR50SNESRecomp",
-        )
-        self.assertIn("demo11-native-product-r51", RESTORATIONS)
-        self.assertEqual(
-            RESTORATIONS["demo11-native-product-r51"]["binary"],
-            "BrutalMarioDemo11ProductR51SNESRecomp",
-        )
+        for version in range(47, 52):
+            target = f"demo11-native-product-r{version}"
+            self.assertIn(target, RESTORATIONS)
+            self.assertEqual(RESTORATIONS[target]["binary"], f"BrutalMarioDemo11ProductR{version}SNESRecomp")
         launchers = ("launch_native.py", "play_native_target.py", "play_native_cheats.py")
         for script in (*launchers, "build_smw_delta.py", "package_public_beta.py"):
             res = subprocess.run(
@@ -204,8 +182,8 @@ class ProductR49Demo7OwTests(unittest.TestCase):
         self.assertEqual(r49_cfg["target"], "Brutal Mario Demo11 Product R49")
         self.assertEqual(r49_cfg["parent_restoration"], "demo11-native-product-r48")
         self.assertEqual(r49_cfg["base_restoration"], "demo11-native-product-r48")
-        self.assertEqual(r49_cfg["base_output"], {"size": 4194304, "sha256": r49.R48_SHA})
-        self.assertEqual(r49_cfg["output"], {"size": 4194304, "sha256": r49.R48_SHA})
+        self.assertEqual(r49_cfg["base_output"], {"size": 4194304, "sha256": ROM_SHA[48]})
+        self.assertEqual(r49_cfg["output"], {"size": 4194304, "sha256": ROM_SHA[48]})
         self.assertEqual(
             r49_cfg["native_sprite_gap"]["frozen_manifests"],
             r49_cfg["native_sprite_gap"]["manifests"],
@@ -215,10 +193,10 @@ class ProductR49Demo7OwTests(unittest.TestCase):
 
         extra = {p["variable"]: p for p in r49_cfg["native_sprite_gap"]["extra_packs"]}
         self.assertEqual(extra["BM_LANG_R47_DATA_PACK"]["source"], "local/native-modules/lang-r47-v2")
-        self.assertEqual(extra["BM_LANG_R47_DATA_PACK"]["size"], r49.EXPECTED_BMLG_SIZE)
-        self.assertEqual(extra["BM_LANG_R47_DATA_PACK"]["sha256"], r49.EXPECTED_BMLG_SHA)
+        self.assertEqual(extra["BM_LANG_R47_DATA_PACK"]["size"], language.DATA_PACK_SIZE)
+        self.assertEqual(extra["BM_LANG_R47_DATA_PACK"]["sha256"], language.PACKS[49].sha256)
         self.assertEqual(extra["BM_LANG_R47_CODE_PACK"]["source"], "local/native-modules/lang-r47-v2")
-        self.assertEqual(extra["BM_LANG_R47_CODE_PACK"]["sha256"], r49.EXPECTED_CODE_SHA)
+        self.assertEqual(extra["BM_LANG_R47_CODE_PACK"]["sha256"], language.CODE_PACK_SHA)
 
         # Every non-localization pack in r49 must remain identical to r48.
         r48_other = [p for p in r48_cfg["native_sprite_gap"]["extra_packs"] if not p["variable"].startswith("BM_LANG_R47_")]
@@ -227,7 +205,7 @@ class ProductR49Demo7OwTests(unittest.TestCase):
 
         r49_hdr = native_sprite_gap.header("demo11-native-product-r49")
         self.assertIn("#define BM_LANG_R47_SUPPORT 1", r49_hdr)
-        self.assertIn(",".join(str(b) for b in bytes.fromhex(r49.EXPECTED_BMLG_SHA)), r49_hdr)
+        self.assertIn(",".join(str(b) for b in bytes.fromhex(language.PACKS[49].sha256)), r49_hdr)
 
         r48_sym = (ROOT / "recomp/targets/demo11-native-product-r48/symbols.toml").read_text()
         r49_sym = (ROOT / "recomp/targets/demo11-native-product-r49/symbols.toml").read_text()
