@@ -11,6 +11,7 @@ import json
 from pathlib import Path
 
 from restore_star_world_1 import sha
+from sprite_gap_checks import best_alignment, raw_rows, wram
 
 ROOT = Path(__file__).resolve().parents[1]
 CAPTURES = {
@@ -31,15 +32,9 @@ def series(directory):
     result = {}
     for index in range(COUNT):
         frame = FIRST+index*STEP
-        path = ROOT/'local/captures'/directory/f'g{frame}.wram.bin'
-        if not path.is_file():
-            continue
-        wram = path.read_bytes()
-        rows = tuple((slot, wram[0x9E+slot], wram[0x1AB9E+slot],
-                      wram[0xE4+slot] | (wram[0x14E0+slot] << 8),
-                      wram[0xD8+slot] | (wram[0x14D4+slot] << 8))
-                     for slot in range(12) if wram[0x14C8+slot])
-        result[frame] = (wram[0x100], rows)
+        body = wram(directory, f'g{frame}', optional=True)
+        if body is not None:
+            result[frame] = (body[0x100], raw_rows(body))
     return result
 
 
@@ -49,25 +44,13 @@ def measure(room):
     native = series(native_dir)
     if not donor or not native:
         return {'note': 'fine capture absent'}
-    best = None
-    for offset in range(-MAX_OFFSET, MAX_OFFSET+1):
-        equal = checked = 0
-        for frame, value in donor.items():
-            other = native.get(frame+offset)
-            if other is None:
-                continue
-            checked += 1
-            equal += value == other
-        if not checked:
-            continue
-        if best is None or (equal, -abs(offset)) > (best[1], -abs(best[0])):
-            best = (offset, equal, checked)
-    offset = best[0]
+    offset, equal, checked = best_alignment(
+        donor, native, range(-MAX_OFFSET, MAX_OFFSET + 1), prefer_nearest=True)
     steady = [frame for frame in sorted(donor)
               if frame >= STEADY_FIRST and (frame+offset) in native]
     mismatched = {frame: {'donor': donor[frame], 'native': native[frame+offset]}
                   for frame in steady if donor[frame] != native[frame+offset]}
-    return {'offset': offset, 'equal': best[1], 'checked': best[2],
+    return {'offset': offset, 'equal': equal, 'checked': checked,
             'steady_frames': len(steady),
             'steady_mismatches': len(mismatched),
             'phase_exact': not mismatched,

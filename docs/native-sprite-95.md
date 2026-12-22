@@ -183,12 +183,18 @@ is `config/7hero-donor.json`. The module receipt is
 `2453be33f3d128707e71b79ae416bde4cdb362deea57ed73425e49377dbdb486`. The tests
 are `tests/test_sprite_module.py` and pass 5/5.
 
-The qualification tool is `tools/qualify_sprite_gap.py`. Its report is
+At `91d9b8a`, `tools/qualify_sprite_gap.py` produced the report
 `local/reports/native-sprite95-final.json`, SHA-256
 `b58379ae20656d73849488f1d13a94b29426ff31fba95728af0582585f8e1e01`. The tool
 checks the ROM and binary identities, the installed record, the module receipt,
 the six-room slot `95` rows and the nine walk states. The suite passes
 207/207 tests, and the log is `local/reports/unit-tests-sprite95-parity.log`.
+
+Commit `819f144` added the room `16C` load-phase analysis. The report with
+that analysis has SHA-256
+`5e235f539c17eee7fc3837b728655f27c6770cfbbb1321fe17ece92c32da2f61`.
+On 2026-12-22 both versions reproduced their respective hashes from the
+same recovered samples.
 
 ```
 python3 tools/m1.py --target demo11-native-sprite95 scaffold
