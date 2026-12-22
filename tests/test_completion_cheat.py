@@ -62,18 +62,22 @@ class CompletionCheatTests(unittest.TestCase):
         self.assertIn("$0178/$01C8", doc)
         self.assertIn("--special-zone", doc)
 
-    def test_r47_cheat_scripts_reach_overworld_and_special_zone(self):
-        binary = ROOT / "local/build/demo11-native-product-r47/BrutalMarioDemo11ProductR47SNESRecomp"
-        rom = ROOT / "local/restoration/demo11-native-product-r47/rom.sfc"
+
+class ActiveCompletionCheatTests(unittest.TestCase):
+    def test_cheat_scripts_reach_overworld_and_special_zone(self):
+        from restoration_targets import ACTIVE_PRODUCT, RESTORATIONS
+
+        binary = ROOT / "local/build" / ACTIVE_PRODUCT / RESTORATIONS[ACTIVE_PRODUCT]["binary"]
+        rom = ROOT / "local/restoration" / ACTIVE_PRODUCT / "rom.sfc"
         if not binary.is_file() or not rom.is_file():
-            self.skipTest("demo11-native-product-r47 native build not present")
+            self.skipTest(f"{ACTIVE_PRODUCT} native build not present")
 
         import native_sprite_gap
         import package_public_beta as ppb
 
         env_base = os.environ.copy()
         env_base.update(SDL_VIDEODRIVER="dummy", SDL_AUDIODRIVER="dummy", SNESRECOMP_REWIND="0")
-        native_sprite_gap.environment("demo11-native-product-r47", env_base)
+        native_sprite_gap.environment(ACTIVE_PRODUCT, env_base)
 
         cases = [
             ("cheat-complete-all.script", "en", None),
@@ -116,6 +120,7 @@ class CompletionCheatTests(unittest.TestCase):
                     res.returncode, 0, f"{sname} ({lang}) failed: {res.stderr}\n{res.stdout}"
                 )
                 wram = (tp / "end.wram.bin").read_bytes()
+                self.assertEqual(len(wram), 0x20000)
                 self.assertEqual(wram[0x0100], 0x0E)
                 self.assertEqual(wram[0x1EA2], 0x9F)
                 if expected_map is not None:

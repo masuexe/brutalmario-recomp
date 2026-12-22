@@ -31,8 +31,9 @@ target requires an isolated workspace.
 The active suite checks the built Linux host and uses temporary save
 profiles. It covers title and map language, room 116 graphics, new games,
 save reloads, submap music uploads, display modes, mods, assisted room 0FF
-entry and the delta round trip. Some probes use forced transfers. Listening
-quality and unassisted completion remain separate checks.
+entry and the delta round trip. It also checks the all-levels cheat and the
+Special Zone warp on temporary profiles. Listening quality and unassisted
+completion remain separate checks.
 
 ## Preparing products r47 through r52
 
