@@ -16,21 +16,24 @@ from restoration_targets import ACTIVE_PRODUCT, RESTORATIONS, add_product_target
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def lineage(recipes, target):
-    """Follow ROM inputs only. A content parent can differ from the base ROM."""
+def lineage(recipes, target, *, content=False):
+    """Follow one declared relationship. Only ROM ancestry requires local images."""
+    link, pin = (("parent_restoration", "parent_output") if content
+                 else ("base_restoration", "base_output"))
     chain = []
     while target:
         if target in chain:
-            raise ValueError(f"cyclic base_restoration at {target}")
+            raise ValueError(f"cyclic {link} at {target}")
         chain.append(target)
         cfg = recipes[target]
-        base = cfg.get("base_restoration")
-        if base:
-            if base not in recipes:
-                raise ValueError(f"{target}: missing base {base}")
-            if cfg.get("base_output") != recipes[base]["output"]:
-                raise ValueError(f"{target}: base_output differs from {base}")
-        target = base
+        if link not in cfg:
+            break
+        parent = cfg[link]
+        if parent not in recipes:
+            raise ValueError(f"{target}: missing {link} {parent}")
+        if (not content or pin in cfg) and cfg.get(pin) != recipes[parent]["output"]:
+            raise ValueError(f"{target}: {pin} differs from {parent}")
+        target = parent
     return chain
 
 
@@ -52,11 +55,10 @@ def catalog():
         binaries.add(registered["binary"])
         if name.startswith("demo11-native-product-r") and cfg.get("target", registered["title"]) != registered["title"]:
             raise ValueError(f"{name}: product title differs")
-        if "parent_restoration" in cfg and cfg["parent_restoration"] not in recipes:
-            raise ValueError(f"{name}: unknown content parent {cfg['parent_restoration']}")
         if "music_region_pack" in cfg:
             native_runtime.verify_music_manifest(cfg["music_region_pack"])
         lineage(recipes, name)
+        lineage(recipes, name, content=True)
     return recipes
 
 
@@ -74,7 +76,8 @@ def inspect(target, stage, from_target=None, base_rom=None, patch=None):
         recipes = catalog()
         chain = lineage(recipes, target)
         report.update(recipes=len(recipes), rom_chain=chain,
-                      content_parent=recipes[target].get("parent_restoration"))
+                      content_parent=recipes[target].get("parent_restoration"),
+                      content_chain=lineage(recipes, target, content=True))
 
     def check(label, path, pin, *, base=False):
         relative = str(path.relative_to(ROOT) if path.is_relative_to(ROOT) else path)
@@ -139,7 +142,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     add_product_target(parser)
     parser.add_argument("--stage", choices=("recipes", "history", "prepare", "build"), default="build",
-                        help="check the catalog, historical ROMs, r47-r52 preparation sources or staged Linux build inputs")
+                        help="check the catalog, historical ROMs, preparation sources or staged Linux build inputs")
     prepare_product.add_input_options(parser)
     parser.add_argument("--json", action="store_true", help="include exact paths and expected input identities")
     args = parser.parse_args()

@@ -43,6 +43,23 @@ the old host or receipt. Preserve the original layout in the archive.
 Restore into an isolated workspace, verify the identities and run the
 target's qualifier before relying on the build.
 
+## Archiving generated versions
+
+The default r52 build uses the US base and BMPT patch. A full historical
+replay starts at r40. Before moving older generated files, check the
+[ROM and content chains](content-restoration.md#optional-archive-checks),
+the module inputs and the tests. For example, the sprite 07, 2D and 2E
+recipes still name r26, r30 and r31 respectively.
+
+Compare the whole pack list as well as the ROM. The r36 and r39 ROMs
+and packs match. The r40 ROM also matches, but slot 03 in its music pack
+differs. Even identical payloads can require different native hosts.
+
+Keep historical recipes in Git. Preserve the original relative paths and
+receipts in private storage and test extraction into an empty directory.
+Verify archived music blocks before moving them. The suite only checks
+the blocks of packs present in the checkout.
+
 ## Snapshot taken before the 1-1 migration
 
 | Item | Value |
