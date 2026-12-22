@@ -7,7 +7,8 @@ Forty of those slots hold a type-1 record in an official donor. This target
 carries 35 of them at once. Each record keeps its type-1
 layout and each code block keeps its low 16 address bits.
 
-Four sampled rooms match the donor: `083`, `087`, `142` and `155`.
+The historical report compares entry samples from several builds. See the
+[room results](#room-result) for the scope of each comparison.
 
 ## Records
 
@@ -49,6 +50,18 @@ block and the graphics block. The code banks are `A4`, `A6` to `AF`, `B0` to
 | Binary | `BrutalMarioDemo11NativeFullSpriteGapsSNESRecomp` |
 
 ## Room result
+
+The 2026-12-22 check reproduced the report byte for byte. The 39 native
+capture groups span four ROM and binary pairs. Only room `155` in the
+table below uses the build listed above. The other ten rows describe
+earlier builds and need fresh captures for a same-build comparison.
+
+| Native samples | ROM SHA-256 prefix | Binary SHA-256 prefix |
+| --- | --- | --- |
+| `155`, `0A5` and six one-frame series | `78c4647d9d47` | `43c3df3efad5` |
+| `083`, `087` and `142` | `56795e4dc78b` | `da4d94232f44` |
+| `05B` | `f1cb7ee24262` | `1ac079bf3d9e` |
+| Remaining 31 groups | `4fd5c0b9d9d3` | `11a91858bc8a` |
 
 | Room | Slots | Samples matched |
 | --- | --- | ---: |
@@ -270,9 +283,9 @@ The qualification tool is `tools/qualify_sprite_full_gap.py`. Its report is
 
 ## Limits
 
-This document claims the static review, the built target and entry parity for
-four sampled rooms. It does not claim the other rooms, movement, a course pass
-or a clear. The sprite graphics review stays open.
+The listed build matches the donor at the four room `155` entry samples.
+Movement, a course pass and a clear remain unverified. The sprite graphics
+review stays open.
 
 The tests are `tests/test_sprite_full.py` and pass 13/13. The full suite passes
 268/268 tests. The log is `local/reports/unit-tests-phase4.log`.

@@ -88,6 +88,10 @@ The donor manifest is `config/cheap-demo-donor.json`. The qualification tool is
 `local/reports/native-sprite12-final.json`, SHA-256
 `4c5a4fd8f0e1f2a4266b2a8d7cb97c4e68fe9a460f12ea6ba339652821439a26`.
 
+The 2026-12-22 report check lacked both optional room `15C` captures.
+The two empty custom ID lists for that room indicate missing evidence.
+The four required room `155` samples were available on both hosts.
+
 ## Limits
 
 This document claims the static review, the built target and slot `12` entry
