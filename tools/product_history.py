@@ -4,12 +4,14 @@ import json
 from pathlib import Path
 
 import audit_localization
+import build_smw_delta as delta
 import native_runtime
 import native_sprite_gap
 import prepare_sprite_module
 import product_exgfx
 import product_intro
 import product_language as language
+import product_music
 from prepare_rom import verify
 from restoration_targets import RESTORATIONS
 from restore_star_world_1 import lorom, sha
@@ -21,6 +23,8 @@ R51_SHA = "be82cf49edd22a975fbce35ac7d570260494fc7812715fd2862f497504ce5948"
 # Before r47 there were no target-specific symbol maps. Pin the approved
 # recipes, including the patch metadata and external pack destinations.
 RECIPE_SHA = {
+    40: "afb574f540adc45c65f79413ff5c73e1a61eaa7d012ec7ff4a019fd8942ea5f6",
+    41: "0404c7133f9fc3509f2740fd95def5a3fff0313c8f045efda1cb014fe9372cbf",
     42: "b3181b78daea128f671b946c22e867814ed53eeb26d0f6befcdb5e638c0c770c",
     43: "fb3e1d91e02c155ceff85dd2f8ff5327033b96575542050e090b39cd0f399087",
     44: "6b4561330ec47985c7fd94c2ae68d4ee3ea4a56223f79b8da074c06e2a4bb661",
@@ -34,8 +38,9 @@ SPRITES = {
     43: ("boss", ["e85fe7cbeddcc2cdfa8ced04430de22cabe06ae4860c4979c1959db8dcb1940d",
                   "9c54812c2df0e140b4a173bb840f63de60429d9c5d3705a559d034b82d62d56f"]),
 }
-PACK_COUNTS = {42: 63, 43: 65, 44: 66, 45: 67, 46: 69}
+PACK_COUNTS = {41: 62, 42: 63, 43: 65, 44: 66, 45: 67, 46: 69}
 ROM_SHA = {
+    40: "183752725fb83056eb6cd0cc141483d7ff44dc17d24e5ba886ec13c11109455a",
     41: "220c00cbafab815a9ec194d250c6ba330dd580032c806caa46c06a21144d36d6",
     42: "9f5403a46186d6f7415b98deb7a65646358c05837d77bb6c4d1836032329daa7",
     43: "8400f89dcc552170373548d1f10a6dd147df9e7c7622e1ecf3ceb6f0b8180dbd",
@@ -62,11 +67,11 @@ REFERENCES = {
 
 def revisions(target, from_target=None):
     end = TARGETS.get(target)
-    if end is None or end <= 41:
-        raise ValueError("product preparation supports r42 through r52")
+    if end is None or end <= 40:
+        raise ValueError("product preparation supports r41 through r52")
     base = end - 1 if from_target is None else TARGETS.get(from_target)
     if base is None or base >= end:
-        raise ValueError(f"expected a prepared parent from r41 through r{end-1}")
+        raise ValueError(f"expected a prepared parent from r40 through r{end-1}")
     return range(base + 1, end + 1)
 
 
@@ -95,9 +100,9 @@ def encode(record):
 def check_recipe(version, cfg, parent, pairs):
     target, base = f"{PREFIX}{version}", f"{PREFIX}{version-1}"
     pin = {"size": 4194304, "sha256": ROM_SHA[version-1]}
-    # r42 and r43 retain the r22 ancestry pin. Their code_patches are
-    # incremental edits to the verified content parent, as are their packs.
-    ancestor = f"{PREFIX}22" if version in SPRITES else base
+    # r41 through r43 retain the r22 ancestry pin. Replay starts from
+    # the verified content parent for each step.
+    ancestor = f"{PREFIX}22" if version <= 43 else base
     ancestor_pin = native_sprite_gap.settings(ancestor)[0]["output"] if ancestor != base else pin
     if (cfg["target"] != RESTORATIONS[target]["title"] or
             cfg["base_restoration"] != ancestor or cfg["parent_restoration"] != base or
@@ -108,11 +113,17 @@ def check_recipe(version, cfg, parent, pairs):
     gap = cfg["native_sprite_gap"]
     previous = parent["native_sprite_gap"]
     if (cfg["native_sprite_graphics"] != parent["native_sprite_graphics"] or
-            cfg["music_region_pack"] != parent["music_region_pack"] or
+            (version != 41 and cfg["music_region_pack"] != parent["music_region_pack"]) or
             cfg["music_region_pack"]["pack_sha256"] != MUSIC_SHA):
         raise ValueError(f"{target}: frozen content changed")
     if version in RECIPE_SHA and sha(encode(cfg)) != RECIPE_SHA[version]:
         raise ValueError(f"{target}: reviewed recipe differs")
+    if version == 41:
+        if (sha(encode(parent)) != RECIPE_SHA[40] or gap != previous or
+                cfg["code_patches"][:product_music.INHERITED_EDITS] != parent["code_patches"]):
+            raise ValueError("r41: unexpected r40 music or sprite inputs")
+        native_runtime.verify_music_manifest(parent["music_region_pack"])
+        return
     if version in SPRITES:
         _, pins = SPRITES[version]
         if (gap["manifests"][:-len(pins)] != previous["manifests"] or
@@ -170,10 +181,10 @@ def check_recipe(version, cfg, parent, pairs):
         raise ValueError(f"{target}: symbols differ")
 
 
-def preview_rom(version, cfg, rom, donors):
+def preview_rom(version, cfg, rom, donors, patches):
     """Verify the complete output and donor ranges before materializing any step."""
     target = cfg["id"]
-    for patch in cfg["code_patches"]:
+    for patch in patches:
         offset = int(patch["address"], 16)
         before, after = bytes.fromhex(patch["before"]), bytes.fromhex(patch["after"])
         if (not before or offset < 0 or len(before) != len(after) or
@@ -218,15 +229,24 @@ def build_packs(version, gap, parent_rom, donors, modules):
 class Preparation:
     """Only files not produced by an earlier step are external inputs."""
 
-    def __init__(self, target, from_target=None):
+    def __init__(self, target, from_target=None, base_rom=None):
         self.steps = []
         self.inputs = {}
         self.outputs = {}
         self.modules = {}
         self.copies = {}
         self.donor_names = {}
-        for version in revisions(target, from_target):
+        versions = revisions(target, from_target)
+        self.base = None
+        if 41 in versions:
+            self.base = base_rom or delta.DEFAULT_BASE_ROM
+            self.require("US SMW", self.base, dict(size=delta.BASE_SIZE, sha256=delta.BASE_SHA256))
+        elif base_rom is not None:
+            raise ValueError("--base-rom in historical replay requires the r41 music step")
+        for version in versions:
             self.add_step(version)
+        if self.inputs.keys() & self.outputs.keys():
+            raise ValueError("historical inputs and outputs must be separate")
 
     def require(self, label, path, pin):
         prior = self.outputs.get(path)
@@ -292,6 +312,12 @@ class Preparation:
             filename = p["pack_file"]
             if Path(filename).name != filename or filename in ("", "..", "rom.sfc", "input-manifest.json"):
                 raise ValueError(f"{target}: invalid pack filename")
+            if version == 41 and variable == "BM_NATIVE_CONTENT_PACK":
+                music = parent["music_region_pack"]
+                self.require(variable, root / base / music["pack_file"],
+                             dict(size=music["pack_size"], sha256=music["pack_sha256"]))
+                self.outputs[root / target / filename] = p
+                continue
             source = ROOT / p["source"] if "source" in p else sources.get(variable, root / base)
             path = generated.get(variable, source) / filename
             if variable in generated:
@@ -309,17 +335,26 @@ class Preparation:
         data = {}
         for path, (label, pin) in self.inputs.items():
             data[path] = path.read_bytes()
-            verify(data[path], pin, f"{label} at {path}")
+            if path == self.base:
+                data[path] = delta.normalize_base_rom(data[path])
+            else:
+                verify(data[path], pin, f"{label} at {path}")
         receipts = {}
         for version, cfg in self.steps:
             target = cfg["id"]
             directory = ROOT / "local/restoration" / target
-            rom = bytearray(data[directory.parent / cfg["parent_restoration"] / "rom.sfc"])
+            parent = directory.parent / cfg["parent_restoration"]
+            rom = bytearray(data[parent / "rom.sfc"])
             donors = {name: data[path] for path, name in self.donor_names.items() if path in data}
             blobs = build_packs(version, cfg["native_sprite_gap"], rom, donors, self.modules[version])
             for module, blob in zip(self.modules[version], blobs, strict=True):
                 data[ROOT / module["source"] / module["pack_file"]] = blob
-            preview_rom(version, cfg, rom, donors)
+            patches = cfg["code_patches"]
+            if version == 41:
+                filename = cfg["music_region_pack"]["pack_file"]
+                data[directory / filename], patches = product_music.install(
+                    data[self.base], rom, data[parent / filename], cfg)
+            preview_rom(version, cfg, rom, donors, patches)
             data[directory / "rom.sfc"] = bytes(rom)
             receipts[directory / "input-manifest.json"] = receipt_bytes(cfg)
 

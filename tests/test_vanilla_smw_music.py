@@ -7,9 +7,19 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 import adapt_song_base as asb
+import build_smw_delta as delta
+import product_history
 from restore_star_world_1 import lorom
 
-SMW_ROM = Path("/home/harp/projects/sfc/roms/Super Mario World (U) [!].smc")
+SMW_ROM = delta.DEFAULT_BASE_ROM
+# Payload size, SHA-256 prefix, pointer count and visited track bytes.
+SONGS = {
+    0x02: (2321, "aa684a98384e042f", 70, 1894),
+    0x03: (1063, "98b9793f39f2c39e", 74, 781),
+    0x05: (1150, "fa5cd901f808fbda", 78, 821),
+    0x06: (447, "dfd89b4b9f71f99d", 27, 294),
+    0x1A: (924, "68bab6e815feb52e", 89, 574),
+}
 
 
 class TestVanillaSmwMusic(unittest.TestCase):
@@ -24,16 +34,9 @@ class TestVanillaSmwMusic(unittest.TestCase):
 
     @unittest.skipUnless(SMW_ROM.is_file(), "vanilla SMW ROM not present")
     def test_extract_five_vanilla_songs(self):
-        smw = SMW_ROM.read_bytes()
+        smw = delta.normalize_base_rom(SMW_ROM.read_bytes())
         bank = smw[asb.VANILLA_BANK_OFFSET : asb.VANILLA_BANK_OFFSET + asb.VANILLA_BANK_LENGTH]
-        expected_specs = {
-            0x02: (2321, "aa684a98384e042f", 70, 1894),
-            0x03: (1063, "98b9793f39f2c39e", 74, 781),
-            0x05: (1150, "fa5cd901f808fbda", 78, 821),
-            0x06: (447, "dfd89b4b9f71f99d", 27, 294),
-            0x1A: (924, "68bab6e815feb52e", 89, 574),
-        }
-        for sid, (exp_len, exp_sha_prefix, exp_fields, exp_walked) in expected_specs.items():
+        for sid, (exp_len, exp_sha_prefix, exp_fields, exp_walked) in SONGS.items():
             payload = asb.extract_vanilla_payload(bank, sid)
             self.assertEqual(len(payload), exp_len)
             digest = hashlib.sha256(payload).hexdigest()
@@ -87,8 +90,6 @@ class TestVanillaSmwMusic(unittest.TestCase):
 
         rom_path = ROOT / "local/restoration/demo11-native-product-r41/rom.sfc"
         pack_path = ROOT / "local/restoration/demo11-native-product-r41/music-pack.bin"
-        r40_rom_path = ROOT / "local/restoration/demo11-native-product-r40/rom.sfc"
-        r40_pack_path = ROOT / "local/restoration/demo11-native-product-r40/music-pack.bin"
         if rom_path.is_file() and pack_path.is_file():
             rom = rom_path.read_bytes()
             pack = pack_path.read_bytes()
@@ -130,35 +131,33 @@ class TestVanillaSmwMusic(unittest.TestCase):
                 upload = blk[: 4 + plen + 4]
                 self.assertEqual(asb.adapt(upload, 0x5400), upload)
 
-            # Verify exact byte-for-byte derivation from r40 + vanilla SMW ROM
-            if r40_rom_path.is_file() and r40_pack_path.is_file() and SMW_ROM.is_file():
-                smw = SMW_ROM.read_bytes()
-                bank = smw[asb.VANILLA_BANK_OFFSET : asb.VANILLA_BANK_OFFSET + asb.VANILLA_BANK_LENGTH]
-                cand_rom = bytearray(r40_rom_path.read_bytes())
-                cand_pack = bytearray(r40_pack_path.read_bytes())
-                cand_pack[6144:12288] = asb.wrap_star_block(
-                    asb.wrap_upload_block(asb.extract_vanilla_payload(bank, 0x03)), pad_to=6144
-                )
-                cand_pack[12288:18432] = asb.wrap_star_block(
-                    asb.wrap_upload_block(asb.extract_vanilla_payload(bank, 0x05)), pad_to=6144
-                )
-                cand_pack[18432:24576] = asb.wrap_star_block(
-                    asb.wrap_upload_block(asb.extract_vanilla_payload(bank, 0x06)), pad_to=6144
-                )
-                cand_rom[0x26CBE8:0x26D000] = asb.wrap_star_block(
-                    asb.wrap_upload_block(asb.extract_vanilla_payload(bank, 0x1A)),
-                    pad_to=0x26D000 - 0x26CBE8,
-                )
-                cand_rom[0x26D000:0x26E3E8] = asb.wrap_star_block(
-                    asb.wrap_upload_block(asb.extract_vanilla_payload(bank, 0x02)),
-                    pad_to=0x26E3E8 - 0x26D000,
-                )
-                cand_rom[0x07E006:0x07E009] = bytes.fromhex("4dd008")
-                cand_rom[0x28019A] = 0x56
-                for slot in slots_sg:
-                    cand_rom[0x07CF00 + slot] = 0x02
-                self.assertEqual(bytes(cand_rom), rom)
-                self.assertEqual(bytes(cand_pack), pack)
+    def test_r41_replay_matches_archived_rom_and_pack(self):
+        target = "demo11-native-product-r41"
+        plan = product_history.Preparation(target)
+        directory = ROOT / "local/restoration" / target
+        files = [directory / filename for filename in ("rom.sfc", "music-pack.bin")]
+        cart = ROOT / "local/upstream/snesrecomp/runner/src/snes/cart.c"
+        if not all(p.is_file() for p in [cart, *plan.inputs, *files]):
+            self.skipTest("requires r40 inputs, US SMW and archived r41 music")
+        result = plan.validate()
+        for path in files:
+            self.assertEqual(result[path], path.read_bytes())
+        old = (directory.parent / "demo11-native-product-r40/music-pack.bin").read_bytes()
+        pack = result[files[1]]
+        self.assertEqual(pack[:6144], old[:6144])
+        self.assertEqual(pack[24576:], old[24576:])
+        rom = result[files[0]]
+        self.assertEqual(rom[0x28019A], 0x56)
+        # Check the five installed songs independently of the region descriptors.
+        for slot, data, offset in [
+            (0x1A, rom, 0x26CBE8), (0x02, rom, 0x26D000),
+            (0x03, pack, 6144), (0x05, pack, 12288), (0x06, pack, 18432),
+        ]:
+            size, digest, _, _ = SONGS[slot]
+            self.assertEqual(data[offset:offset+4], b"STAR")
+            self.assertEqual(int.from_bytes(data[offset+8:offset+10], "little"), size)
+            payload = data[offset+12:offset+12+size]
+            self.assertEqual(hashlib.sha256(payload).hexdigest()[:16], digest)
 
 
 if __name__ == "__main__":

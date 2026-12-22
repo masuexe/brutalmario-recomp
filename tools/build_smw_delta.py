@@ -29,6 +29,7 @@ MIN_MATCH = 12
 MIN_ZERO = 12
 ANCHOR_LEN = 8
 
+DEFAULT_BASE_ROM = ROOT.parent / "roms/Super Mario World (U) [!].smc"
 BASE_SIZE = 524288
 BASE_SHA256 = "0838e531fe22c077528febe14cb3ff7c492f1f5fa8de354192bdff7137c27f5b"
 
@@ -290,7 +291,7 @@ if __name__ == "__main__":
 
     parser = argparse.ArgumentParser(description=__doc__)
     add_product_target(parser)
-    parser.add_argument("--base", type=Path, default=ROOT.parent / "roms/Super Mario World (U) [!].smc")
+    parser.add_argument("--base", type=Path, default=DEFAULT_BASE_ROM)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
 

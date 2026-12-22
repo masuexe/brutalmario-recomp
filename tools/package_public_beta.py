@@ -767,7 +767,7 @@ def run_end_to_end_smoke_test(
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     add_product_target(parser)
-    parser.add_argument("--base-rom", type=Path, default=ROOT.parent / "roms/Super Mario World (U) [!].smc")
+    parser.add_argument("--base-rom", type=Path, default=delta.DEFAULT_BASE_ROM)
     parser.add_argument("--out-dir", type=Path)
     parser.add_argument("--diag-dir", type=Path, help="new directory for this run")
     parser.add_argument("--force-rebuild-windows", action="store_true")

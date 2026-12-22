@@ -20,6 +20,7 @@ import product_history as product
 from restore_star_world_1 import lorom
 
 
+R40 = "demo11-native-product-r40"
 R41 = "demo11-native-product-r41"
 R42 = "demo11-native-product-r42"
 R43 = "demo11-native-product-r43"
@@ -45,7 +46,7 @@ class CatalogTests(unittest.TestCase):
 
     def test_rom_ancestry_is_independent_of_content_parent(self):
         recipes = audit.catalog()
-        for target, parent in [(R43, R42), (R42, R41)]:
+        for target, parent in [(R43, R42), (R42, R41), (R41, R40)]:
             self.assertEqual(recipes[target]['parent_restoration'], parent)
             self.assertEqual(audit.lineage(recipes, target)[1], 'demo11-native-product-r22')
 
@@ -198,8 +199,26 @@ class NativeInputTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "sprite recipe"):
             product.check_recipe(43, cfg, parent, pairs)
 
+    def test_r41_music_inputs_and_recipe_drift(self):
+        plan = product.Preparation(R41)
+        self.assertEqual(len(plan.inputs), 64)
+        self.assertEqual(plan.base, build_smw_delta.DEFAULT_BASE_ROM)
+        self.assertEqual(self.rom_inputs(plan), {R40})
+        cfg, pairs = native_runtime.native_sprite_gap.settings(R41)
+        parent, _ = native_runtime.native_sprite_gap.settings(R40)
+        old = ROOT / 'local/restoration' / R40 / 'music-pack.bin'
+        self.assertEqual(plan.inputs[old][1]['sha256'], parent['music_region_pack']['pack_sha256'])
+        self.assertNotEqual(plan.inputs[old][1]['sha256'], cfg['music_region_pack']['pack_sha256'])
+        with self.assertRaisesRegex(ValueError, 'r41 music step'):
+            product.Preparation(R52, R41, base_rom=plan.base)
+        with self.assertRaisesRegex(ValueError, 'unexpected r40'):
+            product.check_recipe(41, cfg, dict(parent, music_region_pack=cfg['music_region_pack']), pairs)
+        cfg['code_patches'][12]['after'] = '00' * 16
+        with self.assertRaisesRegex(ValueError, 'reviewed recipe'):
+            product.check_recipe(41, cfg, parent, pairs)
+
     def test_unsupported_and_backwards_ranges_are_rejected(self):
-        for target, base in [(R41, None), (R43, "demo11-native-product-r22"), (R46, R46), (R52, R52), (R51, R52), (R52, 'demo-only-1')]:
+        for target, base in [(R40, None), (R43, "demo11-native-product-r22"), (R46, R46), (R52, R52), (R51, R52), (R52, 'demo-only-1')]:
             with self.subTest(target=target, base=base), self.assertRaises(ValueError):
                 product.Preparation(target, base)
         with self.assertRaisesRegex(ValueError, 'requires --stage prepare'):
@@ -229,6 +248,9 @@ class NativeInputTests(unittest.TestCase):
     def test_clean_replay_from_r41_without_r22_or_previous_modules(self):
         self.check_clean_replay(R41)
 
+    def test_clean_music_replay_with_headered_us_base(self):
+        self.check_clean_replay(R40)
+
     def check_clean_replay(self, base, *, legacy=False):
         plan = product.Preparation(R52, base)
         cart = ROOT / 'local/upstream/snesrecomp/runner/src/snes/cart.c'
@@ -238,7 +260,13 @@ class NativeInputTests(unittest.TestCase):
             root = Path(tmp)
             for folder in ('config', 'tools', 'recomp', 'patches'):
                 shutil.copytree(ROOT / folder, root / folder, ignore=shutil.ignore_patterns('__pycache__'))
+            base_args = []
             for src in [cart, *plan.inputs]:
+                if src == plan.base:
+                    smw = root / 'us base.smc'
+                    smw.write_bytes(bytes(512) + build_smw_delta.normalize_base_rom(src.read_bytes()))
+                    base_args = ['--base-rom', smw.name]
+                    continue
                 dst = root / src.relative_to(ROOT)
                 label = plan.inputs[src][0] if src in plan.inputs else None
                 if legacy and label in ('cheap-demo', 'demo-only-1', 'boss'):
@@ -256,12 +284,24 @@ class NativeInputTests(unittest.TestCase):
                 return {p.relative_to(root): hashlib.sha256(p.read_bytes()).digest()
                         for p in root.rglob('*') if p.is_file()}
 
-            args = ['--target', R52, '--from-target', base]
+            args = ['--target', R52, '--from-target', base, *base_args]
             initial = snapshot()
             check = run('tools/native_preflight.py', '--stage', 'prepare', '--json', *args)
             self.assertEqual(check.returncode, 0, check.stdout + check.stderr)
             self.assertEqual(json.loads(check.stdout)['steps'], [cfg['id'] for _, cfg in plan.steps])
             self.assertEqual(initial, snapshot())
+
+            if base == R40:
+                for src, error in [(smw, 'base ROM SHA-256'),
+                                   (root / 'local/restoration' / R40 / 'music-pack.bin', 'BM_NATIVE_CONTENT_PACK')]:
+                    original = src.read_bytes()
+                    src.write_bytes(original[:-1] + bytes([original[-1] ^ 1]))
+                    before = snapshot()
+                    failure = run('tools/prepare_product.py', *args)
+                    self.assertNotEqual(failure.returncode, 0)
+                    self.assertIn(error, failure.stderr)
+                    self.assertEqual(before, snapshot())
+                    src.write_bytes(original)
 
             # A late failure must leave even the first generated module absent.
             receipt = root / 'local/restoration' / R52 / 'input-manifest.json'
@@ -309,6 +349,8 @@ class NativeInputTests(unittest.TestCase):
             for v, _ in plan.steps:
                 target = f'demo11-native-product-r{v}'
                 args = ['--target', target]
+                if target == R41:
+                    args.extend(base_args)
                 if target == R52:
                     args.extend(['--from-target', R51])
                 result = run('tools/prepare_product.py', *args)
