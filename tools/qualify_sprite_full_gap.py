@@ -5,62 +5,38 @@ The target carries 31 custom sprite records from cheap-demo. This tool checks
 the identities, every installed record, the pack layout and the room actor
 parity for a sample of rooms. It does not claim movement or a course pass.
 """
+import sys
+
+from capture_fixtures import capture_dir
 from sprite_gap_checks import (ROOT, actors, best_alignment, combined_target, module_views,
                                raw_rows, read, require, room_samples, run, wram)
 
 TARGET = 'demo11-native-sprite-full'
-STALLED_ROOMS = {
-    '085': ('room085-donor-v1', 'room085-native-v1'),
-    '091': ('room091-donor-v1', 'room091-native-v1'),
-    '0A2': ('room0A2-donor-v1', 'room0A2-native-v1'),
-    '0BA': ('room0BA-donor-v1', 'room0BA-native-v1'),
-    '0BB': ('room0BB-donor-v1', 'room0BB-native-v1'),
-    '0F3': ('room0F3-donor-v1', 'room0F3-native-v1'),
-}
-OPEN_ROOMS = {
-    '001': ('room001-donor-v1', 'room001-native-v1'),
-    '075': ('room075-donor-v1', 'room075-native-v1'),
-    '0B1': ('room0B1-donor-v1', 'room0B1-native-v1'),
-    '0B3': ('room0B3-donor-v1', 'room0B3-native-v1'),
-    '13F': ('room13F-donor-v1', 'room13F-native-v1'),
-    '15E': ('room15E-donor-v1', 'room15E-native-v1'),
-    '163': ('room163-donor-v1', 'room163-native-v1'),
-    '0B5': ('room0B5-donor-v1', 'room0B5-native-v1'),
-    '0B6': ('room0B6-donor-v1', 'room0B6-native-v1'),
-    '162': ('room162-donor-v1', 'room162-native-v1'),
-    '05B': ('room05B-donor-v1', 'room05B-native-v1'),
-    '0A5': ('room0A5-donor-v1', 'room0A5-native-v1'),
-    '164': ('room164-donor-v1', 'room164-native-v1'),
-    '096': ('room096-donor-v1', 'room096-native-v1'),
-    '0A3': ('room0A3-donor-v1', 'room0A3-native-v1'),
-    '110': ('room110-donor-v1', 'room110-native-v1'),
-    '13C': ('room13C-donor-v1', 'room13C-native-v1'),
-    '14E': ('room14E-donor-v1', 'room14E-native-v1'),
-    '151': ('room151-donor-v1', 'room151-native-v1'),
-    '190': ('room190-donor-v1', 'room190-native-v1'),
-}
+
+
+def pair(room):
+    return f'room{room}-donor-v1', f'room{room}-native-v1'
+
+
+STALLED_ROOMS = {room: pair(room) for room in ('085', '091', '0A2', '0BA', '0BB', '0F3')}
+OPEN_ROOMS = {room: pair(room) for room in (
+    '001', '075', '0B1', '0B3', '13F', '15E', '163', '0B5', '0B6', '162',
+    '05B', '0A5', '164', '096', '0A3', '110', '13C', '14E', '151', '190')}
 ROOMS = {
-    '155': ('sprite12-155-donor-v1', 'spritefull-155-native-v1',
-            ('r1', 'r2', 'r3', 'r4'), True),
-    '083': ('room083-donor-v1', 'room083-native-v1', ('r1',), True),
-    '087': ('room087-donor-v1', 'room087-native-v1', ('r1',), True),
-    '142': ('room142-donor-v1', 'room142-native-v1', ('r1', 'r2'), True),
-    '147': ('room147-donor-v1', 'room147-native-v1', ('r1', 'r2'), True),
-    '05D': ('room05D-donor-v1', 'room05D-native-v1', ('r1', 'r2'), True),
-    '15D': ('room15D-donor-v1', 'room15D-native-v1', ('r1', 'r2'), True),
-    '08B': ('room08B-donor-v1', 'room08B-native-v1', ('r1', 'r2'), True),
-    '160': ('room160-donor-v1', 'room160-native-v1', ('r1', 'r2'), True),
-    '0AF': ('room0AF-donor-v1', 'room0AF-native-v1', ('r1', 'r2'), True),
-    '00D': ('room00D-donor-v1', 'room00D-native-v1', ('r1', 'r2'), True),
+    '155': ('sprite12-155-donor-v1', 'spritefull-155-native-v1', ('r1', 'r2', 'r3', 'r4')),
+    **{room: (*pair(room), ('r1',)) for room in ('083', '087')},
+    **{room: (*pair(room), ('r1', 'r2')) for room in (
+        '142', '147', '05D', '15D', '08B', '160', '0AF', '00D')},
 }
 
 
-def stalled_report():
+def stalled_report(locate):
     """Record the mode and the frame counter of each stalled room."""
     result = {}
     for room, (donor_dir, native_dir) in STALLED_ROOMS.items():
         entry = {}
         for host, directory in (('donor', donor_dir), ('native', native_dir)):
+            directory = locate(directory)
             a = wram(directory, 'r1', optional=True)
             if a is None:
                 entry[host] = None
@@ -110,11 +86,11 @@ def open_room(donor_dir, native_dir):
     return {'donor_actors': len(donor), 'native_actors': len(native), 'rows_equal': donor == native}
 
 
-def qualify():
-    report, recipes = combined_target(TARGET, __doc__, 35)
+def measure(locate, scope):
+    report, recipes = combined_target(TARGET, scope, 35)
     rooms = {}
-    for room, (donor_dir, native_dir, tags, exact) in ROOMS.items():
-        samples = room_samples(donor_dir, native_dir, tags, include_modes=True)
+    for room, (donor_dir, native_dir, tags) in ROOMS.items():
+        samples = room_samples(locate(donor_dir), locate(native_dir), tags, include_modes=True)
         checked = [tag for tag, sample in samples.items()
                    if sample['rows_equal'] is not None]
         matched = [tag for tag in checked if samples[tag]['rows_equal']]
@@ -122,32 +98,38 @@ def qualify():
                         for tag in checked)
         live = all(samples[tag]['native_mode'] >= 0x13 for tag in checked)
         rooms[room] = {'samples': samples, 'checked': len(checked),
-                       'matched': len(matched), 'required_exact': exact,
+                       'matched': len(matched), 'required_exact': True,
                        'same_mode': same_mode, 'native_live': live,
                        'rows_equal': (live and len(checked) > 0
                                       and checked == matched)}
-        if exact:
-            require(rooms[room]['rows_equal'], f'room {room} does not match the donor')
-    counters = module_views('spritefull-155-native-v1')
+        require(rooms[room]['rows_equal'], f'room {room} does not match the donor')
+    counters = module_views(locate(ROOMS['155'][1]))
     require(len(counters) >= 37, 'fewer than 37 module views ran')
     return {**report,
             'records': len(recipes),
             'packs': len(recipes) + 2,
             'slots': [recipe['record']['slot'] for recipe in recipes],
             'module_views': len(counters),
-            'oneframe_phase': {room: oneframe_phase(*spec)
-                               for room, spec in PHASE_ROOMS.items()},
-            'room_lists': read(ROOT/'local/reports/native-sprite-full-lists.json')
-                               if (ROOT/'local/reports/native-sprite-full-lists.json').is_file()
-                               else None,
-            'stalled_rooms': stalled_report(),
+            'oneframe_phase': {room: oneframe_phase(locate(donor), locate(native), *spec)
+                               for room, (donor, native, *spec) in PHASE_ROOMS.items()},
+            'room_lists': None,
+            'stalled_rooms': stalled_report(locate),
             'rooms': rooms,
-            'open_rooms': {room: open_room(*pair) for room, pair in OPEN_ROOMS.items()},
-            'exact_rooms': sorted(room for room, entry in rooms.items()
-                                  if entry['rows_equal']),
-            'limits': ['Entry parity for four sampled rooms only. Movement and a',
-                       'course pass are not qualified.']}
+            'open_rooms': {room: open_room(locate(donor), locate(native))
+                           for room, (donor, native) in OPEN_ROOMS.items()},
+            'exact_rooms': sorted(rooms)}
+
+
+def qualify():
+    """Reproduce the archived mixed-build JSON format."""
+    report = measure(capture_dir, __doc__)
+    lists = ROOT / 'local/reports/native-sprite-full-lists.json'
+    report['room_lists'] = read(lists) if lists.is_file() else None
+    report['limits'] = ['Entry parity for four sampled rooms only. Movement and a',
+                        'course pass are not qualified.']
+    return report
 
 
 if __name__ == '__main__':
+    print('Historical mixed-build report. Use replay_sprite_full.py for a single build.', file=sys.stderr)
     run(qualify, __doc__, 'native-sprite-full-final.json', show_rooms=True)

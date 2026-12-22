@@ -7,8 +7,10 @@ Forty of those slots hold a type-1 record in an official donor. This target
 carries 35 of them at once. Each record keeps its type-1
 layout and each code block keeps its low 16 address bits.
 
-The historical report compares entry samples from several builds. See the
-[room results](#room-result) for the scope of each comparison.
+On 2026-12-22 all 22 required actor samples across 11 rooms matched the
+official donors on one build. These are forced pipe-entry fixtures for
+`demo11-native-sprite-full`. They do not qualify the active r52 product,
+movement or a course pass.
 
 ## Records
 
@@ -16,7 +18,7 @@ The target carries the slots `10` to `14`, `0F`, `19`, `22`, `3B`, `55`, `92`,
 `A0`, `9D`, `93`, `7E`, `79`, `76`, `66`, `5D`, `4A`, `3F`, `3D`, `3C`, `38`,
 `36`, `32`, `31`, `2D`, `23`, `20`, `1C`, `9B`, `9C`, `2C` and `7F`.
 
-Thirty-one blocks come from `cheap-demo` and two from `mazo`.
+Thirty-three blocks come from `cheap-demo` and two from `mazo`.
 
 Slot `2C` writes to one address in the module bank. A write to ROM has no
 effect, so the recipe records that operand in `ignored_operands` and needs no
@@ -28,7 +30,8 @@ the code reads one 16-bit table entry.
 
 The recipe now holds a `data_appendix` of 128 bytes from `24:BEA8`. The pack
 grows to 1,641 bytes and the two operands point to the appendix at `A8DA`.
-The target runs the module: `bank=B4 resolutions=81489` in room `0A5`. The two
+The `0A5` run logged 81,489 resolutions and 13,732 page instructions
+for bank `B4`. The two
 persistent actors match the donor in both samples. The donor creates one more
 actor in the later sample.
 
@@ -39,8 +42,8 @@ analyzer no longer treats a `PEA` or `PER` operand as an address.
 ## Packs
 
 The target mounts 37 packs: one code block for each record, the sprite 9E code
-block and the graphics block. The code banks are `A4`, `A6` to `AF`, `B0` to
-`B5`, `B7` to `BF`, `C0` to `C9` and `C4`.
+block and the graphics block. The 37 bank views cover `A4` to `C9`,
+excluding `A6`.
 
 ## Built target
 
@@ -48,20 +51,20 @@ block and the graphics block. The code banks are `A4`, `A6` to `AF`, `B0` to
 | --- | --- |
 | Target ROM | `78c4647d9d47026d7fd3316c2efda31bb3ec71d7d21e951274b9acb658414cc0` |
 | Binary | `BrutalMarioDemo11NativeFullSpriteGapsSNESRecomp` |
+| Binary SHA-256 | `43c3df3efad5a756215421955aeb40fa8814bf2b80605cb4fde1b72fe242b640` |
 
 ## Room result
 
-The 2026-12-22 check reproduced the report byte for byte. The 39 native
-capture groups span four ROM and binary pairs. Only room `155` in the
-table below uses the build listed above. The other ten rows describe
-earlier builds and need fresh captures for a same-build comparison.
+The replay covers 37 room pairs and six additional one-frame series.
+All 43 native runs used the ROM, binary and 37 packs listed above. The
+reference host used `cheap-demo` except for `151` and `190`, which used
+`mazo`. Each pair used the same tracked script. The native host
+also enabled turbo. All 1,256 WRAM dumps matched their archived hashes.
 
-| Native samples | ROM SHA-256 prefix | Binary SHA-256 prefix |
-| --- | --- | --- |
-| `155`, `0A5` and six one-frame series | `78c4647d9d47` | `43c3df3efad5` |
-| `083`, `087` and `142` | `56795e4dc78b` | `da4d94232f44` |
-| `05B` | `f1cb7ee24262` | `1ac079bf3d9e` |
-| Remaining 31 groups | `4fd5c0b9d9d3` | `11a91858bc8a` |
+The old report combined 35 native captures from three earlier builds
+with eight from the listed build. The fresh replay reproduced its entry,
+stall, open-room and phase measurements. The table counts the required
+entry samples. The slots column identifies the records under review.
 
 | Room | Slots | Samples matched |
 | --- | --- | ---: |
@@ -77,16 +80,22 @@ earlier builds and need fresh captures for a same-build comparison.
 | `15D` | `2D` | 2 of 2 |
 | `160` | `23` | 2 of 2 |
 
-Each row lists `(slot, sprite, custom, x, y)`. The first sample matches in
-every room, and the later samples match where the fixture keeps the player
-still.
+The comparison uses `(slot, sprite, custom, x, y)`. Rooms `083`, `087` and
+`0AF` start in mode `0x13` on the donor and `0x14` on the target. Their actor
+rows still match at `r1`. The separate `later_samples` field records two
+differences at `r2` outside the original acceptance window.
 
-The run reports no `BRK` and 37 module views.
+- In `083`, slot 9 has Y 38 on the donor and 75 on the target.
+- In `087`, slots 7, 8 and 9 have X positions 189, 189 and 61 on the donor
+  and 144, 194 and 66 on the target.
+
+Every native run reported all 37 bank summaries and completed without
+`BRK`. A bank summary alone does not prove execution of that module.
 
 ## Unchanged routes
 
-The target adds 35 packs. The tool `tools/qualify_gap_regression.py` shows that
-the added packs do not change a route without a gap slot. It runs the same route
+The historical comparison in `tools/qualify_gap_regression.py` covers three
+routes without a gap slot. It runs the same route
 script on the baseline target and on this target. Then it compares every dump.
 
 | Route | Equal dumps |
@@ -120,30 +129,16 @@ Every one of the five tested rooms freezes there in the same way.
 | `0BB` | `0x12` | 62981 | yes |
 | `0F3` | `0x12` | 62981 | yes |
 
-The teleport fixture therefore causes the freeze. The native runtime and the
-gap records are not the cause. A map-based entry is necessary to qualify these
-rooms. The report is `local/reports/native-sprite-emu-freeze.json`, SHA-256
+The control reproduces the stall without the new records in those five
+rooms. It leaves the cause in `091` open. The historical emulator report
+is `local/reports/native-sprite-emu-freeze.json`, SHA-256
 `18edf8719d7f90fbd5fcfbce5cc684554a34317f59104918bfa737ede603b134`.
 
-| Room | Donor mode | Target mode | Target frame at `r1` | at `r2` |
-| --- | --- | ---: | ---: | ---: |
-| `085` | `0x14` | `0x12` | 63492 | 63492 |
-| `091` | `0x14` | `0x12` | 63492 | 63492 |
-| `0A2` | `0x14` | `0x12` | 63492 | 63492 |
-| `0BA` | `0x14` | `0x12` | 63492 | 63492 |
-| `0BB` | `0x14` | `0x12` | 63492 | 63492 |
-| `0F3` | `0x14` | `0x12` | 63492 | 63492 |
+All six native replays held mode `0x12` and counter 63492 at both samples.
+The donor reached `0x14` with a changing counter. Map-based entry remains
+necessary to qualify these rooms.
 
-| Room | Donor mode | Target mode |
-| --- | --- | ---: |
-| `085` | `0x14` | `0x12` |
-| `091` | `0x14` | `0x12` |
-| `0A2` | `0x14` | `0x12` |
-| `0BA` | `0x14` | `0x12` |
-| `0BB` | `0x14` | `0x12` |
-| `0F3` | `0x14` | `0x12` |
-
-Entry sweep: for rooms `085`, `0A2`, `0BA`, `0BB` and `0F3`, only `19d8 04`
+In an earlier entry sweep for rooms `085`, `0A2`, `0BA`, `0BB` and `0F3`, only `19d8 04`
 loads the intended room, and that value freezes the runtime. The values `00`,
 `01`, `02` and `05` load room `<room>+0x100` at mode `0x14`.
 
@@ -158,34 +153,26 @@ The baseline target `demo11-native-sprite9e` shows the same stall in rooms
 The qualification tool now rejects a room as exact when the target stays below
 mode `0x13`. This rule removed rooms `0BA` and `0F3` from an earlier claim.
 
-Room `0A5` runs a long capture. Both hosts create and remove the third actor in
-the same repeating pattern, at a 20-frame offset.
+## One-frame series
 
-A one-frame capture over one spawn cycle gives the exact offset. A shift of 29
-frames aligns 29 of the 32 comparable dumps. The three remaining frames are
-`489` to `491`, where the target capture has no data yet. Room `0A5` is
-therefore phase-exact.
+Offsets maximize equal actor rows over overlapping samples. A negative
+offset pairs the donor frame with an earlier native frame. The comparison
+includes loading frames and ignores mode. In `091` and `0A2` all overlapping
+rows match while the native side stays in mode `0x12` throughout the scan.
 
-The same method gives these results.
+| Room | Offset | Equal dumps | Mismatched donor frames |
+| --- | ---: | ---: | --- |
+| `0A5` | -29 | 29 of 32 | 489 to 491 |
+| `091` | -28 | 53 of 53 | none |
+| `0A2` | -26 | 55 of 55 | none |
+| `0B5` | -29 | 41 of 52 | 189 to 199 |
+| `190` | 18 | 58 of 63 | 199 to 203 |
+| `151` | -1 | 69 of 80 | 230 to 240 |
 
-| Room | Offset | Equal dumps | Residual frames | Result |
-| --- | ---: | ---: | --- | --- |
-| `091` | -28 | 53 of 53 | none | phase-exact |
-| `0A2` | -26 | 55 of 55 | none | phase-exact |
-| `0B5` | -29 | 41 of 52 | 189 to 198 | phase-exact outside the load window |
-| `190` | 18 | 58 of 63 | 199 to 203 | a 5-frame delay in the setup |
-| `151` | -1 | 69 of 80 | 230 to 240 | the target never creates the second actor |
-
-Rooms `091`, `0A2` and `0B5` are phase-exact. Their records and modules work.
-
-Room `190` matches after the setup delay. It still differs in one way: the
-donor holds three actors at frame 229 and the target holds one. The target
-never creates the two extra actors in the captured window, so room `190` stays
-open.
-
-Room `151` matches in every frame before the donor creates a second actor at
-frame 230. The target never creates it, so the child step is the only open item
-in that room.
+In `190` the offset excludes the donor's three-actor state starting at
+frame 229. The native samples still hold one actor at frame 240. In
+`151` the donor creates a second actor at frame 230 and the target
+retains one through frame 240.
 
 ## Why the second actor is missing
 
@@ -193,9 +180,6 @@ Room `151` reports `$1504 = 2` on the donor and `$1504 = 0` on the target at
 frames 227 to 231. Room `190` shows the same difference. A forced write of
 `$1504 = 2` right after the entry keeps the value and still creates no second
 actor, so `$1504` is a symptom and not the cause.
-
-Frames 220 to 260 of room `151` hold one actor in both hosts. The donor creates
-the second actor at frame 230 and the target does not.
 
 ## Room list differences
 
@@ -236,32 +220,23 @@ routine, `2` runs another, and any other value runs a third. The donor holds
 A forced write of `$1504 = 2` keeps the value, does not create the missing
 actors, and makes the target set `$C2 = 1`. The branch value is therefore not
 the only cause.
+
 ## Open behaviour
 
-Rooms `151` and `190` hold slots `9C` and `9B`. The target carries both records
-and both programs start, but the donor behaviour does not follow yet.
+The `open_rooms` comparison uses `r2`. Only `110` and `13C` have equal
+actor rows there. The following counts explain some of the differences.
 
-| Room | Slot | Donor actors | Target actors | Rows equal |
-| --- | --- | ---: | ---: | --- |
-| `001` | `93` | 1 | 0 | no |
-| `096` | `76` | 4 | 4 | Y differs |
-| `0B5` | `55` | 2 | 2 | phase-exact outside the load window |
-| `0B6` | `55` | 4 | 4 | one actor Y differs in the later sample |
-| `05B` | `2C` | 2 | 1 | the target actor holds X 16 and Y 0 |
-| `0A5` | `7F` | 3 | 3 | phase-exact at a 29-frame offset |
-| `162` | `92` | 1 | 1 | start X differs by 49 |
-| `164` | `92` | 1 | 1 | start X differs by 164 |
-| `0A3` | `7E` | 6 | 6 | positions differ |
-| `110` | `0F` | 3 | 3 | one custom id differs |
-| `13C` | `3D` | 1 | 1 | first sample differs |
-| `14E` | `79` | 1 | 1 | Y differs |
-| `151` | `9C` | 2 | 1 | the target never creates the second actor |
-| `190` | `9B` | 5 | 1 | no |
+| Room | Donor actors | Target actors |
+| --- | ---: | ---: |
+| `001` | 1 | 0 |
+| `075` | 3 | 1 |
+| `163` | 4 | 3 |
+| `05B` | 2 | 1 |
+| `0A5` | 3 | 2 |
+| `151` | 3 | 1 |
+| `190` | 5 | 1 |
 
-Room `001` has an empty sprite list in the recipient, so the target cannot spawn
-its actor. Rooms `091`, `151` and `190` spawn the first actor and then stop: the
-module must create the later actors, and the target does not create them. Rooms
-`0A3` and `14E` hold the same actor count with a position difference.
+The missing actors in `151` and `190` involve slots `9C` and `9B` respectively.
 
 The two programs come from `mazo`. They hold many source-bank long calls and
 inline dispatch tables. The review needs a second check before this document
@@ -269,23 +244,25 @@ can claim their behaviour.
 
 ## Reproduction
 
+Use the prepared sprite-full target, its matching build receipt, the two
+official donor ROMs and the pinned Snes9x frontend and core. Run the first
+command only for a fresh directory. Use `--check` for existing results.
+The tests read the verified replay from `local/sprite-full-replay`.
+
 ```
-python3 tools/m1.py --target demo11-native-sprite-full scaffold
-python3 tools/m1.py --target demo11-native-sprite-full generate
-python3 tools/m1.py --target demo11-native-sprite-full build
-python3 tools/m1.py --target demo11-native-sprite-full native --script recomp/inputs/room083-shared.script --capture room083-native-v1
-python3 tools/qualify_sprite_full_gap.py
+python3 tools/replay_sprite_full.py local/sprite-full-replay
+python3 tools/replay_sprite_full.py --check local/sprite-full-replay
+python3 -m unittest discover -s tests -p test_sprite_full.py -v
 ```
 
-The qualification tool is `tools/qualify_sprite_full_gap.py`. Its report is
-`local/reports/native-sprite-full-final.json`, SHA-256
+The reference runs set `snes9x_echo_buffer_hack=enabled`. With default
+options the two `mazo` room fixtures remained in mode `0x11` at `r2`.
+With this option they reached `0x14`. The verifier checks the host,
+packs, script, completion log, dump hashes and room before comparing rows.
+Each capture has a receipt. The report includes the receipt hashes, so
+new paths and runtime timings in logs can change the report digest.
+
+The historical tool `tools/qualify_sprite_full_gap.py` reproduces the old
+mixed-build format from separate archived inputs. The old report
+`local/reports/native-sprite-full-final.json` has SHA-256
 `1a04206364c2cdbf53fb8abefa7aa743f011dff4ee42fe8059d82a9c938d929e`.
-
-## Limits
-
-The listed build matches the donor at the four room `155` entry samples.
-Movement, a course pass and a clear remain unverified. The sprite graphics
-review stays open.
-
-The tests are `tests/test_sprite_full.py` and pass 13/13. The full suite passes
-268/268 tests. The log is `local/reports/unit-tests-phase4.log`.
