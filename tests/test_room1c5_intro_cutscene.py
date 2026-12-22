@@ -4,7 +4,6 @@ import hashlib
 import json
 import math
 from pathlib import Path
-import re
 import struct
 import sys
 import unittest
@@ -15,26 +14,22 @@ TOOLS_DIR = ROOT / "tools"
 if str(TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(TOOLS_DIR))
 
-from capture_fixtures import capture_dir
+from capture_fixtures import bank_counts, capture_dir
 
 import build_smw_delta
-import prepare_product_r45 as p45
-import prepare_product_r46 as p46
+from product_exgfx import STREAMS
+from product_history import ROM_SHA
+import product_intro as intro
 from restore_star_world_1 import graphics_pointer, lz2
+
+
+R45 = "demo11-native-product-r45"
+R46 = "demo11-native-product-r46"
+CHEAP_DEMO_SHA = "f4a781042cf384376db60cd83fbcc9a87e110571fcd37496f978d3c70e5e0822"
 
 
 def _sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
-
-
-def _parse_bank_counts(log_text: str, bank: str) -> tuple[int, int]:
-    match = re.search(
-        rf"\[native-seven\] bank={bank} resolutions=(\d+) executed_page_instructions=(\d+)",
-        log_text,
-    )
-    if match is None:
-        raise AssertionError(f"missing bank={bank} summary line in run.log")
-    return int(match.group(1)), int(match.group(2))
 
 
 def _load_dump(cap_dir: Path, label: str) -> tuple[bytes, bytes, bytes]:
@@ -63,11 +58,11 @@ def _wav_rms(wav_path: Path, frame_start: int, frame_end: int) -> float:
 
 class Room1C5IntroCutsceneTest(unittest.TestCase):
     def test_pack_recipe_and_rom_diff(self) -> None:
-        pack_dir = ROOT / p46.PACK_SOURCE
-        data_path = pack_dir / p46.DATA_PACK_FILE
-        code_path = pack_dir / p46.CODE_PACK_FILE
-        r45_rom_path = ROOT / "local/restoration" / p46.PARENT / "rom.sfc"
-        r46_rom_path = ROOT / "local/restoration" / p46.TARGET / "rom.sfc"
+        pack_dir = ROOT / "local/native-modules/room1c5-r46-v1"
+        data_path = pack_dir / intro.DATA_PACK_FILE
+        code_path = pack_dir / intro.CODE_PACK_FILE
+        r45_rom_path = ROOT / "local/restoration" / R45 / "rom.sfc"
+        r46_rom_path = ROOT / "local/restoration" / R46 / "rom.sfc"
         cheap_rom_path = ROOT / "local/content-versions/cheap-demo/rom.sfc"
 
         for required in (data_path, code_path, r45_rom_path, r46_rom_path, cheap_rom_path):
@@ -77,17 +72,21 @@ class Room1C5IntroCutsceneTest(unittest.TestCase):
         r46_rom = r46_rom_path.read_bytes()
         cheap_rom = cheap_rom_path.read_bytes()
 
-        self.assertEqual(_sha256(r45_rom), p46.R45_SHA)
-        self.assertEqual(_sha256(cheap_rom), p46.CHEAP_DEMO_SHA)
+        self.assertEqual(_sha256(r45_rom), ROM_SHA[45])
+        self.assertEqual(_sha256(cheap_rom), CHEAP_DEMO_SHA)
 
-        expected_data = p46.build_data_pack(cheap_rom, r45_rom)
-        expected_code = p46.build_code_pack()
+        expected_data = intro.build_data_pack(cheap_rom, r45_rom)
+        expected_code = intro.build_code_pack()
         self.assertEqual(data_path.read_bytes(), expected_data)
         self.assertEqual(code_path.read_bytes(), expected_code)
-        self.assertEqual(len(expected_data), p46.DATA_PACK_SIZE)
+        self.assertEqual(len(expected_data), intro.DATA_PACK_SIZE)
         self.assertEqual(len(expected_code), 123)
 
-        patches = p46.build_patches()
+        manifest = json.loads(
+            (ROOT / "config/restorations" / f"{R46}.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(_sha256(r46_rom), ROM_SHA[46])
+        patches = manifest["native_sprite_gap"]["extra_patches"]
         self.assertEqual(len(patches), 15)
         expected_offsets = sorted(
             patch["offset"] + j
@@ -101,26 +100,23 @@ class Room1C5IntroCutsceneTest(unittest.TestCase):
         self.assertEqual(diffs, expected_offsets)
         self.assertEqual(len(diffs), 56)
 
-        manifest = json.loads(
-            (ROOT / "config/restorations" / f"{p46.TARGET}.json").read_text(encoding="utf-8")
-        )
-        self.assertEqual(manifest["base_restoration"], p46.PARENT)
-        self.assertEqual(manifest["parent_restoration"], p46.PARENT)
+        self.assertEqual(manifest["base_restoration"], R45)
+        self.assertEqual(manifest["parent_restoration"], R45)
         self.assertEqual(manifest["output"]["sha256"], _sha256(r46_rom))
         nsg = manifest["native_sprite_gap"]
         self.assertEqual(len(nsg["frozen_manifests"]), 50)
         self.assertEqual(len(nsg["extra_packs"]), 14)
-        self.assertEqual(nsg["extra_packs"][-2]["variable"], p46.DATA_PACK_VAR)
+        self.assertEqual(nsg["extra_packs"][-2]["variable"], intro.DATA_PACK_VAR)
         self.assertEqual(nsg["extra_packs"][-2]["address"], "D48000")
         self.assertFalse(nsg["extra_packs"][-2]["executable"])
-        self.assertEqual(nsg["extra_packs"][-1]["variable"], p46.CODE_PACK_VAR)
+        self.assertEqual(nsg["extra_packs"][-1]["variable"], intro.CODE_PACK_VAR)
         self.assertEqual(nsg["extra_packs"][-1]["address"], "89B000")
         self.assertTrue(nsg["extra_packs"][-1]["executable"])
         self.assertEqual(len(nsg["extra_patches"]), 15)
         self.assertEqual(len(manifest["code_patches"]), 15)
 
         input_manifest = json.loads(
-            (ROOT / "local/restoration" / p46.TARGET / "input-manifest.json").read_text(
+            (ROOT / "local/restoration" / R46 / "input-manifest.json").read_text(
                 encoding="utf-8"
             )
         )
@@ -129,30 +125,27 @@ class Room1C5IntroCutsceneTest(unittest.TestCase):
     def test_defaults_promoted_to_r46(self) -> None:
         from restoration_targets import ACTIVE_PRODUCT
         self.assertGreaterEqual(int(ACTIVE_PRODUCT.rsplit("-r", 1)[1]), 46)
-        packs = build_smw_delta.collect_target_packs(p46.TARGET)
+        packs = build_smw_delta.collect_target_packs(R46)
         self.assertEqual(len(packs), 69)
         by_var = {pack["variable"]: pack for pack in packs}
-        self.assertIn(p46.DATA_PACK_VAR, by_var)
-        self.assertIn(p46.CODE_PACK_VAR, by_var)
-        self.assertEqual(by_var[p46.DATA_PACK_VAR]["size"], p46.DATA_PACK_SIZE)
-        self.assertEqual(by_var[p46.CODE_PACK_VAR]["size"], 123)
+        self.assertIn(intro.DATA_PACK_VAR, by_var)
+        self.assertIn(intro.CODE_PACK_VAR, by_var)
+        self.assertEqual(by_var[intro.DATA_PACK_VAR]["size"], intro.DATA_PACK_SIZE)
+        self.assertEqual(by_var[intro.CODE_PACK_VAR]["size"], 123)
 
-    def test_capture_r46_room1c5_intro(self) -> None:
-        cap = capture_dir("r46-room1c5-intro")
-        script_path = ROOT / "recomp/inputs/native-room1c5-intro.script"
-        r46_rom = (ROOT / "local/restoration" / p46.TARGET / "rom.sfc").read_bytes()
-        r45_rom = (ROOT / "local/restoration" / p46.PARENT / "rom.sfc").read_bytes()
+    def check_intro_capture(self, cap, script_path):
+        r46_rom = (ROOT / "local/restoration" / R46 / "rom.sfc").read_bytes()
+        r45_rom = (ROOT / "local/restoration" / R45 / "rom.sfc").read_bytes()
         cheap_rom = (ROOT / "local/content-versions/cheap-demo/rom.sfc").read_bytes()
 
         receipt = json.loads((cap / "receipt.json").read_text(encoding="utf-8"))
-        self.assertEqual(receipt["target"], p46.TARGET)
+        self.assertEqual(receipt["target"], R46)
         self.assertEqual(receipt["rom_sha256"], _sha256(r46_rom))
         self.assertEqual(receipt["route_sha256"], _sha256(script_path.read_bytes()))
-        self.assertTrue(receipt["audio_diagnostics"])
 
         run_log = (cap / "run.log").read_text(encoding="utf-8")
-        d4_res, d4_exec = _parse_bank_counts(run_log, "D4")
-        b89_res, b89_exec = _parse_bank_counts(run_log, "89")
+        d4_res, d4_exec = bank_counts(run_log, "D4")
+        b89_res, b89_exec = bank_counts(run_log, "89")
         self.assertGreater(d4_res, 0)
         self.assertEqual(d4_exec, 0)
         self.assertGreater(b89_res, 0)
@@ -160,9 +153,16 @@ class Room1C5IntroCutsceneTest(unittest.TestCase):
 
         jp_02a, _ = lz2(cheap_rom, graphics_pointer(cheap_rom, 0x2A))
         en_02a, _ = lz2(r45_rom, graphics_pointer(r45_rom, 0x2A))
-        dec_23a, _ = lz2(cheap_rom, p46.EXGFX_23A_PTR)
-        dec_239, _ = lz2(cheap_rom, p46.EXGFX_239_PTR)
-        dec_23c, _ = lz2(cheap_rom, p46.EXGFX_23C_PTR)
+        return receipt, cheap_rom, jp_02a, en_02a
+
+    def test_capture_r46_room1c5_intro(self) -> None:
+        cap = capture_dir("r46-room1c5-intro")
+        receipt, cheap_rom, jp_02a, en_02a = self.check_intro_capture(
+            cap, ROOT / "recomp/inputs/native-room1c5-intro.script")
+        self.assertTrue(receipt["audio_diagnostics"])
+        dec_23a, _ = lz2(cheap_rom, intro.EXGFX_23A_PTR)
+        dec_239, _ = lz2(cheap_rom, intro.EXGFX_239_PTR)
+        dec_23c, _ = lz2(cheap_rom, intro.EXGFX_23C_PTR)
         pal_1c5 = cheap_rom[0x2BDA95 + 2 : 0x2BDA95 + 514]
 
         w_title, v_title, _ = _load_dump(cap, "title")
@@ -246,26 +246,8 @@ class Room1C5IntroCutsceneTest(unittest.TestCase):
 
     def test_capture_r46_room1c5_skip_and_pause(self) -> None:
         cap = capture_dir("r46-room1c5-skip2")
-        script_path = ROOT / "recomp/inputs/native-room1c5-skip.script"
-        r46_rom = (ROOT / "local/restoration" / p46.TARGET / "rom.sfc").read_bytes()
-        r45_rom = (ROOT / "local/restoration" / p46.PARENT / "rom.sfc").read_bytes()
-        cheap_rom = (ROOT / "local/content-versions/cheap-demo/rom.sfc").read_bytes()
-
-        receipt = json.loads((cap / "receipt.json").read_text(encoding="utf-8"))
-        self.assertEqual(receipt["target"], p46.TARGET)
-        self.assertEqual(receipt["rom_sha256"], _sha256(r46_rom))
-        self.assertEqual(receipt["route_sha256"], _sha256(script_path.read_bytes()))
-
-        run_log = (cap / "run.log").read_text(encoding="utf-8")
-        d4_res, d4_exec = _parse_bank_counts(run_log, "D4")
-        b89_res, b89_exec = _parse_bank_counts(run_log, "89")
-        self.assertGreater(d4_res, 0)
-        self.assertEqual(d4_exec, 0)
-        self.assertGreater(b89_res, 0)
-        self.assertGreater(b89_exec, 0)
-
-        jp_02a, _ = lz2(cheap_rom, graphics_pointer(cheap_rom, 0x2A))
-        en_02a, _ = lz2(r45_rom, graphics_pointer(r45_rom, 0x2A))
+        _, _, jp_02a, en_02a = self.check_intro_capture(
+            cap, ROOT / "recomp/inputs/native-room1c5-skip.script")
 
         w_paused, v_paused, _ = _load_dump(cap, "paused")
         self.assertEqual(w_paused[0x0100], 0x14)
@@ -296,15 +278,15 @@ class Room1C5IntroCutsceneTest(unittest.TestCase):
         self.assertEqual(v_ow[0x9000:0x9800], en_02a)
 
     def test_r45_exgfx_regression_unchanged(self) -> None:
-        r45_rom = (ROOT / "local/restoration" / p46.PARENT / "rom.sfc").read_bytes()
-        r46_rom = (ROOT / "local/restoration" / p46.TARGET / "rom.sfc").read_bytes()
-        for spec in p45.EXGFX_SPECS:
-            off = spec["pc_offset"]
-            self.assertEqual(r46_rom[off : off + 3], r45_rom[off : off + 3], hex(spec["gid"]))
+        r45_rom = (ROOT / "local/restoration" / R45 / "rom.sfc").read_bytes()
+        r46_rom = (ROOT / "local/restoration" / R46 / "rom.sfc").read_bytes()
+        for spec in STREAMS[45]:
+            off = spec.pc_offset
+            self.assertEqual(r46_rom[off : off + 3], r45_rom[off : off + 3], hex(spec.gid))
 
         cap = capture_dir("r46-reg-room175")
         run_log = (cap / "run.log").read_text(encoding="utf-8")
-        d3_res, d3_exec = _parse_bank_counts(run_log, "D3")
+        d3_res, d3_exec = bank_counts(run_log, "D3")
         self.assertGreater(d3_res, 0)
         self.assertEqual(d3_exec, 0)
 

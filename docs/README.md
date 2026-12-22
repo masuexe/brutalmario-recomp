@@ -6,7 +6,7 @@ to individual targets. Check their recorded identities before reusing a result.
 | Task | Guides |
 | --- | --- |
 | Play or debug | [Save paths](native-launch-play.md) · [Terminal practice](native-player-cheats.md) · [In-game console](native-cheat-console.md) |
-| Prepare a product | [Build and test](../README.md#build-and-test) · [Active inputs](content-restoration.md#active-product-inputs) · [Historical replay](content-restoration.md#preparing-products-r47-through-r52) |
+| Prepare a product | [Build and test](../README.md#build-and-test) · [Active inputs](content-restoration.md#active-product-inputs) · [Historical replay](content-restoration.md#preparing-products-r44-through-r52) |
 | Restore content | [Roadmap](content-restoration.md) · [Native expansion](native-content-expansion.md) · [Routes](walkthrough-reference.md) |
 | Identify music | [Version mapping](music-mapping.md) · [External music packs](native-region-packs.md) |
 | Revisit Demo 1-1 | [Course survey](demo11-course-survey.md) · [Music and graphics batches](demo11-course-batches.md) · [Sprite relocations](demo11-sprites-blocked.md) · [CC actors](demo11-cc-sprites.md) · [HP bars](demo11-hp-bars.md) |
