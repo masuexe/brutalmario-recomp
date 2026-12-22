@@ -28,9 +28,15 @@ moves across the screen. The frame shows the red fireball.
 The fixed path follows the cheap-demo path within twelve pixels for the first
 five samples. The HUD region at frame 12 is identical between the two chains.
 
-- `tools/qualify_demo11_sprites_fireball.py` passes.
+- `python3 tools/qualify_demo11_sprite_batches.py fireball` passes.
 - Whole-line audit: 936,830 changed bytes, zero unexpected.
 - Suite **69/69**; space budget passes.
+
+On 2026-12-22, all three captures were replayed with the original ROMs,
+script and reference host. The old `cheap-cc-fight` dump for `d000` had
+a zero-filled first WRAM bank. Use the fresh reference capture in
+`local/recovered-captures/cheap-cc-fight` for the trajectory check.
+The first five samples still meet the twelve-pixel bound.
 
 ## Limits
 

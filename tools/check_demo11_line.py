@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run every Demo 1-1 line acceptance check in one pass.
 
-Each check is an independent qualifier that pins its own ROM, build, captures and
+Each check is an independent case that pins its own ROM, build, captures and
 report. This driver only sequences them and summarises pass/fail, so a rebase or a
 future session can re-establish the whole line's status with one command.
 """
@@ -79,13 +79,13 @@ CHECKS = [
     ('CC lobby sprite set', 'qualify_demo11_sprites_cc_lobby_full'),
     ('remaining free sprites', 'qualify_demo11_sprites_remaining_free'),
     ('room CF HP bar', 'qualify_demo11_hp_roomcf'),
-    ('fire projectile sprite', 'qualify_demo11_sprites_fireball'),
-    ('snow projectile sprite', 'qualify_demo11_sprites_snowflake'),
-    ('remaining free sprites 2', 'qualify_demo11_sprites_free_two'),
-    ('blocked sprites batch 1', 'qualify_demo11_sprites_blocked_one'),
-    ('blocked sprites batch 2', 'qualify_demo11_sprites_blocked_two'),
-    ('blocked sprites batch 3', 'qualify_demo11_sprites_blocked_three'),
-    ('blocked sprites batch 4', 'qualify_demo11_sprites_blocked_four'),
+    ('fire projectile sprite', 'qualify_demo11_sprite_batches', 'fireball'),
+    ('snow projectile sprite', 'qualify_demo11_sprite_batches', 'snowflake'),
+    ('remaining free sprites 2', 'qualify_demo11_sprite_batches', 'free-two'),
+    ('blocked sprites batch 1', 'qualify_demo11_sprite_batches', 'blocked-one'),
+    ('blocked sprites batch 2', 'qualify_demo11_sprite_batches', 'blocked-two'),
+    ('blocked sprites batch 3', 'qualify_demo11_sprite_batches', 'blocked-three'),
+    ('blocked sprites batch 4', 'qualify_demo11_sprite_batches', 'blocked-four'),
     ('native sprite records', 'qualify_demo11_sprites_native_records'),
     ('room 8F demoOnly1 boss', 'qualify_demo11_sprites_room8f_boss'),
     ('orphan sprite cleanup', 'qualify_demo11_sprites_orphan_cleanup'),
@@ -94,11 +94,11 @@ CHECKS = [
 
 def main():
     results = []
-    for label, module_name in CHECKS:
+    for label, module_name, *args in CHECKS:
         try:
             module = __import__(module_name)
             sys.stdout.flush()
-            status = module.main()
+            status = module.main(*args)
             if status:
                 raise RuntimeError(f'check returned {status}')
             results.append((label, 'pass', ''))

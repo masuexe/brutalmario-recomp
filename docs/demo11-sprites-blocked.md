@@ -4,6 +4,11 @@ Four batches on 2026-10-26 moved graphics out of occupied sprite banks.
 The remaining counts and space estimates apply to the end of each batch.
 All batches used a forced room exit. The checks cover assisted room entry.
 
+The shared qualifier checks the recipe ROM, input script, reference frontend
+and core against the capture receipts. It reads a complete replacement
+directory under `local/recovered-captures/<name>` when present and otherwise
+uses `local/captures/<name>`. Preserve the originals when replaying a route.
+
 ## Batch one
 
 Twelve placed custom sprites still used the default record,
@@ -30,7 +35,7 @@ Each relocated asset must decode to the same pixels before and after the move.
 A later sprite block can use part of an old location. The qualifier checks every
 nonzero byte in an old location against the installed sprite block.
 
-- `tools/qualify_demo11_sprites_blocked_one.py` passes.
+- `python3 tools/qualify_demo11_sprite_batches.py blocked-one` passes.
 - Whole-line audit: 989,772 changed bytes, zero unexpected.
 - Suite **72/72**; space budget passes.
 
@@ -55,12 +60,12 @@ sprite `0x1B`) have no reviewed window yet and stay open.
 
 Room fixture `0xAC` changes its gameplay field after the batch. The
 room owns HUD content through the ported sprite, so the HUD can change there.
-Rooms `0xF5`, `0xA6` and `0x94` keep their frame in the
-capture window because their sprite is idle or off screen.
+Rooms `0xF5`, `0xA6` and `0x94` are presence checks only. The active
+sample for `0x94` is still in transition (mode `0x12`).
 The room `0x68` base capture landed in room `0x73`, so the
 qualifier does not use it as evidence.
 
-- `tools/qualify_demo11_sprites_blocked_two.py` passes.
+- `python3 tools/qualify_demo11_sprite_batches.py blocked-two` passes.
 - Whole-line audit: 1,011,764 changed bytes, zero unexpected.
 - Suite **73/73**; space budget passes.
 
@@ -84,11 +89,16 @@ review floor, so it stays open.
 
 ### Evidence
 
+The original four fixed captures used an earlier ROM with SHA-256
+`25c42ac38a77f428104fb0a311d5f5b0af2a16cafa234289dec7a4f5e920eeb8`.
+On 2026-12-22, all four pairs were replayed against the base and final
+ROM above with the original scripts and reference host.
+
 Room fixtures enter rooms `0x3B`, `0x2C` and `0x7B`. Each
 gameplay field changes and each HUD stays identical. Room `0x95` changes
 both the field and the HUD, because its sprite owns HUD content.
 
-- `tools/qualify_demo11_sprites_blocked_three.py` passes.
+- `python3 tools/qualify_demo11_sprite_batches.py blocked-three` passes.
 - Whole-line audit: 1,022,689 changed bytes, zero unexpected.
 - Suite **74/74**; space budget passes.
 
@@ -122,7 +132,7 @@ Room `0x82` changes its gameplay field and keeps an identical HUD.
 Room `0x2D` changes its field; its HUD can change because the
 ported sprite owns HUD content.
 
-- `tools/qualify_demo11_sprites_blocked_four.py` passes.
+- `python3 tools/qualify_demo11_sprite_batches.py blocked-four` passes.
 - Whole-line audit: 1,023,108 changed bytes, zero unexpected.
 - Suite **75/75**; space budget passes.
 
