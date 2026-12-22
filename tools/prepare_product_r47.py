@@ -3,21 +3,14 @@
 import json
 from pathlib import Path
 import struct
-import sys
-
-ROOT = Path(__file__).resolve().parents[1]
-if str(ROOT / "tools") not in sys.path:
-    sys.path.insert(0, str(ROOT / "tools"))
 
 import audit_localization
-import build_smw_delta
-import native_sprite_gap
-from restore_star_world_1 import lorom, sha, write_verified
+from prepare_rom import verify
+from restore_star_world_1 import lorom
 
-PARENT = "demo11-native-product-r46"
+ROOT = Path(__file__).resolve().parents[1]
 TARGET = "demo11-native-product-r47"
 R46_SHA = "142ee768d1d5cd436a17d459719b30a02ba5dafaa79271b9d3c37da4965a0b7e"
-MUSIC_PACK_SHA = "b054d450165eb0f4a32f7a15f2f6c65e41389616da8a336b42bf9ec9bb032c47"
 AUDIT_JSON = ROOT / "config/native-content/localization-audit-r47.json"
 EXPECTED_BMLG_SHA = "dc88751479e1342c31da4fd292a8c371b4c792179de547439b258ee24f7b819a"
 EXPECTED_BMLG_SIZE = 30814
@@ -52,7 +45,8 @@ class Asm65816:
         return self.base_addr + len(self.buf)
 
     def label(self, name: str) -> None:
-        assert name not in self.labels, f"duplicate label: {name}"
+        if name in self.labels:
+            raise ValueError(f"duplicate label: {name}")
         self.labels[name] = self.pc
 
     def emit(self, *bytes_or_hex: int | str) -> None:
@@ -95,15 +89,18 @@ class Asm65816:
 
     def resolve(self) -> bytes:
         for pos, kind, target in self.fixups:
-            assert target in self.labels, f"unknown label: {target}"
+            if target not in self.labels:
+                raise ValueError(f"unknown label: {target}")
             addr = self.labels[target]
             if kind == "rel8":
                 origin = self.base_addr + pos + 1
                 delta = addr - origin
-                assert -128 <= delta <= 127, (target, delta)
+                if not -128 <= delta <= 127:
+                    raise ValueError(f"branch to {target} out of range: {delta}")
                 self.buf[pos] = delta & 0xFF
             elif kind == "abs16":
-                assert (addr >> 16) == (self.base_addr >> 16), (target, hex(addr))
+                if addr >> 16 != self.base_addr >> 16:
+                    raise ValueError(f"cross-bank jump to {target}: {addr:#x}")
                 self.buf[pos : pos + 2] = struct.pack("<H", addr & 0xFFFF)
             elif kind == "abs24":
                 self.buf[pos : pos + 3] = bytes((addr & 0xFF, (addr >> 8) & 0xFF, (addr >> 16) & 0xFF))
@@ -495,14 +492,11 @@ def build_code_pack_and_entrypoints() -> tuple[bytes, dict[str, int]]:
     a.emit("fa 28 6b")         # PLX; PLP; RTL
 
     code = a.resolve()
-    assert len(code) <= CONTROL_BLOCK_OFFSET, (
-        f"code pack ({len(code)} B) overlaps control block at 0x{CONTROL_BLOCK_OFFSET:04X}"
-    )
+    if len(code) > CONTROL_BLOCK_OFFSET:
+        raise ValueError("language code overlaps control block")
 
     pack = bytearray(CODE_PACK_SIZE)
     pack[: len(code)] = code
-    # Explicitly verify $90:8FF0..8FFF is zero-initialized on disk.
-    assert pack[CONTROL_BLOCK_OFFSET : CONTROL_BLOCK_OFFSET + CONTROL_BLOCK_SIZE] == b"\x00" * CONTROL_BLOCK_SIZE
 
     entrypoints = {
         name: addr
@@ -516,8 +510,7 @@ def build_data_pack() -> bytes:
     """Build deterministic BMLG v1 pack for $D5:8000 from pinned localization audit."""
     audit = json.loads(AUDIT_JSON.read_text())
     pack = audit_localization.build_bmlg_pack(audit, local_dir=ROOT / "local")
-    assert len(pack) == EXPECTED_BMLG_SIZE <= 32768, len(pack)
-    assert sha(pack) == EXPECTED_BMLG_SHA, sha(pack)
+    verify(pack, {"size": EXPECTED_BMLG_SIZE, "sha256": EXPECTED_BMLG_SHA}, "r47 language data")
     return pack
 
 
@@ -579,10 +572,8 @@ def build_patches(entrypoints: dict[str, int]) -> list[dict]:
     ]
 
 
-def write_symbols_toml(entrypoints: dict[str, int]) -> None:
-    """Keep recomp/targets/demo11-native-product-r47/symbols.toml in sync with forged $90 entrypoints."""
-    sym_path = ROOT / "recomp/targets" / TARGET / "symbols.toml"
-    sym_path.parent.mkdir(parents=True, exist_ok=True)
+def symbol_map(entrypoints: dict[str, int]) -> str:
+    """Expected r47 symbols for the generated bank 90 entry points."""
     lines = [
         "# Symbol map for Brutal Mario Demo11 Product R47.",
         "#",
@@ -613,119 +604,12 @@ def write_symbols_toml(entrypoints: dict[str, int]) -> None:
             "emit = false",
             'note = "BM_LANG_R47_CODE_PACK forged bank $90"',
         ])
-    sym_path.write_text("\n".join(lines) + "\n")
+    return "\n".join(lines) + "\n"
 
 
-def prepare() -> None:
-    parent_cfg_path = ROOT / "config/restorations" / f"{PARENT}.json"
-    parent_cfg = json.loads(parent_cfg_path.read_text())
-    r46_rom_path = ROOT / "local/restoration" / PARENT / "rom.sfc"
-    r46_rom = r46_rom_path.read_bytes()
-    assert len(r46_rom) == 4194304, len(r46_rom)
-    assert sha(r46_rom) == R46_SHA, f"r46 ROM SHA-256 mismatch: {sha(r46_rom)}"
-    assert parent_cfg["output"]["sha256"] == R46_SHA
-
-    # Verify banks $D5 and $90 are unoccupied in parent packs.
-    occupied_banks = {int(p["address"], 16) >> 16 for p in native_sprite_gap.packs(PARENT)}
-    assert (DATA_PACK_ADDRESS >> 16) not in occupied_banks, "native bank D5 already occupied"
-    assert (CODE_PACK_ADDRESS >> 16) not in occupied_banks, "native bank 90 already occupied"
-
-    data_bytes = build_data_pack()
-    code_bytes, entrypoints = build_code_pack_and_entrypoints()
-    data_sha = sha(data_bytes)
-    code_sha = sha(code_bytes)
-
-    pack_dir = ROOT / PACK_SOURCE
-    pack_dir.mkdir(parents=True, exist_ok=True)
-    for fname, blob in ((DATA_PACK_FILE, data_bytes), (CODE_PACK_FILE, code_bytes)):
-        fpath = pack_dir / fname
-        write_verified(fpath, blob)
-
-    patches = build_patches(entrypoints)
-    patched_rom = bytearray(r46_rom)
-    for patch in patches:
-        off = patch["offset"]
-        before = bytes.fromhex(patch["before"])
-        after = bytes.fromhex(patch["after"])
-        assert len(before) == len(after)
-        assert patched_rom[off : off + len(before)] == before, (
-            hex(off),
-            patched_rom[off : off + len(before)].hex(),
-            patch["before"],
-        )
-        patched_rom[off : off + len(after)] = after
-    r47_sha = sha(bytes(patched_rom))
-
-    cfg = json.loads(json.dumps(parent_cfg))
-    cfg["id"] = TARGET
-    cfg["target"] = "Brutal Mario Demo11 Product R47"
-    cfg["base_restoration"] = PARENT
-    cfg["base_output"] = {"size": 4194304, "sha256": R46_SHA}
-    cfg["parent_restoration"] = PARENT
-    cfg["scope"] = (
-        "Add bilingual EN/JA localization switching (--lang en|ja|auto, Language=auto config, "
-        "Esc/O Settings overlay, ~ lang console): mount BMLG v1 pack in bank D5 ($D5:8000, "
-        "BM_LANG_R47_DATA_PACK, 30814B) and 65816 adapters + Host->Guest control block ($90:8FF0..8FFF) "
-        "in system-mirror bank 90 ($90:8000, BM_LANG_R47_CODE_PACK, 4096B); localize Title stripe, "
-        "GFX 0x28/0x2A/0x2B, Overworld level names, SMW + Mazo 0x191/0x192 message boxes with auto-JP "
-        "fallback, and NMI VBlank-queued ($10:D8D0) font sync across 0x0FF/0x14D/0x17B/0x1C5."
-    )
-    cfg["native_sprite_gap"]["frozen_manifests"] = list(
-        cfg["native_sprite_gap"]["manifests"]
-    )
-    cfg["native_sprite_gap"]["extra_packs"].extend(
-        [
-            {
-                "variable": DATA_PACK_VAR,
-                "pack_file": DATA_PACK_FILE,
-                "address": f"{DATA_PACK_ADDRESS:06X}",
-                "size": len(data_bytes),
-                "sha256": data_sha,
-                "executable": False,
-                "source": PACK_SOURCE,
-            },
-            {
-                "variable": CODE_PACK_VAR,
-                "pack_file": CODE_PACK_FILE,
-                "address": f"{CODE_PACK_ADDRESS:06X}",
-                "size": len(code_bytes),
-                "sha256": code_sha,
-                "executable": True,
-                "source": PACK_SOURCE,
-            },
-        ]
-    )
-    cfg["native_sprite_gap"]["extra_patches"] = patches
-    cfg["code_patches"] = [
-        {
-            "address": f"{p['offset']:06X}",
-            "before": p["before"],
-            "after": p["after"],
-            "role": p["role"],
-        }
-        for p in patches
-    ]
-    cfg["output"] = {"size": 4194304, "sha256": r47_sha}
-
-    cfg_path = ROOT / "config/restorations" / f"{TARGET}.json"
-    cfg_path.write_text(json.dumps(cfg, indent=2) + "\n")
-
-    write_symbols_toml(entrypoints)
-    native_sprite_gap.prepare(TARGET)
-
-    r46_music = ROOT / "local/restoration" / PARENT / "music-pack.bin"
-    music_bytes = r46_music.read_bytes()
-    assert sha(music_bytes) == MUSIC_PACK_SHA, sha(music_bytes)
-    r47_music = ROOT / "local/restoration" / TARGET / "music-pack.bin"
-    write_verified(r47_music, music_bytes)
-
-    collected = build_smw_delta.collect_target_packs(TARGET)
-    assert len(collected) == 71, f"expected 71 packs, got {len(collected)}"
-    print(
-        f"Prepared {TARGET}: rom_sha256={r47_sha}, "
-        f"data_pack=({len(data_bytes)}B, {data_sha}), "
-        f"code_pack=({len(code_bytes)}B, {code_sha}), packs={len(collected)}"
-    )
+def prepare():
+    from prepare_product import prepare as prepare_target
+    prepare_target(TARGET)
 
 
 if __name__ == "__main__":

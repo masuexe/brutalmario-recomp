@@ -16,10 +16,14 @@ if str(ROOT / "tools") not in sys.path:
 
 import native_sprite_gap
 import package_public_beta as ppb
-import prepare_product_r51 as r51
+
 from restore_star_world_1 import lorom
 from restoration_targets import ACTIVE_PRODUCT
 
+EXPECTED_R50_INITIAL_SAVE_DATA = bytes.fromhex(
+    "00000200020068009801680098010600190006001900"
+)
+EXPECTED_R51_ROM_SHA = "be82cf49edd22a975fbce35ac7d570260494fc7812715fd2862f497504ce5948"
 TARGET = "demo11-native-product-r51"
 BINARY = ROOT / "local/build" / TARGET / "BrutalMarioDemo11ProductR51SNESRecomp"
 ROM_PATH = ROOT / "local/restoration" / TARGET / "rom.sfc"
@@ -220,7 +224,7 @@ class ProductR51OverworldMusicTests(unittest.TestCase):
         r51_rom = ROM_PATH.read_bytes()
         do1_rom = do1_rom_path.read_bytes()
 
-        self.assertEqual(_sha256(r51_rom), r51.EXPECTED_R51_ROM_SHA)
+        self.assertEqual(_sha256(r51_rom), EXPECTED_R51_ROM_SHA)
         diffs = [i for i, (a, b) in enumerate(zip(r50_rom, r51_rom)) if a != b]
         self.assertEqual(diffs, [0x20D8B, 0x20D8C, 0x25BC9, 0x25BCA])
         self.assertEqual((r50_rom[0x20D8B], r51_rom[0x20D8B]), (0x22, 0x23))
@@ -236,7 +240,7 @@ class ProductR51OverworldMusicTests(unittest.TestCase):
         # Verify r50 Yoshi's House InitialSaveData remains preserved.
         self.assertEqual(
             r51_rom[0x1EF0 : 0x1EF0 + 22],
-            r51.EXPECTED_R50_INITIAL_SAVE_DATA,
+            EXPECTED_R50_INITIAL_SAVE_DATA,
         )
 
         # Verify intact $0F:E000 upload headers and payloads for all 7 Overworld slots.

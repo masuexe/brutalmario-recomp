@@ -30,7 +30,7 @@ def sha(data: bytes) -> str:
 class ProductR47MultilangTests(unittest.TestCase):
     def test_r47_config_descends_cleanly_from_r46_with_pinned_packs(self):
         cfg_path = ROOT / "config/restorations/demo11-native-product-r47.json"
-        self.assertTrue(cfg_path.is_file(), "run tools/prepare_product_r47.py first")
+        self.assertTrue(cfg_path.is_file(), "missing tracked r47 recipe")
         cfg = json.loads(cfg_path.read_text())
         self.assertEqual(cfg["id"], "demo11-native-product-r47")
         self.assertEqual(cfg["parent_restoration"], "demo11-native-product-r46")

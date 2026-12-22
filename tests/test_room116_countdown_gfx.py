@@ -16,7 +16,6 @@ if str(ROOT / "tools") not in sys.path:
 
 import build_smw_delta
 import package_public_beta as ppb
-import prepare_product_r48 as r48
 import native_sprite_gap
 from restore_star_world_1 import graphics_pointer, lorom, lz2
 
@@ -153,9 +152,13 @@ class Room116CountdownGfxTests(unittest.TestCase):
             r47_cfg["native_sprite_gap"]["extra_packs"],
         )
 
-        expected_patches = r48.build_patches()
-        self.assertEqual(len(expected_patches), 3)
-        self.assertEqual(r48_cfg["native_sprite_gap"]["extra_patches"], expected_patches)
+        expected_patches = r48_cfg["native_sprite_gap"]["extra_patches"]
+        self.assertEqual([(p["offset"], p["before"], p["after"]) for p in expected_patches], [
+            (0x2A6F, "c001", "c901"),
+            (0x7F19B, "20b7f1", "208cf8"),
+            (0x7F884, "a9016020b7f180f5" + "ff" * 22,
+             "a902604c92f8eaea4820b7f168604820b7f168c90100d0e5287afaa90160"),
+        ])
         self.assertEqual(len(r48_cfg["code_patches"]), 3)
         self.assertEqual(
             [p["address"] for p in r48_cfg["code_patches"]],
