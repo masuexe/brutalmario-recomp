@@ -50,6 +50,32 @@ class CatalogTests(unittest.TestCase):
             self.assertEqual(recipes[target]['parent_restoration'], parent)
             self.assertEqual(audit.lineage(recipes, target)[1], 'demo11-native-product-r22')
 
+    def test_content_history_skips_withdrawn_music_experiments(self):
+        report = audit.inspect(R52, 'recipes')
+        self.assertEqual(report['files'], [])
+        self.assertEqual(report['content_parent'], R51)
+        chain = report['content_chain']
+        index = chain.index(R40)
+        self.assertEqual(chain[index:index+3], [R40, product.PREFIX + '39', product.PREFIX + '36'])
+        self.assertTrue({product.PREFIX + '37', product.PREFIX + '38'}.isdisjoint(chain))
+        self.assertNotIn(R40, report['rom_chain'])
+        self.assertIn(product.PREFIX + '22', report['rom_chain'])
+
+    def test_content_parents_have_optional_pins_and_no_cycles(self):
+        pin = dict(size=2, sha256='a' * 64)
+        recipes = {'a': dict(output=pin, parent_restoration='b')}
+        with self.assertRaisesRegex(ValueError, 'missing parent_restoration'):
+            audit.lineage(recipes, 'a', content=True)
+        recipes['b'] = dict(output=pin)
+        self.assertEqual(audit.lineage(recipes, 'a', content=True), ['a', 'b'])
+        recipes['a']['parent_output'] = dict(pin, size=1)
+        with self.assertRaisesRegex(ValueError, 'parent_output'):
+            audit.lineage(recipes, 'a', content=True)
+        recipes['a']['parent_output'] = pin
+        recipes['b']['parent_restoration'] = 'a'
+        with self.assertRaisesRegex(ValueError, 'cyclic parent_restoration'):
+            audit.lineage(recipes, 'a', content=True)
+
     def test_missing_parent_mismatched_pin_and_cycle(self):
         pin = dict(size=2, sha256='a' * 64)
         recipes = {'one': dict(output=pin, base_restoration='two', base_output=pin)}

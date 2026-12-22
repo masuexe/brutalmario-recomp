@@ -103,11 +103,20 @@ ROM for the r49 language update. Starting at r46 still uses 73 inputs.
 
 ### Optional archive checks
 
-Run `python3 tools/native_preflight.py --stage recipes` to check the full
-registry and `--stage history` to hash the ROM ancestry. The complete
-`python3 -m unittest discover -s tests -v` suite also exercises old builds,
-reports, captures and reference images. Keep these fixtures available for
-archive work. The active build and test commands operate independently.
+Use `python3 tools/native_preflight.py --stage recipes --json` to check
+the registry without reading local ROMs. The report separates two lists.
+
+- `rom_chain` follows `base_restoration`. Only `--stage history` hashes
+  every ROM in this list.
+- `content_chain` follows explicit `parent_restoration` links. For r52 it
+  runs back to r25 and passes from r39 directly to r36. The withdrawn
+  r37 and r38 experiments are outside that chain. The catalog checks for
+  missing parents, cycles and mismatched `parent_output` pins when present.
+
+For an exact input list use `--stage prepare --json` with the intended
+target and starting point. See [archiving generated versions](rollback.md#archiving-generated-versions)
+before moving older fixtures. The complete `python3 -m unittest discover -s tests -v`
+suite also exercises historical builds, reports, captures and reference images.
 
 ## Priorities
 
