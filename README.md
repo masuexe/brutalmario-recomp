@@ -21,6 +21,9 @@ python3 tools/play_native_target.py --special-zone
 python3 tools/launch_native.py
 ```
 
+See [native launch and save handling](docs/native-launch-play.md) for practice
+backups, session paths and recovered test inputs.
+
 ### 2. Practice & debug cheats
 
 ```sh
@@ -41,9 +44,18 @@ python3 tools/play_native_cheats.py --room 0x0FF --invincible --swim
 | `BM_WIDESCREEN_EXTRA=72` | Override per-side widescreen pixel margin (default `72`) |
 | `BM_WS_PREFILL=0` | Disable Map16 BG1 margin prefill for A/B debugging |
 | `BM_LANG=en\|ja\|auto` | Override runtime localization language |
-| `BM_MOD_OVERRIDES_DIR=<dir>` | Override non-executable `BM_*` packs from a local directory |
+| `BM_MOD_OVERRIDES_DIR=<dir>` | Override non-executable `BM_*` packs with exact-size files from a local directory |
+
+Package overrides require the package's own `pack_overrides` feature.
+The explicit directory override takes precedence. Empty, truncated or padded
+files are rejected before any bytes reach the shared game data.
 
 ### 4. Build, test, and package
+
+An enhanced target needs a current build receipt for qualification and
+packaging, even when its ROM matches an earlier version. The packager uses
+a fresh diagnostics directory and refuses existing output directories.
+Use a new `--out-dir` to preserve previous releases.
 
 ```sh
 export PATH="/home/harp/.local/bin:$PATH"

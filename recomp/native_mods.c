@@ -113,10 +113,12 @@ int bm_mod_resolve_pack_override(const char *var_name,
     }
   }
 
-  /* 2. Active .snesmod packages from snes_mod_runtime (plan rows). */
+  /* Presentational features alone cannot opt a package into data changes. */
+  if (!bm_mod_pack_overrides_enabled()) return 0;
   SnesModPkgRow rows[32];
   int count = snes_mod_runtime_plan_rows_c(rows, 32);
   for (int i = 0; i < count; ++i) {
+    if (!snes_mod_runtime_feature_enabled_c(rows[i].id, "pack_overrides")) continue;
     char pkg_root[1024];
     if (!snes_mod_runtime_package_root_c(rows[i].id, rows[i].version,
                                          pkg_root, sizeof(pkg_root))) {
@@ -171,16 +173,19 @@ void bm_mod_apply_pack_overrides(void) {
       fprintf(stderr, "[native-mods] warning: cannot open override %s\n", override_path);
       continue;
     }
-    size_t max_bank_cap = 0x8000u - (pack->offset & 0x7fffu);
-    size_t count = fread(backing + pack->offset, 1, max_bank_cap, f);
+    /* The stock loader already checked this mapping. Only replace its
+     * declared bytes, never the rest of the bank or a partial prefix. */
+    uint8_t candidate[0x8000];
+    size_t count = fread(candidate, 1, sizeof(candidate), f);
     int extra = fgetc(f);
     int err = ferror(f);
     fclose(f);
-    if (count == 0 || extra != EOF || err) {
-      fprintf(stderr, "[native-mods] rejected override pack=%s path=%s (exceeds bank or read error)\n",
-              pack->variable, override_path);
+    if (!count || count != pack->size || extra != EOF || err) {
+      fprintf(stderr, "[native-mods] rejected override pack=%s path=%s (expected %u bytes)\n",
+              pack->variable, override_path, pack->size);
       continue;
     }
+    memcpy(backing + pack->offset, candidate, count);
     fprintf(stderr, "[native-mods] override pack=%s path=%s bytes=%zu\n",
             pack->variable, override_path, count);
   }

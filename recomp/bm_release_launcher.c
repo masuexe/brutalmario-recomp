@@ -508,15 +508,39 @@ static int run_first_time_setup(int argc, char **argv) {
     return 1;
 }
 
-static void backup_save_before_cheat(void) {
+/* Reserve names without a check-then-overwrite race. Fail closed on a
+ * filesystem that cannot preserve the previous save. */
+static int backup_save_before_cheat(void) {
     const char *cur = "saves/save.srm";
-    const char *bak = "saves/save.srm.before-cheat";
-    FILE *f = fopen(cur, "rb");
-    if (!f) return;
-    fclose(f);
-    remove(bak);
-    if (rename(cur, bak) == 0) {
+    const char *prefix = "saves/save.srm.before-cheat";
+#ifdef _WIN32
+    DWORD attrs = GetFileAttributesA(cur);
+    if (attrs == INVALID_FILE_ATTRIBUTES) return GetLastError() == ERROR_FILE_NOT_FOUND;
+    if (attrs & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) return 0;
+#else
+    struct stat st;
+    if (lstat(cur, &st) != 0) return errno == ENOENT;
+    if (!S_ISREG(st.st_mode)) return 0;
+#endif
+    for (unsigned i = 0; ; ++i) {
+        char bak[64];
+        if (i) snprintf(bak, sizeof(bak), "%s.%u", prefix, i);
+        else snprintf(bak, sizeof(bak), "%s", prefix);
+#ifdef _WIN32
+        if (!MoveFileA(cur, bak)) {
+            DWORD error = GetLastError();
+            if (error == ERROR_ALREADY_EXISTS || error == ERROR_FILE_EXISTS) continue;
+            return 0;
+        }
+#else
+        if (link(cur, bak) != 0) {
+            if (errno == EEXIST) continue;
+            return 0;
+        }
+        if (unlink(cur) != 0) return 0;
+#endif
         printf("[Cheat] Backed up existing save to %s\n", bak);
+        return 1;
     }
 }
 
@@ -649,14 +673,42 @@ int main(int argc, char **argv) {
         return 0;
     }
 
+#ifdef _WIN32
+    const char *game_bin = "bin\\BrutalMario.exe";
+#else
+    const char *game_bin = "bin/BrutalMario";
+#endif
+
     make_dir("saves");
     const char *cheat_script = NULL;
     if (special_zone) {
-        backup_save_before_cheat();
         cheat_script = "scripts/cheat-special-zone.script";
     } else if (complete_all) {
-        backup_save_before_cheat();
         cheat_script = "scripts/cheat-complete-all.script";
+    }
+
+    if (cheat_script) {
+#ifdef _WIN32
+        DWORD attrs = GetFileAttributesA(game_bin);
+        if (attrs == INVALID_FILE_ATTRIBUTES || (attrs & FILE_ATTRIBUTE_DIRECTORY)) {
+#else
+        struct stat st;
+        if (stat(game_bin, &st) != 0 || !S_ISREG(st.st_mode) || access(game_bin, X_OK) != 0) {
+#endif
+            show_error_dialog("Error: Missing game executable.");
+            return 1;
+        }
+        FILE *script = fopen(cheat_script, "rb");
+        if (!script || fgetc(script) == EOF) {
+            if (script) fclose(script);
+            show_error_dialog("Error: Cannot read practice script.");
+            return 1;
+        }
+        fclose(script);
+        if (!backup_save_before_cheat()) {
+            show_error_dialog("Error: Could not back up save. Practice launch cancelled.");
+            return 1;
+        }
     }
 
     int pack_count = 0;
@@ -670,12 +722,6 @@ int main(int argc, char **argv) {
     if (lang_override) {
         set_env_kv("BM_LANG", lang_override, 1);
     }
-
-#ifdef _WIN32
-    const char *game_bin = "bin\\BrutalMario.exe";
-#else
-    const char *game_bin = "bin/BrutalMario";
-#endif
 
     const char *raw_argv[140];
     int n = 0;

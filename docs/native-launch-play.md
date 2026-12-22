@@ -1,58 +1,56 @@
 # Launch a native product build for play
 
-`tools/launch_native.py` starts a native product build in interactive mode.
-It sets the content pack variables that the build needs. A direct start of
-the binary fails because the packs stay unset.
+The active product is `demo11-native-product-r52`. The three interactive
+launchers, the delta builder and the Public Beta packager take their default
+from `ACTIVE_PRODUCT` in `tools/restoration_targets.py`. The separate
+`tools/product.py` workflow retains its historical r14 configuration.
 
-## Symptom of a direct start
-
-A direct start of the binary prints this line and stops:
-
-```text
-[native-seven] rejected: BM_SEVEN_CODE_PACK
-```
-
-The runtime rejects the pack because the variable is absent. The stage code
-in `tools/m1.py` sets about 60 `BM_*` variables. A manual start cannot
-reproduce that set.
-
-## Command
+## Commands
 
 ```sh
-cd /home/harp/projects/sfc/brutalmario-recomp
-python3 tools/launch_native.py --target demo11-native-product-r22
+python3 tools/play_native_target.py
+python3 tools/play_native_target.py --print-env
+python3 tools/play_native_cheats.py --room 0x0ff
+python3 tools/launch_native.py --lang ja
 ```
 
-Use `--target demo11-native-product-r20` for the accepted product line.
+The first two Python entry points use `local/play/<target>/` by default.
+Supply a fresh `--play-dir` to keep a separate practice profile.
+`tools/launch_native.py` uses the build directory. It accepts a matching
+`--rom`, a writable `--config` and trailing host arguments via `--extra`.
+The default configuration is a session copy of `recomp/m1-config.ini`.
+The host may persist settings there. The `rom.cfg` file caches a ROM path.
 
-## Options
+The launchers verify the ROM, the registered executable and its build receipt,
+then resolve the content packs. Running the executable without the pack
+environment can cause a missing `BM_SEVEN_CODE_PACK` error. On r52, a warning
+about old native inputs means that an interactive build needs a rebuild
+before qualification or packaging. Use the [build instructions](../README.md).
 
-| Option | Function |
-| --- | --- |
-| `--target` | Names the build and the ROM. Default is `demo11-native-product-r22`. |
-| `--rom` | Overrides the ROM path. |
-| `--config` | Overrides the configuration path. |
-| `--extra` | Passes the remaining arguments to the binary. |
+## Save handling
 
-## What the tool does
+`--print-env` exits before creating files or moving a save. The all-levels
+and Special Zone options move an existing `saves/save.srm` to
+`saves/save.srm.before-cheat`, then use the next available numeric suffix
+(`.1`, `.2`, etc.) for subsequent backups. The packaged launchers follow
+the same rule. If the backup fails, practice launch stops. The POSIX backup
+requires filesystem support for hard links. A later startup failure can
+leave the previous save at the backup path.
 
-1. It reads the target identity from the same modules that `tools/m1.py` uses.
-2. It builds the environment for that target.
-3. It starts the binary without a script, so the user can play.
+Other practice commands and custom scripts can use the current save.
+Keep the game closed when restoring a backup and retain any newer save
+under a separate name first. Concurrent play in the same profile is unsupported.
 
-## Confirmed start output
+## Historical test inputs
 
-These lines show that every content system mounted:
+Historical tests look for a complete group under
+`local/recovered-captures/<group>/` before using `local/captures/<group>/`.
+Keep all files in a group from the same capture. Verify the archive index
+and the individual file hashes before installing a recovered group. The
+three practice WRAM tests also check their original SHA-256 values. A missing
+fixture may skip a test. An altered fixture must fail its identity check.
 
-```text
-[native-seven] mounted immutable A2/A5/A6/B6 views
-[native-sprite-gfx] mounted packs=2
-[native-region] mounted demo11-product-r19-music regions=6 bytes=27431
-```
-
-## Deferred issue
-
-The build prints `rom.cfg:1: Expecting [section]`. The file is a JSON
-document, not an INI document. The runtime then uses default values for
-scale, renderer and output. The window still opens and the game runs. This
-warning does not block play.
+The r50 through r52 session tests write fresh directories under
+`local/captures/`. Their receipts identify the scripts, ROM and binary.
+The room 0FF test uses practice teleportation and observes actor motion.
+It covers this entry and does not establish an unassisted boss clear.

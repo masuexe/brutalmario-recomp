@@ -1,13 +1,13 @@
 # Native product tool
 
 `tools/product.py` provides `build`, `verify` and `package` for Linux and Windows.
-`config/products/native.json` selects the current r14 target, its required
+`config/products/native.json` selects the historical r14 target, its required
 built-in console, platform executables, renderer defaults and performance gate.
 Resource names and hashes come from the existing restoration recipes.
 
 The console belongs to the game runtime. This tool assembles and qualifies its
 binary and assets; it does not inject a console into an older executable.
-The initial configuration selects r14 without the separate overworld music fix.
+For the active Public Beta, follow the [r52 workflow](../README.md).
 
 ## Commands
 

@@ -11,6 +11,8 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools'))
+
+from capture_fixtures import capture_dir
 import native_seven_child as child
 from prepare_rom import verify
 
@@ -69,7 +71,7 @@ class SevenChildTests(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which('cc'), 'requires a C compiler')
     def test_actual_donor_child_and_cumulative_boundary(self):
-        fixture = ROOT / 'local/captures/seven-opening-v1-donor/attack1200.wram.bin'
+        fixture = capture_dir("seven-opening-v1-donor") / "attack1200.wram.bin"
         if not fixture.is_file():
             self.skipTest('requires the pinned source WRAM fixture; see the child qualification document')
         verify(fixture.read_bytes(), {'size': 0x20000,

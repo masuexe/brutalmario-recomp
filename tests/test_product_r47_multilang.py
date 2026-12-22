@@ -20,7 +20,7 @@ import package_public_beta as ppb
 import prepare_product_r47 as r47
 import prepare_product_r49 as r49
 from restore_star_world_1 import graphics_pointer, lz2
-from restoration_targets import RESTORATIONS
+from restoration_targets import ACTIVE_PRODUCT, RESTORATIONS
 
 
 def sha(data: bytes) -> str:
@@ -169,9 +169,8 @@ class ProductR47MultilangTests(unittest.TestCase):
             RESTORATIONS["demo11-native-product-r51"]["binary"],
             "BrutalMarioDemo11ProductR51SNESRecomp",
         )
-        for script in ("launch_native.py", "play_native_target.py", "play_native_cheats.py"):
-            text = (ROOT / "tools" / script).read_text()
-            self.assertIn("demo11-native-product-r51", text, script)
+        launchers = ("launch_native.py", "play_native_target.py", "play_native_cheats.py")
+        for script in (*launchers, "build_smw_delta.py", "package_public_beta.py"):
             res = subprocess.run(
                 [sys.executable, str(ROOT / "tools" / script), "--help"],
                 cwd=ROOT,
@@ -179,11 +178,9 @@ class ProductR47MultilangTests(unittest.TestCase):
                 text=True,
                 check=True,
             )
-            self.assertIn("--lang {en,ja,auto}", res.stdout, script)
-
-        for script in ("build_smw_delta.py", "package_public_beta.py"):
-            text = (ROOT / "tools" / script).read_text()
-            self.assertIn('default="demo11-native-product-r51"', text, script)
+            self.assertIn(f"(default {ACTIVE_PRODUCT})", " ".join(res.stdout.split()), script)
+            if script in launchers:
+                self.assertIn("--lang {en,ja,auto}", res.stdout, script)
 
     def test_public_beta_config_and_bilingual_readme(self):
         for plat in ("linux", "windows"):

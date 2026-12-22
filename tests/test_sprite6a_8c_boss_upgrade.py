@@ -6,6 +6,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
+
+from capture_fixtures import capture_dir
 import prepare_sprite_module as psm
 from restore_star_world_1 import lorom
 
@@ -128,51 +130,49 @@ class TestSprite6A8CBossUpgrade(unittest.TestCase):
             self.assertEqual(bytes(expected), r43_rom)
 
     def test_runtime_captures_for_r43_6a_8c_and_0a(self):
-        cap_0d8 = ROOT / "local/captures/r43-room0d8-sprite6a"
-        cap_16b = ROOT / "local/captures/r43-room16b-sprite8c"
-        cap_081 = ROOT / "local/captures/r43-room081-sprite0a"
-        donor_16b = ROOT / "local/captures/type3-room16b-7hero-v1"
-        old_16b = ROOT / "local/captures/type3-room16b-native-v1"
+        cap_0d8 = capture_dir("r43-room0d8-sprite6a")
+        cap_16b = capture_dir("r43-room16b-sprite8c")
+        cap_081 = capture_dir("r43-room081-sprite0a")
+        donor_16b = capture_dir("type3-room16b-7hero-v1")
+        old_16b = capture_dir("type3-room16b-native-v1")
+        for directory in (cap_0d8, cap_16b, cap_081, donor_16b, old_16b):
+            if not directory.is_dir():
+                self.skipTest(f"missing historical capture {directory.name}")
 
-        if cap_0d8.is_dir():
-            log_0d8 = (cap_0d8 / "run.log").read_text()
-            self.assertIn("bank=87 resolutions=656004 executed_page_instructions=102017", log_0d8)
-            w_later = (cap_0d8 / "existing_later.wram.bin").read_bytes()
-            self.assertEqual(w_later[0x010B] | (w_later[0x010C] << 8), 0x0D8)
-            self.assertEqual(w_later[0x14C8 + 2], 0x08)
-            self.assertEqual(w_later[0x1AB9E + 2], 0x6A)
-            self.assertEqual(w_later[0xC2 + 2], 0x10)
+        log_0d8 = (cap_0d8 / "run.log").read_text()
+        self.assertIn("bank=87 resolutions=656004 executed_page_instructions=102017", log_0d8)
+        w_later = (cap_0d8 / "existing_later.wram.bin").read_bytes()
+        self.assertEqual(w_later[0x010B] | (w_later[0x010C] << 8), 0x0D8)
+        self.assertEqual(w_later[0x14C8 + 2], 0x08)
+        self.assertEqual(w_later[0x1AB9E + 2], 0x6A)
+        self.assertEqual(w_later[0xC2 + 2], 0x10)
 
-        if cap_16b.is_dir():
-            log_16b = (cap_16b / "run.log").read_text()
-            self.assertIn("bank=88 resolutions=248515 executed_page_instructions=41399", log_16b)
-            w_r2 = (cap_16b / "r2.wram.bin").read_bytes()
-            self.assertEqual(w_r2[0x010B] | (w_r2[0x010C] << 8), 0x16B)
-            self.assertEqual(w_r2[0x14C8 + 6], 0x08)
-            self.assertEqual(w_r2[0x1AB9E + 6], 0x8C)
-            # With the 7hero/boss 8C program, actor 6 stops at ceiling Y=0x00C9 in state C2=0x01
-            y_r43 = w_r2[0xD8 + 6] | (w_r2[0x14D4 + 6] << 8)
-            self.assertEqual(y_r43, 0x00C9)
-            self.assertEqual(w_r2[0xC2 + 6], 0x01)
-            self.assertEqual(w_r2[0xAA + 6], 0x00)
-            self.assertGreater(w_r2[0x15AC + 6], 0)
+        log_16b = (cap_16b / "run.log").read_text()
+        self.assertIn("bank=88 resolutions=248515 executed_page_instructions=41399", log_16b)
+        w_r2 = (cap_16b / "r2.wram.bin").read_bytes()
+        self.assertEqual(w_r2[0x010B] | (w_r2[0x010C] << 8), 0x16B)
+        self.assertEqual(w_r2[0x14C8 + 6], 0x08)
+        self.assertEqual(w_r2[0x1AB9E + 6], 0x8C)
+        # With the 7hero/boss 8C program, actor 6 stops at ceiling Y=0x00C9 in state C2=0x01
+        y_r43 = w_r2[0xD8 + 6] | (w_r2[0x14D4 + 6] << 8)
+        self.assertEqual(y_r43, 0x00C9)
+        self.assertEqual(w_r2[0xC2 + 6], 0x01)
+        self.assertEqual(w_r2[0xAA + 6], 0x00)
+        self.assertGreater(w_r2[0x15AC + 6], 0)
 
-            if donor_16b.is_dir():
-                w_donor = (donor_16b / "r2.wram.bin").read_bytes()
-                y_donor = w_donor[0xD8 + 6] | (w_donor[0x14D4 + 6] << 8)
-                self.assertEqual(y_r43, y_donor)
-                self.assertEqual(w_r2[0xC2 + 6], w_donor[0xC2 + 6])
-                self.assertEqual(w_r2[0xAA + 6], w_donor[0xAA + 6])
+        w_donor = (donor_16b / "r2.wram.bin").read_bytes()
+        y_donor = w_donor[0xD8 + 6] | (w_donor[0x14D4 + 6] << 8)
+        self.assertEqual(y_r43, y_donor)
+        self.assertEqual(w_r2[0xC2 + 6], w_donor[0xC2 + 6])
+        self.assertEqual(w_r2[0xAA + 6], w_donor[0xAA + 6])
 
-            if old_16b.is_dir():
-                w_old = (old_16b / "r2.wram.bin").read_bytes()
-                y_old = w_old[0xD8 + 6] | (w_old[0x14D4 + 6] << 8)
-                self.assertEqual(y_old, 0xFEE9)
-                self.assertEqual(w_old[0xC2 + 6], 0x00)
+        w_old = (old_16b / "r2.wram.bin").read_bytes()
+        y_old = w_old[0xD8 + 6] | (w_old[0x14D4 + 6] << 8)
+        self.assertEqual(y_old, 0xFEE9)
+        self.assertEqual(w_old[0xC2 + 6], 0x00)
 
-        if cap_081.is_dir():
-            log_081 = (cap_081 / "run.log").read_text()
-            self.assertIn("bank=86 resolutions=216495 executed_page_instructions=33952", log_081)
+        log_081 = (cap_081 / "run.log").read_text()
+        self.assertIn("bank=86 resolutions=216495 executed_page_instructions=33952", log_081)
 
     def test_launchers_mount_product_r43_env(self):
         import subprocess

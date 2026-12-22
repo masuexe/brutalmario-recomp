@@ -2471,4 +2471,33 @@ in `r43` and `demo-only-1`, but Room `0x134`'s Super GFX Bypass table (`$14:AD08
     - `BrutalMario-PublicBeta-r52-Windows.zip`: `4,110,530` B, SHA-256 `0615cf129be37b67bc6cf49d431352794e92543971a3124ff3cd17f65840d958` (`windows_binary_sha256` `1cc84661e0fee511ce3739fbc61975240bf4106934fb8677d2af9ee822550eb9`).
     - Linux vs Windows 60-frame binary parity & clean-room Unicode path ZIP smoke tests pass (`Linux guest_mean_ms`: closed `8.119`, console `7.403`; `Windows guest_mean_ms`: closed `9.680`, console `9.528`); historical `dist/public-beta-r43..r51/` preserved untouched.
 
+## Isolated r52 maintenance check on 2026-12-22
 
+The previous Public Beta receipts above remain historical. This check kept
+the r52 ROM and 71 pack identities and rebuilt both native hosts. The
+packager verified the stock catalog, console lifecycle, CRT widescreen
+switch and persisted 4:3 setting. Closed runs matched at frame 60 across
+seven binary and five normalized text dumps. Each extracted ZIP rebuilt
+the assets from a user-supplied base, then produced matching frame-60
+binary dumps under a Unicode path. The Linux all-levels and Windows Special
+Zone launchers each preserved two synthetic saves. These are headless checks.
+
+| Input or build | SHA-256 |
+| --- | --- |
+| r52 ROM | `be82cf49edd22a975fbce35ac7d570260494fc7812715fd2862f497504ce5948` |
+| Linux host | `b505a656482d3442b941069677ae65fb297419bf79df2ba84e0278d450a2bff4` |
+| Windows host | `5a1fc81c86172b8781bfdf2549fef78e8930eadd7cc076f927e303a9349e6a9a` |
+| Frame-60 probe | `42b292649241606ed4c4d002f0e5c81bedb698167f988a80b02de086a7e5581e` |
+| Assisted room 0FF probe | `f6a38acec880604503c08c9200bc84dac5d347e5cc8d1b3d6e5502e6622bff41` |
+
+The Linux host also passed the four r50 save sessions and six r51 submap
+music probes with r52 selected. Music evidence covers the request and ARAM
+payload. The practice teleport to 0FF reached mode `0x14` with two active
+custom `0x2A` actors and motion in slot 9. Full traversal, boss completion and
+listening quality remain outside this check.
+
+See [native launch and save handling](native-launch-play.md) for the capture
+lookup order. Only explicitly enabled packages can override data. The loader
+checks the complete replacement against the declared size before copying.
+The explicit local override directory remains available. Code packs stay
+immutable. No gameplay or save-format changes were required.

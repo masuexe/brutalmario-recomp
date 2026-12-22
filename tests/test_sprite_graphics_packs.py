@@ -8,6 +8,8 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools'))
+
+from capture_fixtures import capture_dir
 import native_sprite_graphics as graphics
 import patch_sprite_graphics
 import prepare_sprite_graphics_pack
@@ -43,7 +45,7 @@ class ManifestTests(unittest.TestCase):
     def test_pack_bytes_equal_the_reviewed_vram(self):
         directory = ROOT / self.spec['source_directory']
         data = (directory / self.spec['pack_file']).read_bytes()
-        capture = ROOT / 'local/captures' / self.spec['source']['capture']
+        capture = capture_dir(self.spec['source']['capture'])
         vram = (capture / (self.spec['source']['frame'] + '.vram.bin')).read_bytes()
         self.assertEqual(data[8:], vram[0x6000 * 2:(0x6000 + 8192) * 2])
 

@@ -7,6 +7,8 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools'))
+
+from capture_fixtures import capture_dir
 import prepare_sprite_module as sprite
 from prepare_rom import verify
 
@@ -66,10 +68,10 @@ class Sprite10ModuleTests(unittest.TestCase):
 
 
 
-    @unittest.skipUnless((ROOT / "local/captures/sprite10-12d-base-v1/s0.wram.bin").exists(),
+    @unittest.skipUnless((capture_dir("sprite10-12d-base-v1") / "s0.wram.bin").exists(),
                          "requires the sprite 10 baseline capture")
     def test_baseline_holds_the_placeholder(self):
-        wram = (ROOT / "local/captures/sprite10-12d-base-v1/s0.wram.bin").read_bytes()
+        wram = (capture_dir("sprite10-12d-base-v1") / "s0.wram.bin").read_bytes()
         rows = [wram[0x9E+slot] for slot in range(12) if wram[0x14C8+slot]]
         self.assertTrue(rows)
         self.assertTrue(all(sprite == 0x00 for sprite in rows))

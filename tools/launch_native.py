@@ -7,7 +7,6 @@ builds that environment, then starts the binary without a script so the user
 can play.
 """
 import argparse
-import json
 import os
 from pathlib import Path
 import subprocess
@@ -16,9 +15,13 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def environment(target):
+sys.path.insert(0, str(ROOT / "tools"))
+from native_session import check_build, prepare_session
+from restoration_targets import add_product_target
+
+
+def environment(target, *, interactive=False):
     """Return the environment that the native stage uses for this target."""
-    sys.path.insert(0, str(ROOT / "tools"))
     import native_sprite
     import native_seven
     import native_mazo
@@ -28,7 +31,8 @@ def environment(target):
 
     env = os.environ.copy()
     env.setdefault("SNESRECOMP_APU_MASTER_CLOCK", "1")
-    env["SNESRECOMP_REWIND"] = "0"
+    if not interactive:
+        env["SNESRECOMP_REWIND"] = "0"
     child = native_seven_child.identity(target)
     mazo = native_mazo.identity(target)
     gap = native_sprite_gap.identity(target)
@@ -54,7 +58,7 @@ def environment(target):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--target", default="demo11-native-product-r52")
+    add_product_target(parser)
     parser.add_argument("--lang", choices=["en", "ja", "auto"],
                         help="override runtime language via BM_LANG (en, ja, or auto)")
     parser.add_argument("--rom", type=Path)
@@ -62,19 +66,14 @@ def main():
     parser.add_argument("--extra", nargs=argparse.REMAINDER,
                         help="arguments passed to the binary after the standard ones")
     args = parser.parse_args()
-    build = ROOT / "local/build" / args.target
-    names = [p for p in build.iterdir()
-             if p.is_file() and p.name.startswith("BrutalMario")]
-    if not names:
-        raise SystemExit("no binary in " + str(build))
-    binary = names[0]
-    rom = args.rom or (ROOT / "local/restoration" / args.target / "rom.sfc")
-    config = args.config or (build / "rom.cfg")
+    binary, rom = check_build(args.target, args.rom)
+    build = binary.parent
+    env = environment(args.target)
+    config = args.config.resolve() if args.config else prepare_session(binary, build)
     command = [str(binary), "--no-launcher",
                "--config", str(config), "--rom", str(rom)]
     if args.extra:
         command.extend(args.extra)
-    env = environment(args.target)
     if args.lang is not None:
         env["BM_LANG"] = args.lang
     print("launch:", " ".join(command))

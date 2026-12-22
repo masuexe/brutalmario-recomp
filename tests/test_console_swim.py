@@ -40,6 +40,11 @@ PREFIX = r'''
 #include <stdlib.h>
 #include <string.h>
 #include "snes/interp816.h"
+#include "desktop/display_aspect.h"
+static struct { int widescreen; uint8_t display_aspect; } g_config;
+static void snesrecomp_desktop_set_widescreen(int v) { (void)v; assert(0); }
+static void SettingsStepDisplayAspect(int v) { (void)v; assert(0); }
+static void SettingsSetDisplayAspect(int v) { (void)v; assert(0); }
 static uint8_t g_ram[0x20000], rom[0x400000];
 static int g_cheat_invincible, g_cheat_swim, g_cheat_console_open;
 static char g_cheat_input[64], g_cheat_status[256];

@@ -23,14 +23,16 @@ import shutil
 import stat
 import subprocess
 import sys
+import tempfile
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 
 import build_smw_delta as delta
+import native_build
 from qualify_console_performance import qualify
-from restoration_targets import RESTORATIONS
+from restoration_targets import RESTORATIONS, add_product_target
 
 VCVARS_BAT = r"C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat"
 VC_REDIST_GLOB = "/mnt/c/Program Files/Microsoft Visual Studio/2022/Community/VC/Redist/MSVC/*/x64/Microsoft.VC143.CRT"
@@ -96,11 +98,18 @@ def build_windows_game_binary(target: str, force: bool = False) -> Path:
     cfg = json.loads((ROOT / "config/restorations" / f"{target}.json").read_text())
     expected_rom_sha = cfg["output"]["sha256"]
 
+    native_inputs = None
+    if cfg.get("native_enhancements"):
+        build = ROOT / "local/build" / target
+        native_build.verify_binary(target, build / RESTORATIONS[target]["binary"])
+        native_inputs = native_build.inputs(target, build, windows=True)
     if exe_path.is_file() and receipt_path.is_file() and not force:
         rec = json.loads(receipt_path.read_text())
         data = exe_path.read_bytes()
         if (
-            rec.get("rom_sha256") == expected_rom_sha
+            rec.get("target") == target
+            and rec.get("native_inputs_sha256") == native_inputs
+            and rec.get("rom_sha256") == expected_rom_sha
             and rec.get("binary_sha256") == hashlib.sha256(data).hexdigest()
             and expected_rom_sha.encode() in data
         ):
@@ -140,7 +149,7 @@ def build_windows_game_binary(target: str, force: bool = False) -> Path:
         f'/DSNESRECOMP_EXPOSE_COVERAGE_MOD=0 /DSNESRECOMP_HAS_GENERATED_CODE=1 /DSNESRECOMP_SDL3=1 '
         f'/DSNES_GAME_TITLE="\\"{title}\\"" /DSNES_GAME_VERSION="\\"0.1.0\\"" '
         f'/DSNESRECOMP_BOOT_WATCHDOG_DIAGNOSTICS=0 /DSNESRECOMP_FUNC_SNAPSHOT=0 '
-        f'/DSNESRECOMP_STACK_BALANCE_DIAGNOSTICS=0 /DWIN32 /D_WINDOWS /DNDEBUG'
+        f'/DSNESRECOMP_PPU_DMA_HISTORY=0 /DSNESRECOMP_STACK_BALANCE_DIAGNOSTICS=0 /DWIN32 /D_WINDOWS /DNDEBUG'
         + (' /DBM_MODS_SUPPORT=1' if cfg.get("native_enhancements") else '')
     )
 
@@ -195,6 +204,7 @@ def build_windows_game_binary(target: str, force: bool = False) -> Path:
     receipt = {
         "target": target,
         "binary": exe_name,
+        "native_inputs_sha256": native_inputs,
         "binary_sha256": hashlib.sha256(data).hexdigest(),
         "rom_sha256": expected_rom_sha,
         "c_sources": len(c_rels),
@@ -243,8 +253,10 @@ def build_launchers(cache_dir: Path) -> tuple[Path, Path]:
 
 
 def verify_platform_binary(target: str, platform: str, binary: Path, out_dir: Path, frames: int = 60) -> dict:
-    if out_dir.exists():
-        shutil.rmtree(out_dir)
+    cfg = json.loads((ROOT / "config/restorations" / f"{target}.json").read_text())
+    enhanced = cfg.get("native_enhancements")
+    if enhanced:
+        native_build.verify_binary(target, binary, windows=platform == "windows")
     out_dir.mkdir(parents=True)
 
     rest_dir = ROOT / "local/restoration" / target
@@ -258,9 +270,12 @@ def verify_platform_binary(target: str, platform: str, binary: Path, out_dir: Pa
         shutil.copy2(binary, exe_to_run)
         exe_to_run.chmod(0o755)
 
-    for mode in ("closed", "console"):
+    modes = ("closed", "console", "aspect") if enhanced else ("closed", "console")
+    for mode in modes:
         cap = out_dir / mode
         cap.mkdir()
+        config = cap / "config.ini"
+        shutil.copyfile(ROOT / "recomp/m1-config.ini", config)
         env = {k: v for k, v in os.environ.items() if not k.startswith(("BM_", "SNESRECOMP_", "M1_"))}
         env.update(
             SDL_VIDEODRIVER="dummy",
@@ -272,6 +287,9 @@ def verify_platform_binary(target: str, platform: str, binary: Path, out_dir: Pa
         )
         for p in packs:
             env[p["variable"]] = host_path(p["source_path"], platform)
+        if mode == "aspect":
+            env.update(SNESRECOMP_SETTINGS_MENU="1",
+                       SNESRECOMP_SETTINGS_COMMANDS="widescreen on;aspect 4:3;close")
         if mode == "console":
             env.update(SNESRECOMP_CHEAT_CONSOLE="1", SNESRECOMP_CHEAT_CONSOLE_COMMANDS="help;close")
         if platform == "windows" and sys.platform != "win32":
@@ -281,7 +299,7 @@ def verify_platform_binary(target: str, platform: str, binary: Path, out_dir: Pa
         cmd = [
             str(exe_to_run),
             "--no-launcher",
-            "--config", host_path(ROOT / "recomp/m1-config.ini", platform),
+            "--config", host_path(config, platform),
             "--rom", host_path(rest_dir / "rom.sfc", platform),
             "--script", host_path(script, platform),
         ]
@@ -291,6 +309,8 @@ def verify_platform_binary(target: str, platform: str, binary: Path, out_dir: Pa
                     "target": target,
                     "platform": platform,
                     "mode": mode,
+                    "config_sha256": sha256_file(config),
+                    "settings_commands": env.get("SNESRECOMP_SETTINGS_COMMANDS"),
                     "rom_sha256": sha256_file(rest_dir / "rom.sfc"),
                     "binary_sha256": sha256_file(binary),
                     "script_sha256": sha256_file(script),
@@ -304,6 +324,14 @@ def verify_platform_binary(target: str, platform: str, binary: Path, out_dir: Pa
             subprocess.run(cmd, stdin=devnull, stdout=logf, stderr=subprocess.STDOUT, cwd=cap, env=env, check=True, timeout=90)
 
         info = json.loads((cap / "probe.info.json").read_text())
+        log = (cap / "run.log").read_text(errors="replace")
+        if (f"exit: script quit after {frames} frames" not in log or
+                "dump probe ok" not in log or "until timed out" in log):
+            raise ValueError(f"{platform}/{mode} incomplete probe")
+        if mode == "aspect" and (
+                "[native-widescreen] enabled=1 extra=43 width=342" not in log or
+                "DisplayAspect = 4:3" not in config.read_text()):
+            raise ValueError(f"{platform} CRT widescreen toggle or persistence failed")
         if info["frame"] != frames:
             raise ValueError(f"{platform}/{mode} frame mismatch: {info['frame']} != {frames}")
 
@@ -387,7 +415,7 @@ def format_readme(target: str) -> str:
   • 双击【启动游戏.bat】
       -> 默认纯净原版闯关模式（推荐正式游玩，进度保存在 saves/save.srm）
   • 双击【关卡全开版(SpecialZone).bat】
-      -> 解锁全地图并直达 Special Zone 特别区（自动备份原存档至 save.srm.before-cheat）
+      -> 解锁全地图并直达 Special Zone 特别区（自动备份原存档至 save.srm.before-cheat，已有备份时追加序号）
   • 双击【关卡全开版(普通大地图).bat】
       -> 在普通大地图解锁全部路线与隐藏关（自动备份原存档）
 
@@ -501,21 +529,11 @@ def stage_platform_bundle(
         keybinds_src = ROOT / "local/build-windows/demo11-native-product/keybinds.ini"
     shutil.copy2(keybinds_src, bundle_dir / "bin/keybinds.ini")
 
-    mods_pkg_src = ROOT / "local/build" / target / "mods/preloaded/packages"
-    if mods_pkg_src.is_dir():
-        for dst_root in (bundle_dir / "bin/mods/preloaded/packages", bundle_dir / "mods/preloaded/packages"):
-            for item in sorted(mods_pkg_src.rglob("*")):
-                if item.is_dir() or item.name == ".gitkeep":
-                    continue
-                rel = item.relative_to(mods_pkg_src)
-                dst_item = dst_root / rel
-                dst_item.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(item, dst_item)
-
-    state_toml = ROOT / "local/build" / target / "mods/preloaded/state.toml"
-    if state_toml.is_file():
-        shutil.copy2(state_toml, bundle_dir / "bin/mods/preloaded/state.toml")
-        shutil.copy2(state_toml, bundle_dir / "mods/preloaded/state.toml")
+    # Regenerate stock manifests without packaging local mods or activation state.
+    if json.loads((ROOT / "config/restorations" / f"{target}.json").read_text()).get("native_enhancements"):
+        experiment = ROOT / "local/experiments" / RESTORATIONS[target]["binary"]
+        for dest in (bundle_dir / "bin", bundle_dir):
+            native_build.stage_catalog(experiment, dest / "mods/preloaded/packages")
 
     # 2. Config & manifest
     (bundle_dir / "config/config.ini").write_text(format_config_ini(platform), encoding="utf-8")
@@ -578,6 +596,20 @@ def stage_platform_bundle(
     return zip_path
 
 
+def seed_practice_saves(package: Path) -> None:
+    # Only the disposable extraction is modified.
+    saves = package / "saves"
+    (saves / "save.srm").write_bytes(b"current smoke save")
+    (saves / "save.srm.before-cheat").write_bytes(b"previous smoke save")
+
+
+def verify_practice_backups(package: Path) -> None:
+    saves = package / "saves"
+    if ((saves / "save.srm.before-cheat").read_bytes() != b"previous smoke save" or
+            (saves / "save.srm.before-cheat.1").read_bytes() != b"current smoke save"):
+        raise AssertionError(f"Practice backup mismatch in {package}")
+
+
 def run_end_to_end_smoke_test(
     linux_zip: Path,
     windows_zip: Path,
@@ -585,8 +617,6 @@ def run_end_to_end_smoke_test(
     smoke_root: Path,
 ) -> dict:
     """Simulate real players extracting into Unicode-named folders and launching with their SMW ROM."""
-    if smoke_root.exists():
-        shutil.rmtree(smoke_root)
     smoke_root.mkdir(parents=True)
 
     base_bytes = delta.normalize_base_rom(base_rom_path.read_bytes())
@@ -624,17 +654,18 @@ def run_end_to_end_smoke_test(
     subprocess.run([str(lin_pkg / "bin/bm_launcher"), "--verify"], check=True)
 
     # 1c. Verify cheat-complete-all.script reaches all-unlocked Overworld cleanly
-    lin_cheat_script = smoke_root / "lin-complete-all.script"
+    lin_cheat_script = lin_pkg / "scripts/cheat-complete-all.script"
     lin_cheat_script.write_text(
         (lin_pkg / "scripts/cheat-complete-all.script").read_text(encoding="utf-8")
         + "\ndump complete\nquit\n",
         encoding="utf-8",
     )
-    (lin_pkg / "saves/save.srm").unlink(missing_ok=True)
+    seed_practice_saves(lin_pkg)
     subprocess.run(
-        [str(lin_pkg / "play.sh"), "--script", str(lin_cheat_script)],
+        [str(lin_pkg / "play-complete-all.sh")],
         env=lin_env, check=True, timeout=120,
     )
+    verify_practice_backups(lin_pkg)
     lin_complete_wram = (lin_dump / "complete.wram.bin").read_bytes()
     if lin_complete_wram[0x0100] != 0x0E or lin_complete_wram[0x1EA2] != 0x9F:
         raise AssertionError(
@@ -679,13 +710,13 @@ def run_end_to_end_smoke_test(
     run_cmd_bat(boot_bat, smoke_root / "win_boot.log", timeout=120)
 
     # 2c. Verify cheat-special-zone.script reaches Special Zone (map 5) cleanly on Windows
-    win_sz_script = smoke_root / "win-special-zone.script"
+    win_sz_script = win_pkg / "scripts/cheat-special-zone.script"
     win_sz_script.write_text(
         (win_pkg / "scripts/cheat-special-zone.script").read_text(encoding="utf-8")
         + "\ndump sz\nquit\n",
         encoding="utf-8",
     )
-    (win_pkg / "saves/save.srm").unlink(missing_ok=True)
+    seed_practice_saves(win_pkg)
     sz_bat = smoke_root / "test_win_special_zone.bat"
     sz_bat.write_text(
         "@echo off\r\n"
@@ -694,10 +725,11 @@ def run_end_to_end_smoke_test(
         "set SDL_VIDEODRIVER=dummy\r\n"
         "set SDL_AUDIODRIVER=dummy\r\n"
         f'set "SNESRECOMP_DUMP_DIR={host_path(win_dump, "windows")}"\r\n'
-        f'call "{host_path(win_pkg / "启动游戏.bat", "windows")}" --script "{host_path(win_sz_script, "windows")}" || exit /b 1\r\n',
+        f'call "{host_path(win_pkg / "关卡全开版(SpecialZone).bat", "windows")}" || exit /b 1\r\n',
         encoding="utf-8",
     )
     run_cmd_bat(sz_bat, smoke_root / "win_sz.log", timeout=180)
+    verify_practice_backups(win_pkg)
     win_sz_wram = (win_dump / "sz.wram.bin").read_bytes()
     win_sz_pos = (
         win_sz_wram[0x1F17] | (win_sz_wram[0x1F18] << 8),
@@ -726,27 +758,41 @@ def run_end_to_end_smoke_test(
         "windows_zip_sha256": sha256_file(windows_zip),
         "windows_zip_size_bytes": windows_zip.stat().st_size,
         "frame60_binary_parity_sha256": parity,
+        "practice_script_sha256": {"complete_all": sha256_file(lin_cheat_script),
+                                   "special_zone": sha256_file(win_sz_script)},
+        "practice_backups_verified": True,
     }
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--target", default="demo11-native-product-r52")
+    add_product_target(parser)
     parser.add_argument("--base-rom", type=Path, default=ROOT.parent / "roms/Super Mario World (U) [!].smc")
-    parser.add_argument("--out-dir", type=Path, default=ROOT / "dist/public-beta-r52")
-    parser.add_argument("--diag-dir", type=Path, default=ROOT / "local/diagnostics/public-beta-r52")
+    parser.add_argument("--out-dir", type=Path)
+    parser.add_argument("--diag-dir", type=Path, help="new directory for this run")
     parser.add_argument("--force-rebuild-windows", action="store_true")
     args = parser.parse_args()
 
     target = args.target
-    out_dir = args.out_dir.resolve()
-    diag_dir = args.diag_dir.resolve()
+    if target not in RESTORATIONS:
+        parser.error(f"unknown target: {target}")
+    release_id = target.removeprefix("demo11-native-product-")
+    out_dir = (args.out_dir or ROOT / "dist" / f"public-beta-{release_id}").resolve()
     if out_dir.exists():
         raise SystemExit(f"Output directory already exists: {out_dir} (choose a fresh --out-dir)")
 
     linux_game_bin = ROOT / "local/build" / target / RESTORATIONS[target]["binary"]
     if not linux_game_bin.is_file():
         raise SystemExit(f"Linux binary missing at {linux_game_bin}; run tools/m1.py build first")
+
+    if args.diag_dir:
+        diag_dir = args.diag_dir.resolve()
+        diag_dir.mkdir(parents=True, exist_ok=False)
+    else:
+        diag_root = ROOT / "local/diagnostics"
+        diag_root.mkdir(parents=True, exist_ok=True)
+        diag_dir = Path(tempfile.mkdtemp(prefix=f"public-beta-{release_id}-", dir=diag_root))
+    print(f"[Diagnostics] {diag_dir}")
 
     # 1. Build Windows game binary + cross-platform bm_launcher
     windows_game_bin = build_windows_game_binary(target, force=args.force_rebuild_windows)
@@ -765,7 +811,7 @@ def main() -> None:
     for suffix in ("wram.bin", "vram.bin", "sram.bin", "cgram.bin", "oam.bin", "fb.bgrx", "fb.bmp"):
         if (l_closed / f"probe.{suffix}").read_bytes() != (w_closed / f"probe.{suffix}").read_bytes():
             raise RuntimeError(f"Cross-platform binary dump mismatch: probe.{suffix}")
-    for suffix in ("info.json", "regs.json", "apu.tsv", "ppuw.tsv"):
+    for suffix in ("info.json", "regs.json", "apu.tsv", "ppuw.tsv", "dma.tsv"):
         lb = (l_closed / f"probe.{suffix}").read_bytes().replace(b"\r\n", b"\n")
         wb = (w_closed / f"probe.{suffix}").read_bytes().replace(b"\r\n", b"\n")
         if lb != wb:
@@ -778,10 +824,8 @@ def main() -> None:
 
     # 4. Stage Linux & Windows Public Beta ZIPs
     out_dir.mkdir(parents=True, exist_ok=False)
-    match = re.search(r"-(r\d+)$", target)
-    suffix = match.group(1) if match else target
-    lin_name = f"BrutalMario-PublicBeta-{suffix}-Linux"
-    win_name = f"BrutalMario-PublicBeta-{suffix}-Windows"
+    lin_name = f"BrutalMario-PublicBeta-{release_id}-Linux"
+    win_name = f"BrutalMario-PublicBeta-{release_id}-Windows"
     linux_zip = stage_platform_bundle(
         target, "linux", linux_game_bin, linux_launcher, patch_bytes, out_dir / lin_name
     )
@@ -795,6 +839,7 @@ def main() -> None:
 
     receipt = {
         "target": target,
+        "diagnostics": str(diag_dir),
         "linux_binary_sha256": sha256_file(linux_game_bin),
         "windows_binary_sha256": sha256_file(windows_game_bin),
         "linux_launcher_sha256": sha256_file(linux_launcher),

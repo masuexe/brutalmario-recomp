@@ -9,6 +9,7 @@ import struct
 import subprocess
 import sys
 import unittest
+import uuid
 import zlib
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -16,13 +17,14 @@ if str(ROOT / "tools") not in sys.path:
     sys.path.insert(0, str(ROOT / "tools"))
 
 import native_sprite_gap
+import play_native_cheats
 
 TARGET = "demo11-native-product-r52"
 BINARY = ROOT / "local/build" / TARGET / "BrutalMarioDemo11ProductR52SNESRecomp"
 MODS_STAGE_SRC = ROOT / "local/build" / TARGET / "mods/preloaded"
 ROM_PATH = ROOT / "local/restoration" / TARGET / "rom.sfc"
-CAPTURE_ROOT = ROOT / "local/captures/r52-widescreen-mods-verify"
-REPORTS_DIR = ROOT / "local/reports"
+CAPTURE_ROOT = ROOT / "local/captures" / f"r52-widescreen-mods-verify-{uuid.uuid4().hex[:12]}"
+REPORTS_DIR = CAPTURE_ROOT / "reports"
 
 # Boot -> Title -> File Select -> skip 4-scene intro -> Overworld -> walk left to 1-1 -> enter 1-1 -> run right
 WIDESCREEN_TOUR_SCRIPT = (
@@ -140,13 +142,11 @@ def _run_session(
     mod_overrides: dict[tuple[str, str, str], bytes] | None = None,
     capture_pixels: bool = True,
 ) -> tuple[subprocess.CompletedProcess, Path]:
-    if session_dir.exists():
-        shutil.rmtree(session_dir)
     session_dir.mkdir(parents=True)
     (session_dir / "saves").mkdir()
 
     dst_mods = session_dir / "mods/preloaded"
-    shutil.copytree(MODS_STAGE_SRC, dst_mods)
+    shutil.copytree(MODS_STAGE_SRC / "packages", dst_mods / "packages")
     if state_toml is not None:
         (dst_mods / "state.toml").write_text(state_toml, encoding="utf-8")
     if mod_overrides:
@@ -164,7 +164,7 @@ def _run_session(
     script_path = session_dir / "input.script"
     script_path.write_text(script_text, encoding="utf-8")
 
-    env = os.environ.copy()
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("BM_", "SNESRECOMP_", "M1_"))}
     env.update(
         SDL_VIDEODRIVER="dummy",
         SDL_AUDIODRIVER="dummy",
@@ -191,6 +191,13 @@ def _run_session(
         "--rom",
         str(ROM_PATH),
     ]
+    receipt = {
+        "target": TARGET,
+        "sha256": {f.name: hashlib.sha256(f.read_bytes()).hexdigest()
+                   for f in (ROM_PATH, BINARY, script_path, cfg_path)},
+        "settings": extra_env or {},
+    }
+    (session_dir / "receipt.json").write_text(json.dumps(receipt, indent=2))
     proc = subprocess.run(
         cmd,
         cwd=session_dir,
@@ -200,6 +207,9 @@ def _run_session(
         timeout=180,
     )
     (session_dir / "run.log").write_text(proc.stdout + "\n" + proc.stderr, encoding="utf-8")
+    log = proc.stdout + proc.stderr
+    if "exit: script quit" not in log or "until timed out" in log:
+        raise AssertionError(log[-1200:])
     return proc, session_dir
 
 
@@ -283,9 +293,14 @@ class ProductR52WidescreenAndModsTest(unittest.TestCase):
             SHORT_TITLE_SCRIPT,
             widescreen_cfg=False,
             state_toml=state_toml,
+            mod_overrides={
+                ("brutalmario.display", "1.0.0", "BM_LANG_R47_DATA_PACK.bin"):
+                    (ROM_PATH.parent / "lang-r47-data.bin").read_bytes()
+            },
         )
         self.assertEqual(proc.returncode, 0, proc.stderr[-1000:])
         log = (sdir / "run.log").read_text(encoding="utf-8")
+        self.assertNotIn("[native-mods] override pack=", log)
         self.assertIn("[native-mods] plugin activated: brutalmario.widescreen", log)
         self.assertIn("[native-mods] plugin activated: brutalmario.no_sprite_limits", log)
         self.assertIn("[native-mods] installed=2 active=1 widescreen=1 no_sprite_limits=1", log)
@@ -297,7 +312,7 @@ class ProductR52WidescreenAndModsTest(unittest.TestCase):
     def test_04_mod_package_overrides_non_executable_data_pack(self) -> None:
         orig_pack = ROOT / "local/restoration" / TARGET / "lang-r47-data.bin"
         mod_bytes = bytearray(orig_pack.read_bytes())
-        mod_bytes.extend(b"\x00" * 16)
+        mod_bytes[-1] ^= 1
         self.assertNotEqual(
             hashlib.sha256(bytes(mod_bytes)).hexdigest(),
             hashlib.sha256(orig_pack.read_bytes()).hexdigest(),
@@ -409,6 +424,24 @@ class ProductR52WidescreenAndModsTest(unittest.TestCase):
         self.assertIn("DisplayAspect = 8:7", cfg_after2)
         w2, h2, _ = _find_presented_bmp(sdir2, "title")
         self.assertEqual((w2, h2), (400, 224))
+
+
+    def test_07_assisted_room_0ff_reaches_active_actors(self) -> None:
+        script = play_native_cheats.build_script(room=0x0FF, fast=True)
+        script += "\nturbo on\nuntil 0100 == 14 600\nwait 60\ndump first\nwait 60\ndump later\nquit\n"
+        proc, session = _run_session(CAPTURE_ROOT / "assisted_room_0ff", script, capture_pixels=False)
+        self.assertEqual(proc.returncode, 0, proc.stderr[-1000:])
+        positions = []
+        for tag in ("first", "later"):
+            wram = (session / f"{tag}.wram.bin").read_bytes()
+            self.assertEqual(len(wram), 0x20000)
+            self.assertEqual(wram[0x100], 0x14)
+            self.assertEqual(int.from_bytes(wram[0x10B:0x10D], "little"), 0x0FF)
+            for slot in (8, 9):
+                self.assertEqual(wram[0x14C8 + slot], 8)
+                self.assertEqual(wram[0x1AB9E + slot], 0x2A)
+            positions.append(wram[0xD8 + 9] | (wram[0x14D4 + 9] << 8))
+        self.assertNotEqual(*positions)
 
 
 if __name__ == "__main__":

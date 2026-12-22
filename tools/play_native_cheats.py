@@ -6,9 +6,6 @@ game with a normal window. Use it to reach any room, any map position, or to
 hold invincibility and air swim. It checks the ROM and binary identities first.
 """
 import argparse
-import hashlib
-import json
-import os
 from pathlib import Path
 import subprocess
 import sys
@@ -16,7 +13,9 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools'))
 
-from restore_star_world_1 import sha
+from launch_native import environment
+from native_session import backup_save, check_build, prepare_session
+from restoration_targets import add_product_target
 
 # Wait for the title, open the file, skip the 4-scene intro, and reach the map.
 STARTUP = '''wait 600
@@ -179,30 +178,6 @@ def build_script(*, map_pos=None, room=None, air_swim=False, invincible=False,
     return ''.join(lines)
 
 
-def settings(target):
-    path = ROOT / 'config/restorations' / (target + '.json')
-    if not path.is_file():
-        raise SystemExit('missing target config: ' + target)
-    return json.loads(path.read_text())
-
-
-def packs_env(target, cfg, env):
-    if 'native_sprite_gap' in cfg:
-        import native_sprite_gap
-        native_sprite_gap.environment(target, env)
-    elif 'native_seven' in cfg:
-        import native_seven
-        native_seven.environment(target, env)
-    elif 'native_mazo' in cfg:
-        import native_mazo
-        native_mazo.environment(target, env)
-    elif 'native_sprite' in cfg:
-        import native_sprite
-        native_sprite.environment(target, env)
-    else:
-        raise SystemExit('target holds no known content packs: ' + target)
-
-
 def run_menu(args):
     """Fill the destination and toggle arguments from the terminal."""
     print('Native practice cheats for', args.target)
@@ -343,20 +318,23 @@ def console_loop(command, env, play_dir):
             if message:
                 print(message)
     finally:
-        if process.poll() is None:
+        stopped_by_console = process.poll() is None
+        if stopped_by_console:
             process.terminate()
             try:
                 process.wait(timeout=10)
             except subprocess.TimeoutExpired:
                 process.kill()
+                process.wait()
         force_path.unlink(missing_ok=True)
         live_path.unlink(missing_ok=True)
+    return 0 if stopped_by_console else process.returncode
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument('--target', default='demo11-native-product-r52')
+    add_product_target(parser)
     parser.add_argument('--lang', choices=['en', 'ja', 'auto'],
                         help='override runtime language via BM_LANG (en, ja, or auto)')
     parser.add_argument('--map', type=coordinate, metavar='MAP',
@@ -421,59 +399,33 @@ def main():
                                invincible=args.invincible,
                                complete_all=args.complete_all, lives=lives, stars=stars,
                                fast=fast,
-                               existing_save=save_exists)
+                               existing_save=save_exists and not args.complete_all)
     if args.emit:
         args.emit.write_text(script_text)
         print('wrote', args.emit)
         return
 
-    from restoration_targets import RESTORATIONS
-    target = args.target
-    if target not in RESTORATIONS:
-        raise SystemExit('unknown target: ' + target)
-    binary_name = RESTORATIONS[target]['binary']
-    cfg = settings(target)
-    rom = ROOT / 'local/restoration' / target / 'rom.sfc'
-    binary = ROOT / 'local/build' / target / binary_name
-    if not rom.is_file() or not binary.is_file():
-        raise SystemExit('missing build; run tools/m1.py build first')
-    if sha(rom.read_bytes()) != cfg['output']['sha256']:
-        raise SystemExit('ROM identity differs from the config')
-    receipt = json.loads((binary.parent / 'm1-build.json').read_text())
-    if receipt['binary_sha256'] != hashlib.sha256(binary.read_bytes()).hexdigest():
-        raise SystemExit('binary differs from the build receipt; rebuild first')
-
-    saves = play_dir / 'saves'
-    saves.mkdir(parents=True, exist_ok=True)
-    if args.complete_all:
-        current = saves / 'save.srm'
-        if current.is_file():
-            aside = saves / 'save.srm.before-cheat'
-            if aside.exists():
-                aside.unlink()
-            current.rename(aside)
-            print('moved the earlier save to', aside)
-
+    binary, rom = check_build(args.target)
+    env = environment(args.target, interactive=True)
+    config = prepare_session(binary, play_dir)
     script_path = play_dir / 'cheat.script'
     script_path.write_text(script_text)
-
-    env = dict(os.environ)
-    packs_env(target, cfg, env)
     if args.lang is not None:
         env['BM_LANG'] = args.lang
     command = [str(binary), '--no-launcher',
-               '--config', str(ROOT / 'recomp/m1-config.ini'),
+               '--config', str(config),
                '--rom', str(rom), '--script', str(script_path)]
     print('launch:', ' '.join(command))
     print('packs:', sum(1 for key in env if key.startswith('BM_')))
     print('session directory:', play_dir)
     if room is not None:
         print('room 0x%03X requested; the screen changes after the fade.' % room)
+    if args.complete_all:
+        backup_save(play_dir)
     if args.console:
-        console_loop(command, env, play_dir)
-        return
-    subprocess.run(command, env=env, cwd=str(play_dir), check=False)
+        return console_loop(command, env, play_dir)
+    return subprocess.call(command, env=env, cwd=str(play_dir))
 
 
 if __name__ == '__main__':
-    main()
+    sys.exit(main())

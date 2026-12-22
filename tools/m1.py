@@ -27,6 +27,7 @@ from native_sprite_gap import (identity as gap_identity, configure as configure_
 from native_seven_child import identity as child_identity, configure as configure_child, environment as child_environment
 from generator_patches import identity as generator_identity, prepare as prepare_generator
 from restoration_targets import RESTORATIONS
+import native_build
 
 ROOT = Path(__file__).resolve().parents[1]
 ENGINE = ROOT / 'local/upstream/snesrecomp'
@@ -110,27 +111,7 @@ def install_native_enhancements():
         return
 
     # 1. Stage preloaded mod catalog with target game_id and rom_sha256.
-    identity_text = (EXPERIMENT / 'rom_identity.txt').read_text()
-    gid_match = re.search(r'^game_id\s*=\s*(\S+)\s*$', identity_text, re.MULTILINE)
-    sha_match = re.search(r'^expected_sha256\s*=\s*([0-9a-f]{64})\s*$', identity_text, re.MULTILINE)
-    if not gid_match or not sha_match:
-        raise ValueError('rom_identity.txt missing game_id or expected_sha256 for mod catalog')
-    game_id, rom_sha = gid_match[1], sha_match[1]
-    src_mods = ROOT / 'recomp/mods/preloaded/packages'
-    dst_mods = EXPERIMENT / 'mods/preloaded/packages'
-    if src_mods.is_dir():
-        for src_file in sorted(src_mods.rglob('*')):
-            if src_file.is_dir():
-                continue
-            rel = src_file.relative_to(src_mods)
-            dst_file = dst_mods / rel
-            dst_file.parent.mkdir(parents=True, exist_ok=True)
-            if src_file.suffix == '.toml':
-                text = src_file.read_text(encoding='utf-8')
-                text = text.replace('@GAME_ID@', game_id).replace('@ROM_SHA256@', rom_sha)
-                dst_file.write_text(text, encoding='utf-8')
-            else:
-                dst_file.write_bytes(src_file.read_bytes())
+    native_build.stage_catalog(EXPERIMENT, EXPERIMENT / 'mods/preloaded/packages')
 
     # 2. Wire per-frame widescreen policy into src/game_rtl.c.
     glue = EXPERIMENT / 'src/game_rtl.c'
@@ -328,6 +309,7 @@ def main():
         if (owned_symbols.is_file() and
                 owned_symbols.read_bytes() != (EXPERIMENT / 'recomp/symbols.toml').read_bytes()):
             raise ValueError('analysis symbols changed; run tools/m1.py generate for this target first')
+    enhanced = args.target in RESTORATIONS and json.loads(INPUT_MANIFEST.read_text()).get('native_enhancements')
     if args.stage == 'native':
         receipt_path = BUILD / 'm1-build.json'
         if not receipt_path.is_file():
@@ -336,6 +318,9 @@ def main():
         if args.target in RESTORATIONS and build_receipt.get('rom_sha256') != hashlib.sha256(ROM.read_bytes()).hexdigest():
             raise ValueError('restoration ROM differs from its build receipt; regenerate and rebuild')
         binary_sha = hashlib.sha256((BUILD / TARGET).read_bytes()).hexdigest()
+        if enhanced and (build_receipt.get('target') != args.target or
+                         build_receipt.get('native_inputs_sha256') != native_build.inputs(args.target, BUILD)):
+            raise ValueError('native host sources or build rules changed; rebuild first')
         if (build_receipt['runtime_patches'] != runtime_patches or
                 build_receipt.get('native_content') != native_content or
                 build_receipt['binary_sha256'] != binary_sha or
@@ -478,14 +463,16 @@ def main():
                       '-DSNESRECOMP_FRAME_IMPL=LLE']
         # Diagnostic only: enable the PPU/DMA history rings so a capture can log
         # the DMA source address of a VRAM transfer. Off unless the operator asks.
-        if os.environ.get('BM_DIAG_PPU_DMA_HISTORY') == '1':
-            cmake_args.append('-DSNESRECOMP_ENABLE_PPU_DMA_HISTORY=ON')
+        cmake_args.append('-DSNESRECOMP_ENABLE_PPU_DMA_HISTORY=' + (
+            'ON' if os.environ.get('BM_DIAG_PPU_DMA_HISTORY') == '1' else 'OFF'))
         # Diagnostic only: compile the CPU trace facility (block/DB/ring probes).
-        if os.environ.get('BM_DIAG_CPU_TRACE') == '1':
-            cmake_args.append('-DSNESRECOMP_ENABLE_TRACE=ON')
+        cmake_args.append('-DSNESRECOMP_ENABLE_TRACE=' + (
+            'ON' if os.environ.get('BM_DIAG_CPU_TRACE') == '1' else 'OFF'))
         run(cmake_args, log=reports / 'native-configure.log')
         run(['cmake', '--build', BUILD, '--parallel', '2'], log=reports / 'native-build.log')
         (BUILD / 'm1-build.json').write_text(json.dumps({
+            'target': args.target,
+            'native_inputs_sha256': native_build.inputs(args.target, BUILD) if enhanced else None,
             'rom_sha256': hashlib.sha256(ROM.read_bytes()).hexdigest(),
             'binary_sha256': hashlib.sha256((BUILD / TARGET).read_bytes()).hexdigest(),
             'runtime_patches': runtime_patches,

@@ -15,6 +15,8 @@ TOOLS_DIR = ROOT / "tools"
 if str(TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(TOOLS_DIR))
 
+from capture_fixtures import capture_dir
+
 import build_smw_delta
 import prepare_product_r45 as p45
 import prepare_product_r46 as p46
@@ -125,23 +127,8 @@ class Room1C5IntroCutsceneTest(unittest.TestCase):
         self.assertEqual(input_manifest["config"]["output"]["sha256"], _sha256(r46_rom))
 
     def test_defaults_promoted_to_r46(self) -> None:
-        for tool_name in (
-            "launch_native.py",
-            "play_native_target.py",
-            "play_native_cheats.py",
-            "build_smw_delta.py",
-            "package_public_beta.py",
-        ):
-            src = (TOOLS_DIR / tool_name).read_text(encoding="utf-8")
-            self.assertRegex(
-                src,
-                r"""--target["']\s*,\s*default\s*=\s*["']demo11-native-product-r(?:4[6-9]|[5-9]\d)["']""",
-                f"{tool_name} missing r46+ --target default",
-            )
-        pkg_src = (TOOLS_DIR / "package_public_beta.py").read_text(encoding="utf-8")
-        self.assertRegex(pkg_src, r"""ROOT\s*/\s*["']dist/public-beta-r(?:4[6-9]|[5-9]\d)["']""")
-        self.assertRegex(pkg_src, r"""ROOT\s*/\s*["']local/diagnostics/public-beta-r(?:4[6-9]|[5-9]\d)["']""")
-
+        from restoration_targets import ACTIVE_PRODUCT
+        self.assertGreaterEqual(int(ACTIVE_PRODUCT.rsplit("-r", 1)[1]), 46)
         packs = build_smw_delta.collect_target_packs(p46.TARGET)
         self.assertEqual(len(packs), 69)
         by_var = {pack["variable"]: pack for pack in packs}
@@ -151,7 +138,7 @@ class Room1C5IntroCutsceneTest(unittest.TestCase):
         self.assertEqual(by_var[p46.CODE_PACK_VAR]["size"], 123)
 
     def test_capture_r46_room1c5_intro(self) -> None:
-        cap = ROOT / "local/captures/r46-room1c5-intro"
+        cap = capture_dir("r46-room1c5-intro")
         script_path = ROOT / "recomp/inputs/native-room1c5-intro.script"
         r46_rom = (ROOT / "local/restoration" / p46.TARGET / "rom.sfc").read_bytes()
         r45_rom = (ROOT / "local/restoration" / p46.PARENT / "rom.sfc").read_bytes()
@@ -258,7 +245,7 @@ class Room1C5IntroCutsceneTest(unittest.TestCase):
         self.assertGreater(_wav_rms(wav_path, 3400, 3530), 100.0)
 
     def test_capture_r46_room1c5_skip_and_pause(self) -> None:
-        cap = ROOT / "local/captures/r46-room1c5-skip2"
+        cap = capture_dir("r46-room1c5-skip2")
         script_path = ROOT / "recomp/inputs/native-room1c5-skip.script"
         r46_rom = (ROOT / "local/restoration" / p46.TARGET / "rom.sfc").read_bytes()
         r45_rom = (ROOT / "local/restoration" / p46.PARENT / "rom.sfc").read_bytes()
@@ -315,7 +302,7 @@ class Room1C5IntroCutsceneTest(unittest.TestCase):
             off = spec["pc_offset"]
             self.assertEqual(r46_rom[off : off + 3], r45_rom[off : off + 3], hex(spec["gid"]))
 
-        cap = ROOT / "local/captures/r46-reg-room175"
+        cap = capture_dir("r46-reg-room175")
         run_log = (cap / "run.log").read_text(encoding="utf-8")
         d3_res, d3_exec = _parse_bank_counts(run_log, "D3")
         self.assertGreater(d3_res, 0)

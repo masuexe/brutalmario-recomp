@@ -11,6 +11,8 @@ TOOLS_DIR = ROOT / "tools"
 if str(TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(TOOLS_DIR))
 
+from capture_fixtures import capture_dir
+
 import build_smw_delta
 import launch_native
 import package_public_beta
@@ -102,7 +104,7 @@ class ExGfxR45BatchTest(unittest.TestCase):
         self.assertEqual(by_var[p45.PACK_VAR]["sha256"], p45.PACK_SHA)
 
     def test_capture_r45_room0e4_exgfx1e3(self) -> None:
-        cap = ROOT / "local/captures/r45-room0e4-exgfx1e3"
+        cap = capture_dir("r45-room0e4-exgfx1e3")
         run_log = (cap / "run.log").read_text(encoding="utf-8")
         d3_res, d3_exec = _parse_bank_counts(run_log, "D3")
         self.assertGreater(d3_res, 0)
@@ -116,7 +118,7 @@ class ExGfxR45BatchTest(unittest.TestCase):
         self.assertEqual(vram[0xF000:0x10000], dec_1e3)
 
     def test_capture_r45_room175_exgfx18f_192(self) -> None:
-        cap = ROOT / "local/captures/r45-room175-exgfx18f-192"
+        cap = capture_dir("r45-room175-exgfx18f-192")
         run_log = (cap / "run.log").read_text(encoding="utf-8")
         d3_res, d3_exec = _parse_bank_counts(run_log, "D3")
         self.assertGreater(d3_res, 0)
@@ -144,7 +146,7 @@ class ExGfxR45BatchTest(unittest.TestCase):
             )
 
     def test_capture_r45_multi_rooms(self) -> None:
-        cap = ROOT / "local/captures/r45-multi-rooms"
+        cap = capture_dir("r45-multi-rooms")
         run_log = (cap / "run.log").read_text(encoding="utf-8")
         d3_res, d3_exec = _parse_bank_counts(run_log, "D3")
         self.assertGreater(d3_res, 0)
@@ -192,7 +194,7 @@ class ExGfxR45BatchTest(unittest.TestCase):
         self.assertGreater(sun_pixels, 500)
 
     def test_capture_r45_room15d_wily257(self) -> None:
-        cap = ROOT / "local/captures/r45-room15d-wily257"
+        cap = capture_dir("r45-room15d-wily257")
         run_log = (cap / "run.log").read_text(encoding="utf-8")
         d3_res, d3_exec = _parse_bank_counts(run_log, "D3")
         b85_res, b85_exec = _parse_bank_counts(run_log, "85")

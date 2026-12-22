@@ -9,6 +9,7 @@ import struct
 import subprocess
 import sys
 import unittest
+import uuid
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT / "tools") not in sys.path:
@@ -23,7 +24,7 @@ import prepare_product_r50 as r50
 TARGET = "demo11-native-product-r50"
 BINARY = ROOT / "local/build" / TARGET / "BrutalMarioDemo11ProductR50SNESRecomp"
 ROM_PATH = ROOT / "local/restoration" / TARGET / "rom.sfc"
-CAPTURE_ROOT = ROOT / "local/captures/r50-yoshi-start-verify"
+CAPTURE_ROOT = ROOT / "local/captures" / f"r50-yoshi-start-verify-{uuid.uuid4().hex[:12]}"
 
 SKIP_INTRO_SCRIPT = (
     "until16 010b == 01c5 900\n"
@@ -83,8 +84,6 @@ def _hud_banner_words(vram: bytes) -> tuple[int, ...]:
 
 def _run_session(session_dir: Path, script_text: str, seed_srm: Path | None = None) -> dict:
     """Execute one isolated OS process of the r50 binary inside `session_dir`."""
-    if session_dir.exists():
-        shutil.rmtree(session_dir)
     session_dir.mkdir(parents=True)
     saves_dir = session_dir / "saves"
     saves_dir.mkdir()
