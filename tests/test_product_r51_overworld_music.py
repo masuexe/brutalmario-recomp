@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify demo11-native-product-r51 World 4 & World 6 Overworld map BGM restoration."""
+"""Verify r51 and active product World 4 & World 6 Overworld map BGM restoration."""
 import hashlib
 import json
 import os
@@ -15,19 +15,19 @@ if str(ROOT / "tools") not in sys.path:
     sys.path.insert(0, str(ROOT / "tools"))
 
 import native_sprite_gap
+from restoration_targets import ACTIVE_PRODUCT, RESTORATIONS
 import package_public_beta as ppb
 
 from restore_star_world_1 import lorom
-from restoration_targets import ACTIVE_PRODUCT
 
 EXPECTED_R50_INITIAL_SAVE_DATA = bytes.fromhex(
     "00000200020068009801680098010600190006001900"
 )
 EXPECTED_R51_ROM_SHA = "be82cf49edd22a975fbce35ac7d570260494fc7812715fd2862f497504ce5948"
-TARGET = "demo11-native-product-r51"
-BINARY = ROOT / "local/build" / TARGET / "BrutalMarioDemo11ProductR51SNESRecomp"
+TARGET = ACTIVE_PRODUCT
+BINARY = ROOT / "local/build" / TARGET / RESTORATIONS[TARGET]["binary"]
 ROM_PATH = ROOT / "local/restoration" / TARGET / "rom.sfc"
-CAPTURE_ROOT = ROOT / "local/captures" / f"r51-overworld-music-verify-{uuid.uuid4().hex[:12]}"
+CAPTURE_ROOT = ROOT / "local/captures" / f"{TARGET}-overworld-music-verify-{uuid.uuid4().hex[:12]}"
 
 EXPECTED_TABLE = bytes.fromhex("1e232225292726")
 TABLE_A_OFF = lorom(0x048D8A)
@@ -85,7 +85,7 @@ def _extract_song_payload(rom: bytes, slot: int) -> tuple[int, int, bytes]:
 
 
 def _run_submap_session(session_dir: Path, submap: int) -> dict:
-    """Boot native r51 to Overworld, transfer to `submap`, and capture 1DFB + APU RAM."""
+    """Boot the active product to Overworld, transfer to `submap`, and capture 1DFB + APU RAM."""
     session_dir.mkdir(parents=True)
     (session_dir / "saves").mkdir()
 
@@ -164,7 +164,51 @@ def _run_submap_session(session_dir: Path, submap: int) -> dict:
     }
 
 
-class ProductR51OverworldMusicTests(unittest.TestCase):
+class ProductR51RecipeTests(unittest.TestCase):
+    def test_rom_diff_tables_payloads_and_save_data(self):
+        r51_rom_path = ROOT / "local/restoration/demo11-native-product-r51/rom.sfc"
+        r50_rom_path = ROOT / "local/restoration/demo11-native-product-r50/rom.sfc"
+        do1_rom_path = ROOT / "local/content-versions/demo-only-1/rom.sfc"
+        if not r51_rom_path.is_file() or not r50_rom_path.is_file() or not do1_rom_path.is_file():
+            self.skipTest("required r50/r51/demo-only-1 ROMs not present")
+
+        r50_rom = r50_rom_path.read_bytes()
+        r51_rom = r51_rom_path.read_bytes()
+        do1_rom = do1_rom_path.read_bytes()
+
+        self.assertEqual(_sha256(r51_rom), EXPECTED_R51_ROM_SHA)
+        diffs = [i for i, (a, b) in enumerate(zip(r50_rom, r51_rom)) if a != b]
+        self.assertEqual(diffs, [0x20D8B, 0x20D8C, 0x25BC9, 0x25BCA])
+        self.assertEqual((r50_rom[0x20D8B], r51_rom[0x20D8B]), (0x22, 0x23))
+        self.assertEqual((r50_rom[0x20D8C], r51_rom[0x20D8C]), (0x27, 0x22))
+        self.assertEqual((r50_rom[0x25BC9], r51_rom[0x25BC9]), (0x22, 0x23))
+        self.assertEqual((r50_rom[0x25BCA], r51_rom[0x25BCA]), (0x27, 0x22))
+
+        self.assertEqual(r51_rom[TABLE_A_OFF : TABLE_A_OFF + 7], EXPECTED_TABLE)
+        self.assertEqual(r51_rom[TABLE_B_OFF : TABLE_B_OFF + 7], EXPECTED_TABLE)
+        self.assertEqual(r51_rom[TABLE_A_OFF : TABLE_A_OFF + 7], do1_rom[TABLE_A_OFF : TABLE_A_OFF + 7])
+        self.assertEqual(r51_rom[TABLE_B_OFF : TABLE_B_OFF + 7], do1_rom[TABLE_B_OFF : TABLE_B_OFF + 7])
+
+        # Verify r50 Yoshi's House InitialSaveData remains preserved.
+        self.assertEqual(
+            r51_rom[0x1EF0 : 0x1EF0 + 22],
+            EXPECTED_R50_INITIAL_SAVE_DATA,
+        )
+
+        # Verify intact $0F:E000 upload headers and payloads for all 7 Overworld slots.
+        for slot in (0x1E, 0x22, 0x23, 0x25, 0x26, 0x27, 0x29):
+            snes_addr, dest, payload = _extract_song_payload(r51_rom, slot)
+            self.assertNotEqual(snes_addr, 0, f"slot {slot:#04x} pointer is zero")
+            self.assertEqual(dest, 0x5400, f"slot {slot:#04x} dest != 0x5400")
+            self.assertGreater(len(payload), 0, f"slot {slot:#04x} empty payload")
+            self.assertEqual(
+                (snes_addr, dest, payload),
+                _extract_song_payload(r50_rom, slot),
+                f"slot {slot:#04x} payload drifted from r50",
+            )
+
+
+class ActiveMusicTests(unittest.TestCase):
     _captures: dict[int, dict] | None = None
 
     @classmethod
@@ -172,7 +216,7 @@ class ProductR51OverworldMusicTests(unittest.TestCase):
         if cls._captures is not None:
             return cls._captures
         if not BINARY.is_file() or not ROM_PATH.is_file():
-            raise unittest.SkipTest("demo11-native-product-r51 binary or ROM not built yet")
+            raise unittest.SkipTest(f"{TARGET} binary or ROM not built yet")
 
         CAPTURE_ROOT.mkdir(parents=True, exist_ok=True)
         rom = ROM_PATH.read_bytes()
@@ -214,47 +258,7 @@ class ProductR51OverworldMusicTests(unittest.TestCase):
         cls._captures = results
         return cls._captures
 
-    def test_rom_diff_tables_payloads_and_active_target_guard(self):
-        r50_rom_path = ROOT / "local/restoration/demo11-native-product-r50/rom.sfc"
-        do1_rom_path = ROOT / "local/content-versions/demo-only-1/rom.sfc"
-        if not ROM_PATH.is_file() or not r50_rom_path.is_file() or not do1_rom_path.is_file():
-            self.skipTest("required r50/r51/demo-only-1 ROMs not present")
-
-        r50_rom = r50_rom_path.read_bytes()
-        r51_rom = ROM_PATH.read_bytes()
-        do1_rom = do1_rom_path.read_bytes()
-
-        self.assertEqual(_sha256(r51_rom), EXPECTED_R51_ROM_SHA)
-        diffs = [i for i, (a, b) in enumerate(zip(r50_rom, r51_rom)) if a != b]
-        self.assertEqual(diffs, [0x20D8B, 0x20D8C, 0x25BC9, 0x25BCA])
-        self.assertEqual((r50_rom[0x20D8B], r51_rom[0x20D8B]), (0x22, 0x23))
-        self.assertEqual((r50_rom[0x20D8C], r51_rom[0x20D8C]), (0x27, 0x22))
-        self.assertEqual((r50_rom[0x25BC9], r51_rom[0x25BC9]), (0x22, 0x23))
-        self.assertEqual((r50_rom[0x25BCA], r51_rom[0x25BCA]), (0x27, 0x22))
-
-        self.assertEqual(r51_rom[TABLE_A_OFF : TABLE_A_OFF + 7], EXPECTED_TABLE)
-        self.assertEqual(r51_rom[TABLE_B_OFF : TABLE_B_OFF + 7], EXPECTED_TABLE)
-        self.assertEqual(r51_rom[TABLE_A_OFF : TABLE_A_OFF + 7], do1_rom[TABLE_A_OFF : TABLE_A_OFF + 7])
-        self.assertEqual(r51_rom[TABLE_B_OFF : TABLE_B_OFF + 7], do1_rom[TABLE_B_OFF : TABLE_B_OFF + 7])
-
-        # Verify r50 Yoshi's House InitialSaveData remains preserved.
-        self.assertEqual(
-            r51_rom[0x1EF0 : 0x1EF0 + 22],
-            EXPECTED_R50_INITIAL_SAVE_DATA,
-        )
-
-        # Verify intact $0F:E000 upload headers and payloads for all 7 Overworld slots.
-        for slot in (0x1E, 0x22, 0x23, 0x25, 0x26, 0x27, 0x29):
-            snes_addr, dest, payload = _extract_song_payload(r51_rom, slot)
-            self.assertNotEqual(snes_addr, 0, f"slot {slot:#04x} pointer is zero")
-            self.assertEqual(dest, 0x5400, f"slot {slot:#04x} dest != 0x5400")
-            self.assertGreater(len(payload), 0, f"slot {slot:#04x} empty payload")
-            self.assertEqual(
-                (snes_addr, dest, payload),
-                _extract_song_payload(r50_rom, slot),
-                f"slot {slot:#04x} payload drifted from r50",
-            )
-
+    def test_active_music_tables(self):
         # Permanent active-target regression guard so future r52+ merges cannot lose this fix.
         active_target = ACTIVE_PRODUCT
         active_rom_path = ROOT / "local/restoration" / active_target / "rom.sfc"

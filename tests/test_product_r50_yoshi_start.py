@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify demo11-native-product-r50 true New-Save Yoshi's House InitialSaveData and 1-1 teleport removal."""
+"""Check the r50 recipe and active product New-Save Yoshi's House InitialSaveData and 1-1 teleport removal."""
 import hashlib
 import json
 import os
@@ -17,17 +17,18 @@ if str(ROOT / "tools") not in sys.path:
 
 import build_smw_delta
 import native_sprite_gap
+from restoration_targets import ACTIVE_PRODUCT, RESTORATIONS
 import package_public_beta as ppb
-import prepare_product_r49 as r49
+
 
 R49_SHA = "bbd52ff43fe86e872ee2c55da7adf40ca0eb52e117d529bc5449f3aae5b1bc52"
 DEMO7_SHA = "f462ddd7c30a641e57b586ebae003adc5eb3a5f19579d2348022b2be8934eae4"
 EXPECTED_R50_ROM_SHA = "81ef0720233c18a2fa687f3d0d69768ce7c94904e21f00cceaed5379e88909a4"
 
-TARGET = "demo11-native-product-r50"
-BINARY = ROOT / "local/build" / TARGET / "BrutalMarioDemo11ProductR50SNESRecomp"
+TARGET = ACTIVE_PRODUCT
+BINARY = ROOT / "local/build" / TARGET / RESTORATIONS[TARGET]["binary"]
 ROM_PATH = ROOT / "local/restoration" / TARGET / "rom.sfc"
-CAPTURE_ROOT = ROOT / "local/captures" / f"r50-yoshi-start-verify-{uuid.uuid4().hex[:12]}"
+CAPTURE_ROOT = ROOT / "local/captures" / f"{TARGET}-yoshi-start-verify-{uuid.uuid4().hex[:12]}"
 
 SKIP_INTRO_SCRIPT = (
     "until16 010b == 01c5 900\n"
@@ -140,7 +141,64 @@ def _run_session(session_dir: Path, script_text: str, seed_srm: Path | None = No
     }
 
 
-class ProductR50YoshiStartTests(unittest.TestCase):
+class ProductR50RecipeTests(unittest.TestCase):
+    def test_a_recipe_rom_diff_and_runtime_hook_removed(self) -> None:
+        target = "demo11-native-product-r50"
+        rom_path = ROOT / "local/restoration" / target / "rom.sfc"
+        native_seven_src = (ROOT / "recomp/native_seven.c").read_text(encoding="utf-8")
+        self.assertNotIn("bm_yoshi_start_override", native_seven_src)
+        self.assertNotIn("BM_YOSHI_START", native_seven_src)
+
+        r49_cfg = json.loads((ROOT / "config/restorations/demo11-native-product-r49.json").read_text())
+        r50_cfg = json.loads((ROOT / "config/restorations/demo11-native-product-r50.json").read_text())
+        self.assertEqual(r50_cfg["id"], target)
+        self.assertEqual(r50_cfg["parent_restoration"], "demo11-native-product-r49")
+        self.assertEqual(r50_cfg["base_restoration"], "demo11-native-product-r49")
+        self.assertEqual(r50_cfg["output"], {"size": 4194304, "sha256": EXPECTED_R50_ROM_SHA})
+        self.assertEqual(
+            r50_cfg["native_sprite_gap"]["extra_packs"],
+            r49_cfg["native_sprite_gap"]["extra_packs"],
+        )
+        self.assertEqual(len(r50_cfg["code_patches"]), 4)
+        self.assertEqual(
+            [p["address"] for p in r50_cfg["code_patches"]],
+            ["001EF6", "001EFA", "001EFE", "001F02"],
+        )
+
+        r49_sym = (ROOT / "recomp/targets/demo11-native-product-r49/symbols.toml").read_text()
+        r50_sym = (ROOT / "recomp/targets/demo11-native-product-r50/symbols.toml").read_text()
+        self.assertEqual(r50_sym.replace("Product R50", "Product R49", 1), r49_sym)
+
+        packs = build_smw_delta.collect_target_packs(target)
+        self.assertEqual(len(packs), 71)
+        self.assertEqual(len({p["variable"] for p in packs}), 71)
+
+        r49_rom_path = ROOT / "local/restoration/demo11-native-product-r49/rom.sfc"
+        demo7_rom_path = ROOT / "local/content-versions/demo7/rom.sfc"
+        if not r49_rom_path.is_file() or not rom_path.is_file() or not demo7_rom_path.is_file():
+            self.skipTest("local restoration or demo7 ROM files not present")
+
+        r49_rom = r49_rom_path.read_bytes()
+        r50_rom = rom_path.read_bytes()
+        demo7_rom = demo7_rom_path.read_bytes()
+        self.assertEqual(_sha256(r49_rom), R49_SHA)
+        self.assertEqual(_sha256(r50_rom), EXPECTED_R50_ROM_SHA)
+        self.assertEqual(_sha256(demo7_rom), DEMO7_SHA)
+
+        diffs = [i for i in range(len(r49_rom)) if r49_rom[i] != r50_rom[i]]
+        self.assertEqual(diffs, [0x1EF6, 0x1EFA, 0x1EFE, 0x1F02])
+        self.assertEqual(r50_rom[0x1EF0:0x1F06], demo7_rom[0x1EF0:0x1F06])
+
+        manifest_path = ROOT / "local/restoration" / target / "input-manifest.json"
+        self.assertTrue(manifest_path.is_file())
+        input_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        self.assertEqual(
+            input_manifest["content"]["files"]["recomp/native_seven.c"],
+            _sha256((ROOT / "recomp/native_seven.c").read_bytes()),
+        )
+
+
+class ActiveSaveTests(unittest.TestCase):
     _captures_ready = False
 
     @classmethod
@@ -148,7 +206,7 @@ class ProductR50YoshiStartTests(unittest.TestCase):
         if cls._captures_ready:
             return
         if not BINARY.is_file() or not ROM_PATH.is_file():
-            raise unittest.SkipTest("demo11-native-product-r50 binary or ROM not built yet")
+            raise unittest.SkipTest(f"{TARGET} binary or ROM not built yet")
 
         CAPTURE_ROOT.mkdir(parents=True, exist_ok=True)
 
@@ -253,7 +311,7 @@ class ProductR50YoshiStartTests(unittest.TestCase):
             "target": TARGET,
             "rom_sha256": _sha256(ROM_PATH.read_bytes()),
             "binary_sha256": _sha256(BINARY.read_bytes()),
-            "bmlg_sha256": r49.EXPECTED_BMLG_SHA,
+            "bmlg_sha256": _sha256((ROM_PATH.parent / "lang-r47-data.bin").read_bytes()),
             "sessions": [s1_meta, s2_meta, s3_meta, s4_meta],
         }
         (CAPTURE_ROOT / "receipt.json").write_text(
@@ -262,7 +320,8 @@ class ProductR50YoshiStartTests(unittest.TestCase):
         cls._captures_ready = True
 
     def _expected_ow_banners(self) -> tuple[bytes, bytes]:
-        bmlg = r49.build_data_pack()
+        bmlg = (ROM_PATH.parent / "lang-r47-data.bin").read_bytes()
+        self.assertEqual(_sha256(bmlg), "1fe91ec2d233cb300251461b93ca869fe3a6f5a641e32894f92e6c026a7cca3f")
         en_ow_off = struct.unpack_from("<H", bmlg, 0x1A)[0]
         banner_28 = bmlg[en_ow_off + 0x28 * 19 : en_ow_off + 0x29 * 19]
         banner_29 = bmlg[en_ow_off + 0x29 * 19 : en_ow_off + 0x2A * 19]
@@ -287,59 +346,6 @@ class ProductR50YoshiStartTests(unittest.TestCase):
             # Initial Overworld HUD draw clears trailing columns 28-29 to 0x38FE, leaving the 17-tile name intact.
             self.assertEqual(tiles[:17], expected[:17], f"{label}: expected 17-tile banner prefix")
             self.assertNotEqual(tiles[:17], other[:17], f"{label}: unexpected banner prefix match")
-
-    def test_a_recipe_rom_diff_and_runtime_hook_removed(self) -> None:
-        native_seven_src = (ROOT / "recomp/native_seven.c").read_text(encoding="utf-8")
-        self.assertNotIn("bm_yoshi_start_override", native_seven_src)
-        self.assertNotIn("BM_YOSHI_START", native_seven_src)
-
-        r49_cfg = json.loads((ROOT / "config/restorations/demo11-native-product-r49.json").read_text())
-        r50_cfg = json.loads((ROOT / "config/restorations/demo11-native-product-r50.json").read_text())
-        self.assertEqual(r50_cfg["id"], TARGET)
-        self.assertEqual(r50_cfg["parent_restoration"], "demo11-native-product-r49")
-        self.assertEqual(r50_cfg["base_restoration"], "demo11-native-product-r49")
-        self.assertEqual(r50_cfg["output"], {"size": 4194304, "sha256": EXPECTED_R50_ROM_SHA})
-        self.assertEqual(
-            r50_cfg["native_sprite_gap"]["extra_packs"],
-            r49_cfg["native_sprite_gap"]["extra_packs"],
-        )
-        self.assertEqual(len(r50_cfg["code_patches"]), 4)
-        self.assertEqual(
-            [p["address"] for p in r50_cfg["code_patches"]],
-            ["001EF6", "001EFA", "001EFE", "001F02"],
-        )
-
-        r49_sym = (ROOT / "recomp/targets/demo11-native-product-r49/symbols.toml").read_text()
-        r50_sym = (ROOT / "recomp/targets/demo11-native-product-r50/symbols.toml").read_text()
-        self.assertEqual(r50_sym.replace("Product R50", "Product R49", 1), r49_sym)
-
-        packs = build_smw_delta.collect_target_packs(TARGET)
-        self.assertEqual(len(packs), 71)
-        self.assertEqual(len({p["variable"] for p in packs}), 71)
-
-        r49_rom_path = ROOT / "local/restoration/demo11-native-product-r49/rom.sfc"
-        demo7_rom_path = ROOT / "local/content-versions/demo7/rom.sfc"
-        if not r49_rom_path.is_file() or not ROM_PATH.is_file() or not demo7_rom_path.is_file():
-            self.skipTest("local restoration or demo7 ROM files not present")
-
-        r49_rom = r49_rom_path.read_bytes()
-        r50_rom = ROM_PATH.read_bytes()
-        demo7_rom = demo7_rom_path.read_bytes()
-        self.assertEqual(_sha256(r49_rom), R49_SHA)
-        self.assertEqual(_sha256(r50_rom), EXPECTED_R50_ROM_SHA)
-        self.assertEqual(_sha256(demo7_rom), DEMO7_SHA)
-
-        diffs = [i for i in range(len(r49_rom)) if r49_rom[i] != r50_rom[i]]
-        self.assertEqual(diffs, [0x1EF6, 0x1EFA, 0x1EFE, 0x1F02])
-        self.assertEqual(r50_rom[0x1EF0:0x1F06], demo7_rom[0x1EF0:0x1F06])
-
-        manifest_path = ROOT / "local/restoration" / TARGET / "input-manifest.json"
-        self.assertTrue(manifest_path.is_file())
-        input_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-        self.assertEqual(
-            input_manifest["content"]["files"]["recomp/native_seven.c"],
-            _sha256((ROOT / "recomp/native_seven.c").read_bytes()),
-        )
 
     def test_b_new_save_initial_position_and_hud_banner(self) -> None:
         self._ensure_captures()

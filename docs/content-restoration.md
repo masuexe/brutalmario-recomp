@@ -12,10 +12,32 @@ When code or data is missing, agents prioritize referencing the newest available
 and only reference code from these official demos. Note that `cheap_demo` is the last
 version that contains all custom sprite code.
 
+## Active product inputs
+
+The [default workflow](../README.md#build-and-test) reconstructs the current
+assets from the US base and a reviewed BMPT file. Keep one copy of the patch
+outside the build and release directories. It is a required input when
+starting from scratch. It cannot be regenerated from the US base alone.
+
+For non-default paths, supply the same `--base-rom PATH --patch PATH` to
+`tools/native_preflight.py --stage prepare` and `tools/prepare_product.py`.
+The preflight also accepts `--json`. The base digest covers the headerless
+body. Preparation checks the patch digest before decoding, verifies the
+complete file list, sizes and hashes against the active recipe, and checks
+the symbol map and cartridge source. It stages a new directory only after
+validation. An identical target can be reused. A conflicting or partial
+target requires an isolated workspace.
+
+The active suite checks the built Linux host and uses temporary save
+profiles. It covers title and map language, room 116 graphics, new games,
+save reloads, submap music uploads, display modes, mods, assisted room 0FF
+entry and the delta round trip. Some probes use forced transfers. Listening
+quality and unassisted completion remain separate checks.
+
 ## Preparing products r47 through r52
 
-Use [the build guide](../README.md#build-and-test) for the default r51 to r52
-step. Each command also accepts a target and an already prepared ancestor.
+Historical replay remains available through `--from-target`. To prepare
+r52 from r51 explicitly, pass `--from-target demo11-native-product-r51`.
 The following example produces r47 through r52 in a fresh workspace.
 
 ```sh
@@ -26,8 +48,9 @@ python3 tools/native_preflight.py --stage prepare --from-target "$base" --target
 ```
 
 Append `--json` to the preflight command for the ordered steps, input
-paths and hashes. Without `--from-target`, only the selected revision runs.
-The six older `prepare_product_rNN.py` commands still run individual steps.
+paths and hashes. The six `prepare_product_rNN.py` compatibility commands still run individual
+historical steps, including the r51 to r52 replay. A non-active target
+without `--from-target` uses its immediate parent.
 Keep historical receipts in place. A different existing output or receipt
 requires an isolated destination.
 
@@ -46,6 +69,14 @@ recipes and symbol maps unchanged.
 | r50 | Verify initial save data against Demo 7. |
 | r51 | Verify both [Overworld music tables](demo11-overworld-music.md#product-integration-in-r51) against demoOnly1. |
 | r52 | Enable native enhancements while retaining the r51 ROM and packs. |
+
+### Optional archive checks
+
+Run `python3 tools/native_preflight.py --stage recipes` to check the full
+registry and `--stage history` to hash the ROM ancestry. The complete
+`python3 -m unittest discover -s tests -v` suite also exercises old builds,
+reports, captures and reference images. Keep these fixtures available for
+archive work. The active build and test commands operate independently.
 
 ## Priorities
 
@@ -2566,3 +2597,26 @@ The four changed bytes were confined to two PE timestamps. Both ZIPs
 passed headless startup, frame-60 comparisons and save backup checks.
 The run started with r46 packs and existing external modules. Earlier
 revisions and complete gameplay remain outside this check.
+
+## Independent r52 build on 2026-12-22
+
+A clean workspace with only the r52 restoration recipe and target symbol
+map, no historical preparation scripts and no external module directories
+reproduced all 72 files and the input receipt from the previous range replay.
+The input patch and rebuilt delta both hash to
+`aa601abad2e43cb1b77fac68c837b9e9b033b6c02b39bdea0b7b9a74e748ccfa`.
+The US base hashes to
+`0838e531fe22c077528febe14cb3ff7c492f1f5fa8de354192bdff7137c27f5b`.
+
+The ROM, Linux binary and frame-60 script match the preceding checks.
+The Windows binary hashes to
+`8ad7ff7b2fb772d7ebf771265402f9132e316a1dac761cdf6fcb58f3bde5249e`.
+Compared with the preceding Windows build, two functions changed order.
+Their 160 instructions matched after accounting for relocation. Other
+differences were confined to the associated calls, unwind table and
+timestamps. Cross-platform qualification matched seven binary and five
+normalized text dumps. Both extracted ZIPs passed startup and backup checks. Windows
+packaging used the prebuilt SDL3 dependency under
+`local/build-windows/demo11-native-product/_deps/`. No older game binary
+was required. This reproduces release assets and builds the native host.
+The historical recipes remain necessary to trace individual donor edits.
