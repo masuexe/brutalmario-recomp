@@ -37,7 +37,7 @@ the practice tree under `saves/`. Use each profile record's `path` to locate
 the saved bytes. Keep the matching packs, patches and source inputs separately.
 
 Use the [active preparation workflow](content-restoration.md#active-product-inputs)
-for the current product. Older targets may require a [historical replay](content-restoration.md#preparing-products-r44-through-r52).
+for the current product. Older targets may require a [historical replay](content-restoration.md#preparing-products-r42-through-r52).
 Before archiving, retain accepted baselines and check for tests that read
 the old host or receipt. Preserve the original layout in the archive.
 Restore into an isolated workspace, verify the identities and run the

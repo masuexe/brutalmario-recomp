@@ -1,5 +1,3 @@
-import hashlib
-import json
 import sys
 import unittest
 from pathlib import Path
@@ -8,97 +6,31 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 
 from capture_fixtures import capture_dir
-import prepare_sprite_module as psm
-from restore_star_world_1 import lorom
+from sprite_fixtures import SpriteChecks
 
-BOSS_ROM = ROOT / "local/content-versions/boss/rom.sfc"
-R42_ROM = ROOT / "local/restoration/demo11-native-product-r42/rom.sfc"
 R43_ROM = ROOT / "local/restoration/demo11-native-product-r43/rom.sfc"
 
 
-class TestSprite6A8CBossUpgrade(unittest.TestCase):
+class TestSprite6A8CBossUpgrade(SpriteChecks, unittest.TestCase):
     def test_sprite6a_boss_module_manifest_and_audit(self):
-        manifest_path = ROOT / "config/native-content/sprite6a-boss-module.json"
-        self.assertTrue(manifest_path.is_file())
-        recipe = json.loads(manifest_path.read_text())
-        self.assertEqual(recipe["id"], "sprite6a-boss-module")
-        self.assertEqual(recipe["record"]["slot"], "6A")
-        self.assertEqual(recipe["record"]["raw"], "013610003bab18401dc21e65c21e0000")
-        self.assertEqual(recipe["record"]["native_raw"], "013610003bab18401dc28765c2870000")
-        self.assertEqual(recipe["code"]["source_address"], "1EC20E")
-        self.assertEqual(recipe["code"]["native_address"], "87C20E")
-        self.assertEqual(recipe["code"]["size"], 3385)
-
-        if BOSS_ROM.is_file() and R42_ROM.is_file():
-            donor = BOSS_ROM.read_bytes()
-            base = R42_ROM.read_bytes()
-            rec_info = psm.check_record(donor, recipe)
-            self.assertEqual(rec_info["slot"], "6A")
-            code, audit = psm.build_code(donor, base, recipe)
-            self.assertEqual(len(code), 3385)
-            self.assertEqual(
-                hashlib.sha256(code).hexdigest(),
-                recipe["code"]["adapted_sha256"],
-            )
-            self.assertEqual(
-                audit["outside_calls"],
-                [
-                    "00F5B7",
-                    "01802A",
-                    "0187A7",
-                    "01A7DC",
-                    "01AB99",
-                    "01B7B3",
-                    "02A9DE",
-                    "07F7D2",
-                    "27FAF4",
-                ],
-            )
+        self.check_module(
+            "sprite6a-boss-module", donor="boss", parent=42, slot="6A",
+            raw="013610003bab18401dc21e65c21e0000", native="013610003bab18401dc28765c2870000",
+            source="1EC20E", address="87C20E", size=3385,
+            calls="00F5B7 01802A 0187A7 01A7DC 01AB99 01B7B3 02A9DE 07F7D2 27FAF4",
+        )
 
     def test_sprite8c_boss_module_manifest_and_audit(self):
-        manifest_path = ROOT / "config/native-content/sprite8c-boss-module.json"
-        self.assertTrue(manifest_path.is_file())
-        recipe = json.loads(manifest_path.read_text())
-        self.assertEqual(recipe["id"], "sprite8c-boss-module")
-        self.assertEqual(recipe["record"]["slot"], "8C")
-        self.assertEqual(recipe["record"]["raw"], "013600003503194448ac1362ac130000")
-        self.assertEqual(recipe["record"]["native_raw"], "013600003503194448ac8862ac880000")
-        self.assertEqual(recipe["code"]["source_address"], "13AC37")
-        self.assertEqual(recipe["code"]["native_address"], "88AC37")
-        self.assertEqual(recipe["code"]["size"], 465)
-
-        if BOSS_ROM.is_file() and R42_ROM.is_file():
-            donor = BOSS_ROM.read_bytes()
-            base = R42_ROM.read_bytes()
-            rec_info = psm.check_record(donor, recipe)
-            self.assertEqual(rec_info["slot"], "8C")
-            code, audit = psm.build_code(donor, base, recipe)
-            self.assertEqual(len(code), 465)
-            self.assertEqual(
-                hashlib.sha256(code).hexdigest(),
-                recipe["code"]["adapted_sha256"],
-            )
-            self.assertEqual(
-                audit["outside_calls"],
-                ["01801A", "019138", "01A7DC", "01B7B3", "0285DF", "27FAF4"],
-            )
+        self.check_module(
+            "sprite8c-boss-module", donor="boss", parent=42, slot="8C",
+            raw="013600003503194448ac1362ac130000", native="013600003503194448ac8862ac880000",
+            source="13AC37", address="88AC37", size=465,
+            calls="01801A 019138 01A7DC 01B7B3 0285DF 27FAF4",
+        )
 
     def test_product_r43_recipe_and_rom_derivation(self):
-        cfg_path = ROOT / "config/restorations/demo11-native-product-r43.json"
-        self.assertTrue(cfg_path.is_file())
-        cfg = json.loads(cfg_path.read_text())
-        self.assertEqual(cfg["id"], "demo11-native-product-r43")
-        self.assertEqual(cfg["parent_restoration"], "demo11-native-product-r42")
-        self.assertIn(
-            "config/native-content/sprite6a-boss-module.json",
-            cfg["native_sprite_gap"]["manifests"],
-        )
-        self.assertIn(
-            "config/native-content/sprite8c-boss-module.json",
-            cfg["native_sprite_gap"]["manifests"],
-        )
-        self.assertEqual(
-            cfg["code_patches"],
+        self.check_records(
+            43, {0x6A: "sprite6a-boss-module", 0x8C: "sprite8c-boss-module"},
             [
                 {
                     "address": "188912",
@@ -114,20 +46,6 @@ class TestSprite6A8CBossUpgrade(unittest.TestCase):
                 },
             ],
         )
-
-        if R42_ROM.is_file() and R43_ROM.is_file():
-            r42_rom = R42_ROM.read_bytes()
-            r43_rom = R43_ROM.read_bytes()
-            self.assertEqual(hashlib.sha256(r43_rom).hexdigest(), cfg["output"]["sha256"])
-
-            expected = bytearray(r42_rom)
-            off_6a = lorom(0x318272) + 0x6A * 16
-            off_8c = lorom(0x318272) + 0x8C * 16
-            self.assertEqual(off_6a, 0x188912)
-            self.assertEqual(off_8c, 0x188B32)
-            expected[off_6a : off_6a + 16] = bytes.fromhex("013610003bab18401dc28765c2870000")
-            expected[off_8c : off_8c + 16] = bytes.fromhex("013600003503194448ac8862ac880000")
-            self.assertEqual(bytes(expected), r43_rom)
 
     def test_runtime_captures_for_r43_6a_8c_and_0a(self):
         cap_0d8 = capture_dir("r43-room0d8-sprite6a")

@@ -1,17 +1,18 @@
 #!/usr/bin/env python3
-"""Prepare one frozen product or a consecutive range from a verified parent."""
+"""Prepare one historical product or a consecutive range from a verified parent."""
 import json
 from pathlib import Path
 
 import audit_localization
 import native_runtime
 import native_sprite_gap
+import prepare_sprite_module
 import product_exgfx
 import product_intro
 import product_language as language
 from prepare_rom import verify
 from restoration_targets import RESTORATIONS
-from restore_star_world_1 import lorom, sha, write_verified
+from restore_star_world_1 import lorom, sha
 
 ROOT = Path(__file__).resolve().parents[1]
 PREFIX = "demo11-native-product-r"
@@ -20,12 +21,23 @@ R51_SHA = "be82cf49edd22a975fbce35ac7d570260494fc7812715fd2862f497504ce5948"
 # Before r47 there were no target-specific symbol maps. Pin the approved
 # recipes, including the patch metadata and external pack destinations.
 RECIPE_SHA = {
+    42: "b3181b78daea128f671b946c22e867814ed53eeb26d0f6befcdb5e638c0c770c",
+    43: "fb3e1d91e02c155ceff85dd2f8ff5327033b96575542050e090b39cd0f399087",
     44: "6b4561330ec47985c7fd94c2ae68d4ee3ea4a56223f79b8da074c06e2a4bb661",
     45: "e29efc4270b6940181e18439eb98a9e61d6dc60f5c37710722cdea49dc7d847a",
     46: "e41805dd4124d0093952cdbd51866023cf1fbc1b351aa0917173e133b8348c86",
 }
-PACK_COUNTS = {44: 66, 45: 67, 46: 69}
+# These additions copy unmodified programs. Pin the complete module recipes,
+# including the donor record, entry points and mapping.
+SPRITES = {
+    42: ("cheap-demo", ["0afac603125235109320d84ece55622051c227591dcb0e038c55e21b383624b4"]),
+    43: ("boss", ["e85fe7cbeddcc2cdfa8ced04430de22cabe06ae4860c4979c1959db8dcb1940d",
+                  "9c54812c2df0e140b4a173bb840f63de60429d9c5d3705a559d034b82d62d56f"]),
+}
+PACK_COUNTS = {42: 63, 43: 65, 44: 66, 45: 67, 46: 69}
 ROM_SHA = {
+    41: "220c00cbafab815a9ec194d250c6ba330dd580032c806caa46c06a21144d36d6",
+    42: "9f5403a46186d6f7415b98deb7a65646358c05837d77bb6c4d1836032329daa7",
     43: "8400f89dcc552170373548d1f10a6dd147df9e7c7622e1ecf3ceb6f0b8180dbd",
     44: "8014c789ac9bf9f79d2972f7100ae2c677d7f7489e49c87801dadd4340d4a69b",
     45: "d13003a1e9a7c0a473f97af885a0740cdb40539d2b10b30c4f5fa676de7611e2",
@@ -50,11 +62,11 @@ REFERENCES = {
 
 def revisions(target, from_target=None):
     end = TARGETS.get(target)
-    if end is None or end <= 43:
-        raise ValueError("product preparation supports r44 through r52")
+    if end is None or end <= 41:
+        raise ValueError("product preparation supports r42 through r52")
     base = end - 1 if from_target is None else TARGETS.get(from_target)
     if base is None or base >= end:
-        raise ValueError(f"expected a prepared parent from r43 through r{end-1}")
+        raise ValueError(f"expected a prepared parent from r41 through r{end-1}")
     return range(base + 1, end + 1)
 
 
@@ -76,27 +88,51 @@ def donor(name):
     return source, pin
 
 
+def encode(record):
+    return (json.dumps(record, indent=2) + "\n").encode()
+
+
 def check_recipe(version, cfg, parent, pairs):
     target, base = f"{PREFIX}{version}", f"{PREFIX}{version-1}"
     pin = {"size": 4194304, "sha256": ROM_SHA[version-1]}
+    # r42 and r43 retain the r22 ancestry pin. Their code_patches are
+    # incremental edits to the verified content parent, as are their packs.
+    ancestor = f"{PREFIX}22" if version in SPRITES else base
+    ancestor_pin = native_sprite_gap.settings(ancestor)[0]["output"] if ancestor != base else pin
     if (cfg["target"] != RESTORATIONS[target]["title"] or
-            cfg["base_restoration"] != base or cfg["parent_restoration"] != base or
-            cfg["base_output"] != pin or parent["output"] != pin or
+            cfg["base_restoration"] != ancestor or cfg["parent_restoration"] != base or
+            cfg["base_output"] != ancestor_pin or parent["output"] != pin or
             cfg["output"] != dict(pin, sha256=ROM_SHA[version]) or
             bool(cfg.get("native_enhancements")) != (version >= 52)):
         raise ValueError(f"{target}: unexpected parent, output or host settings")
     gap = cfg["native_sprite_gap"]
-    if (gap["manifests"] != parent["native_sprite_gap"]["manifests"] or
-            gap["frozen_manifests"] != [path for path, _ in pairs] or
-            cfg["native_sprite_graphics"] != parent["native_sprite_graphics"] or
+    previous = parent["native_sprite_gap"]
+    if (cfg["native_sprite_graphics"] != parent["native_sprite_graphics"] or
             cfg["music_region_pack"] != parent["music_region_pack"] or
             cfg["music_region_pack"]["pack_sha256"] != MUSIC_SHA):
         raise ValueError(f"{target}: frozen content changed")
+    if version in RECIPE_SHA and sha(encode(cfg)) != RECIPE_SHA[version]:
+        raise ValueError(f"{target}: reviewed recipe differs")
+    if version in SPRITES:
+        _, pins = SPRITES[version]
+        if (gap["manifests"][:-len(pins)] != previous["manifests"] or
+                gap["extra_packs"] != previous["extra_packs"] or
+                gap["frozen_manifests"] != previous["frozen_manifests"]):
+            raise ValueError(f"{target}: inherited sprite content differs")
+        additions = pairs[-len(pins):]
+        for (_, recipe), digest, patch in zip(additions, pins, cfg["code_patches"], strict=True):
+            record = recipe["record"]
+            offset = lorom(0x318272) + int(record["slot"], 16) * 16
+            if (sha(encode(recipe)) != digest or recipe["base_restoration"] != base or
+                    recipe["base_output"] != pin or patch["after"] != record["native_raw"] or
+                    int(patch["address"], 16) != offset):
+                raise ValueError(f"{target}: sprite recipe or record differs")
+        return
+    if (gap["manifests"] != previous["manifests"] or
+            gap["frozen_manifests"] != [path for path, _ in pairs]):
+        raise ValueError(f"{target}: frozen manifests differ")
     if version in RECIPE_SHA:
-        # r44 uses distinct wording for the two descriptions of its one patch.
-        if sha((json.dumps(cfg, indent=2) + "\n").encode()) != RECIPE_SHA[version]:
-            raise ValueError(f"{target}: reviewed recipe differs")
-        inherited = parent["native_sprite_gap"]["extra_packs"]
+        inherited = previous["extra_packs"]
         if gap["extra_packs"][:len(inherited)] != inherited:
             raise ValueError(f"{target}: inherited packs differ")
         return
@@ -107,7 +143,7 @@ def check_recipe(version, cfg, parent, pairs):
     ] or (cfg["output"] == pin and patches):
         raise ValueError(f"{target}: inconsistent patch records")
 
-    extras = parent["native_sprite_gap"]["extra_packs"]
+    extras = previous["extra_packs"]
     if version in language.PACKS:
         lang = language.PACKS[version]
         extras = [p for p in extras if p["variable"] not in (language.DATA_PACK_VAR, language.CODE_PACK_VAR)]
@@ -137,8 +173,8 @@ def check_recipe(version, cfg, parent, pairs):
 def preview_rom(version, cfg, rom, donors):
     """Verify the complete output and donor ranges before materializing any step."""
     target = cfg["id"]
-    for patch in cfg["native_sprite_gap"]["extra_patches"]:
-        offset = patch["offset"]
+    for patch in cfg["code_patches"]:
+        offset = int(patch["address"], 16)
         before, after = bytes.fromhex(patch["before"]), bytes.fromhex(patch["after"])
         if (not before or offset < 0 or len(before) != len(after) or
                 rom[offset:offset+len(before)] != before):
@@ -156,8 +192,18 @@ def preview_rom(version, cfg, rom, donors):
         raise ValueError(f"{target}: initial save data differs")
 
 
-def build_packs(version, gap, parent_rom, donors):
+def build_packs(version, gap, parent_rom, donors, modules):
     """Build only the modules introduced or replaced by this step."""
+    if version in SPRITES:
+        source = donors[SPRITES[version][0]]
+        blobs = []
+        for module in modules:
+            recipe = module["recipe"]
+            prepare_sprite_module.check_record(source, recipe)
+            code = recipe["code"]
+            start = lorom(int(code["source_address"], 16))
+            blobs.append(source[start:start + code["size"]])
+        return blobs
     if version in product_exgfx.STREAMS:
         return [product_exgfx.build_pack(version, parent_rom, donors, gap)]
     if version == 46:
@@ -177,6 +223,7 @@ class Preparation:
         self.inputs = {}
         self.outputs = {}
         self.modules = {}
+        self.copies = {}
         self.donor_names = {}
         for version in revisions(target, from_target):
             self.add_step(version)
@@ -199,7 +246,7 @@ class Preparation:
     def add_step(self, version):
         target, base = f"{PREFIX}{version}", f"{PREFIX}{version-1}"
         if native_runtime.provider(target) is not native_sprite_gap:
-            raise ValueError(f"{target}: expected a frozen sprite gap recipe")
+            raise ValueError(f"{target}: expected a sprite gap recipe")
         cfg, pairs = native_sprite_gap.settings(target)
         parent, _ = native_sprite_gap.settings(base)
         check_recipe(version, cfg, parent, pairs)
@@ -210,6 +257,13 @@ class Preparation:
 
         inherited = parent["native_sprite_gap"]["extra_packs"]
         modules = [p for p in cfg["native_sprite_gap"]["extra_packs"] if p not in inherited]
+        root = ROOT / "local/restoration"
+        if version in SPRITES:
+            name, pins = SPRITES[version]
+            self.require_donor(name)
+            by_file = {p["pack_file"]: p for p in packs}
+            modules = [dict(by_file[r["code"]["pack_file"]], source=root / target, recipe=r)
+                       for _, r in pairs[-len(pins):]]
         self.modules[version] = modules
         if modules and version != 49:  # r49 replaces both r47 language packs in place.
             occupied = {int(p["address"], 16) >> 16 for p in native_sprite_gap.packs(base)}
@@ -218,8 +272,7 @@ class Preparation:
                 if bank in occupied:
                     raise ValueError(f"{target}: native bank {bank:02X} already occupied")
                 occupied.add(bank)
-        root = ROOT / "local/restoration"
-        self.require("ROM", root / base / "rom.sfc", cfg["base_output"])
+        self.require("ROM", root / base / "rom.sfc", parent["output"])
         self.outputs[root / target / "rom.sfc"] = cfg["output"]
         if version in product_exgfx.STREAMS:
             for name in sorted({spec.donor for spec in product_exgfx.STREAMS[version]}):
@@ -232,71 +285,81 @@ class Preparation:
         if version in language.PACKS:
             self.require_donor("boss")
             self.require_donor("r46")
-        generated = {p["variable"] for p in modules}
+        generated = {p["variable"]: ROOT / p["source"] for p in modules}
         sources = {p["variable"]: ROOT / p["source"] for p in cfg["native_sprite_gap"]["extra_packs"]}
         for p in packs:
             variable = p["variable"]
-            directory = ROOT / p["source"] if "source" in p else sources.get(variable, root / base)
-            path = directory / p["pack_file"]
+            filename = p["pack_file"]
+            if Path(filename).name != filename or filename in ("", "..", "rom.sfc", "input-manifest.json"):
+                raise ValueError(f"{target}: invalid pack filename")
+            source = ROOT / p["source"] if "source" in p else sources.get(variable, root / base)
+            path = generated.get(variable, source) / filename
             if variable in generated:
                 self.outputs[path] = p
             else:
                 self.require(variable, path, p)
-            self.outputs[root / target / p["pack_file"]] = p
+            destination = root / target / filename
+            self.outputs[destination] = p
+            if destination != path:
+                self.copies[destination] = path
         self.steps.append((version, cfg))
 
     def validate(self):
-        """Replay patches and build language data in memory before any writes."""
-        donors = {}
+        """Resolve all files once, including intermediate ROMs, before any writes."""
+        data = {}
         for path, (label, pin) in self.inputs.items():
-            data = path.read_bytes()
-            verify(data, pin, f"{label} at {path}")
-            if path in self.donor_names:
-                donors[self.donor_names[path]] = data
-        for path, pin in self.outputs.items():
-            if path.is_symlink() or path.parent.is_symlink():
-                raise ValueError(f"refusing symlink at output {path}")
-            if path.exists():
-                verify(path.read_bytes(), pin, f"existing output at {path}")
-        base = self.steps[0][1]["base_restoration"]
-        rom = bytearray((ROOT / "local/restoration" / base / "rom.sfc").read_bytes())
-        generated = {}
+            data[path] = path.read_bytes()
+            verify(data[path], pin, f"{label} at {path}")
+        receipts = {}
         for version, cfg in self.steps:
             target = cfg["id"]
-            identity = native_sprite_gap.identity(target)
-            receipt = ROOT / "local/restoration" / target / "input-manifest.json"
-            if receipt.is_symlink():
-                raise ValueError(f"refusing symlink at receipt {receipt}")
-            if receipt.exists():
-                # Frozen recipes have no newly prepared sprite modules. Mirror
-                # the receipt comparison in native_sprite_gap before any writes.
-                receipts = {}
-                for directory in native_sprite_gap.module_dirs(target):
-                    source = directory / "preparation-receipt.json"
-                    if source.is_file():
-                        receipts[str(directory.relative_to(ROOT))] = sha(source.read_bytes())
-                expected = dict(config=cfg, content=identity, module_receipt_sha256=receipts)
-                if receipt.read_bytes() != (json.dumps(expected, indent=2) + "\n").encode():
-                    raise ValueError(f"historical receipt differs at {receipt}, use a fresh workspace")
-            blobs = build_packs(version, cfg["native_sprite_gap"], rom, donors)
+            directory = ROOT / "local/restoration" / target
+            rom = bytearray(data[directory.parent / cfg["parent_restoration"] / "rom.sfc"])
+            donors = {name: data[path] for path, name in self.donor_names.items() if path in data}
+            blobs = build_packs(version, cfg["native_sprite_gap"], rom, donors, self.modules[version])
             for module, blob in zip(self.modules[version], blobs, strict=True):
-                generated[ROOT / module["source"] / module["pack_file"]] = blob
+                data[ROOT / module["source"] / module["pack_file"]] = blob
             preview_rom(version, cfg, rom, donors)
-            if version == 46:
-                donors["r46"] = bytes(rom)
-        for path, data in generated.items():
-            verify(data, self.outputs[path], str(path))
-        return generated
+            data[directory / "rom.sfc"] = bytes(rom)
+            receipts[directory / "input-manifest.json"] = receipt_bytes(cfg)
+
+        for path, source in self.copies.items():
+            data[path] = data[source]
+        files = {}
+        for path, pin in self.outputs.items():
+            verify(data[path], pin, str(path))
+            files[path] = data[path]
+        files.update(receipts)
+        for path, blob in files.items():
+            if path.is_symlink() or path.parent.is_symlink():
+                raise ValueError(f"refusing symlink at output {path}")
+            if path.parent.exists() and not path.parent.is_dir():
+                raise ValueError(f"invalid output directory at {path.parent}")
+            if path.exists() and (not path.is_file() or path.read_bytes() != blob):
+                label = "historical receipt" if path in receipts else "existing output"
+                raise ValueError(f"{label} differs at {path}, use a fresh workspace")
+        return files
 
     def prepare(self):
         for path, data in self.validate().items():
+            if path.exists():
+                continue
             path.parent.mkdir(parents=True, exist_ok=True)
-            write_verified(path, data)
+            with path.open("xb") as out:
+                out.write(data)
         for _, cfg in self.steps:
             target = cfg["id"]
-            native_sprite_gap.prepare(target)
-            root = ROOT / "local/restoration"
-            music = cfg["music_region_pack"]["pack_file"]
-            write_verified(root / target / music, (root / cfg["base_restoration"] / music).read_bytes())
             count = sum(1 for _ in native_runtime.verified_product_packs(target))
             print(f"Prepared {target}: rom_sha256={cfg['output']['sha256']}, packs={count}")
+
+
+def receipt_bytes(cfg):
+    """Preserve the native sprite gap receipt format for historical targets."""
+    target = cfg["id"]
+    receipts = {}
+    for directory in native_sprite_gap.module_dirs(target):
+        source = directory / "preparation-receipt.json"
+        if source.is_file():
+            receipts[str(directory.relative_to(ROOT))] = sha(source.read_bytes())
+    return encode(dict(config=cfg, content=native_sprite_gap.identity(target),
+                       module_receipt_sha256=receipts))

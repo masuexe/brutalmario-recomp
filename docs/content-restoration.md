@@ -35,14 +35,14 @@ entry and the delta round trip. It also checks the all-levels cheat and the
 Special Zone warp on temporary profiles. Listening quality and unassisted
 completion remain separate checks.
 
-## Preparing products r44 through r52
+## Preparing products r42 through r52
 
 Historical replay remains available through `--from-target`. To prepare
 r52 from r51 explicitly, pass `--from-target demo11-native-product-r51`.
-The following example produces r44 through r52 from a prepared r43 in a fresh workspace.
+The following example produces r42 through r52 from a prepared r41 in a fresh workspace.
 
 ```sh
-base=demo11-native-product-r43
+base=demo11-native-product-r41
 target=demo11-native-product-r52
 python3 tools/native_preflight.py --stage prepare --from-target "$base" --target "$target" &&
   python3 tools/prepare_product.py --from-target "$base" --target "$target"
@@ -50,7 +50,7 @@ python3 tools/native_preflight.py --stage prepare --from-target "$base" --target
 
 Append `--json` to the preflight command for the ordered steps, input
 paths and hashes. Use the same command for a single historical step.
-For r44 through r51, pass just the target to select its immediate parent.
+For r42 through r51, pass just the target to select its content parent.
 For r52, specify r51 explicitly so the command selects historical replay.
 
 ```sh
@@ -61,21 +61,30 @@ python3 tools/prepare_product.py --target demo11-native-product-r52 --from-targe
 Keep historical receipts in place. A different existing output or receipt
 requires an isolated destination.
 
-Starting from r43 requires 70 local inputs plus the tracked sources and
-pinned upstream cartridge code. The inputs are the r43 ROM, 65 packs
+Starting from r41 requires 67 local inputs plus the tracked sources and
+pinned upstream cartridge code. The inputs are the r41 ROM, 62 packs
 and four official donor images (demoOnly1, Boss, cheap_demo and Demo 7).
 The preflight lists the exact sources. If a donor is absent under
 `local/content-versions/<name>/rom.sfc`, the same pinned image can be read
 from `local/roms/<name>.sfc`. A mismatched primary image fails validation.
 
-The preparation tool checks every step before writing outputs. It uses
-the reviewed recipes in Git and leaves them and the symbol maps unchanged.
+The r42 and r43 recipes record r22 as their common ROM ancestor.
+Historical replay checks that pin against the r22 recipe, then applies
+each sprite record patch to its verified content parent (r41 and r42,
+respectively). It needs no r22 image. The separate `--stage history`
+audit still follows the declared ROM ancestry and checks those images.
+
+The preparation tool checks every step in memory before writing outputs.
+Repeated runs leave matching files untouched. Starting at r43 still
+requires 70 inputs. The tool leaves tracked recipes and symbol maps unchanged.
 The language steps retain the verified r46 graphics in memory when the
 same run builds r46. A replay starting at r47 or r48 needs a separate r46
 ROM for the r49 language update. Starting at r46 still uses 73 inputs.
 
 | Step | Additional work |
 | --- | --- |
+| r42 | Install sprite 0A from cheap_demo for room 081 in bank 86. |
+| r43 | Install the Boss programs for sprites 6A and 8C in banks 87 and 88. |
 | r44 | Restore the 16 missing tiles in ExGFX 1B2 from demoOnly1. |
 | r45 | Verify eight ExGFX replacements, including five sets of tile additions and two missing pointers. |
 | r46 | Build the room 1C5 intro data and DMA routines. Check the song remapping and both language graphics. |
