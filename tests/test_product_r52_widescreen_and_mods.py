@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify demo11-native-product-r52 native 16:9 widescreen and SNESRecomp mod runtime."""
+"""Verify active native 16:9 widescreen and SNESRecomp mod runtime."""
 import hashlib
 import json
 import os
@@ -17,13 +17,14 @@ if str(ROOT / "tools") not in sys.path:
     sys.path.insert(0, str(ROOT / "tools"))
 
 import native_sprite_gap
+from restoration_targets import ACTIVE_PRODUCT, RESTORATIONS
 import play_native_cheats
 
-TARGET = "demo11-native-product-r52"
-BINARY = ROOT / "local/build" / TARGET / "BrutalMarioDemo11ProductR52SNESRecomp"
+TARGET = ACTIVE_PRODUCT
+BINARY = ROOT / "local/build" / TARGET / RESTORATIONS[TARGET]["binary"]
 MODS_STAGE_SRC = ROOT / "local/build" / TARGET / "mods/preloaded"
 ROM_PATH = ROOT / "local/restoration" / TARGET / "rom.sfc"
-CAPTURE_ROOT = ROOT / "local/captures" / f"r52-widescreen-mods-verify-{uuid.uuid4().hex[:12]}"
+CAPTURE_ROOT = ROOT / "local/captures" / f"{TARGET}-widescreen-mods-verify-{uuid.uuid4().hex[:12]}"
 REPORTS_DIR = CAPTURE_ROOT / "reports"
 
 # Boot -> Title -> File Select -> skip 4-scene intro -> Overworld -> walk left to 1-1 -> enter 1-1 -> run right
@@ -217,7 +218,7 @@ class ProductR52WidescreenAndModsTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         if not BINARY.is_file():
-            raise unittest.SkipTest(f"Missing r52 binary at {BINARY}")
+            raise unittest.SkipTest(f"Missing active binary at {BINARY}")
 
     def test_01_stock_default_is_256x224_zero_regression(self) -> None:
         proc, sdir = _run_session(CAPTURE_ROOT / "stock_default", SHORT_TITLE_SCRIPT)
@@ -244,7 +245,7 @@ class ProductR52WidescreenAndModsTest(unittest.TestCase):
             w, h, raw = _find_presented_bmp(sdir, tag)
             self.assertEqual((w, h), (400, 224), f"{tag} presented size mismatch")
             frames[tag] = raw
-            _write_png_from_bgra(REPORTS_DIR / f"r52-ws-{tag}.png", raw, 400, 224)
+            _write_png_from_bgra(REPORTS_DIR / f"{TARGET}-ws-{tag}.png", raw, 400, 224)
 
         # 1. Title, intro cutscene 0x1C5, and framed Overworld (mode 0x0E) must be cleanly centered 4:3.
         for centered_tag in ("title", "intro1c5", "overworld"):

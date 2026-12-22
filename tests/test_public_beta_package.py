@@ -450,26 +450,27 @@ class PublicBetaPackageTests(unittest.TestCase):
         for p in packs:
             self.assertEqual(decoded[p["rel_path"]], p["source_path"].read_bytes())
 
-    def test_r52_delta_patch_roundtrip_and_manifest(self):
-        r52_rom_path = ROOT / "local/restoration/demo11-native-product-r52/rom.sfc"
-        if not r52_rom_path.is_file():
-            self.skipTest("demo11-native-product-r52 restoration files not present")
+    def test_active_delta_patch_roundtrip_and_manifest(self):
+        from restoration_targets import ACTIVE_PRODUCT
+        rom_path = ROOT / "local/restoration" / ACTIVE_PRODUCT / "rom.sfc"
+        if not rom_path.is_file():
+            self.skipTest("active restoration files not present")
 
         import package_public_beta as ppb
 
-        packs = delta.collect_target_packs("demo11-native-product-r52")
+        packs = delta.collect_target_packs(ACTIVE_PRODUCT)
         self.assertEqual(len(packs), 71)
-        manifest_text = ppb.format_manifest_text("demo11-native-product-r52")
+        manifest_text = ppb.format_manifest_text(ACTIVE_PRODUCT)
         lines = [ln for ln in manifest_text.splitlines() if ln and not ln.startswith("#")]
         self.assertEqual(len(lines), 72)
-        r52_rom = r52_rom_path.read_bytes()
-        r52_sha = hashlib.sha256(r52_rom).hexdigest()
+        rom = rom_path.read_bytes()
+        rom_sha = hashlib.sha256(rom).hexdigest()
         self.assertEqual(
-            r52_sha,
+            rom_sha,
             "be82cf49edd22a975fbce35ac7d570260494fc7812715fd2862f497504ce5948",
         )
-        readme = ppb.format_readme("demo11-native-product-r52")
-        self.assertIn("demo11-native-product-r52", readme)
+        readme = ppb.format_readme(ACTIVE_PRODUCT)
+        self.assertIn(ACTIVE_PRODUCT, readme)
         self.assertIn("widescreen", readme)
         self.assertIn("mods/preloaded/packages/", readme)
 
@@ -481,10 +482,10 @@ class PublicBetaPackageTests(unittest.TestCase):
         if base_rom is None:
             self.skipTest("US Super Mario World base ROM not present for live BMPT roundtrip")
 
-        patch_bytes, stats = delta.build_patch_bytes("demo11-native-product-r52", base_rom)
+        patch_bytes, stats = delta.build_patch_bytes(ACTIVE_PRODUCT, base_rom)
         self.assertEqual(stats["file_count"], len({p["rel_path"] for p in packs}) + 1)
         decoded = delta.apply_patch_bytes(base_rom.read_bytes(), patch_bytes)
-        self.assertEqual(decoded["data/rom.sfc"], r52_rom)
+        self.assertEqual(decoded["data/rom.sfc"], rom)
         for p in packs:
             self.assertEqual(decoded[p["rel_path"]], p["source_path"].read_bytes())
 

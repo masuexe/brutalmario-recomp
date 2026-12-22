@@ -16,7 +16,7 @@ import build_smw_delta
 import native_preflight as audit
 import native_runtime
 import play_windows_target
-import prepare_product as product
+import product_history as product
 from restore_star_world_1 import lorom
 
 
@@ -122,7 +122,7 @@ class NativeInputTests(unittest.TestCase):
             with patch.object(audit, 'ROOT', root), patch.object(audit, 'catalog', return_value={R52: {}}), \
                  patch.object(product, 'Preparation') as plan:
                 plan.return_value.inputs = {missing: ('absent', pin), wrong: ('altered', pin)}
-                issues = audit.inspect(R52, 'prepare')['issues']
+                issues = audit.inspect(R52, 'prepare', R51)['issues']
                 plan.return_value.validate.assert_not_called()
             self.assertEqual(len(issues), 2)
             self.assertIn('missing.bin', issues[0])

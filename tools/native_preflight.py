@@ -60,24 +60,32 @@ def catalog():
     return recipes
 
 
-def inspect(target, stage, from_target=None):
+def inspect(target, stage, from_target=None, base_rom=None, patch=None):
     if from_target is not None and stage != "prepare":
         raise ValueError("--from-target requires --stage prepare")
-    recipes = catalog()
-    if target not in recipes:
+    if stage != "prepare" and (base_rom is not None or patch is not None):
+        raise ValueError("--base-rom and --patch require --stage prepare")
+    if target not in RESTORATIONS:
         raise ValueError(f"unknown restoration {target}")
-    chain = lineage(recipes, target)
-    cfg = recipes[target]
     issues = []
     files = []
-    report = dict(target=target, stage=stage, recipes=len(recipes), rom_chain=chain,
-                  content_parent=cfg.get("parent_restoration"), files=files, issues=issues)
+    report = dict(target=target, stage=stage, files=files, issues=issues)
+    if stage in ("history", "recipes"):
+        recipes = catalog()
+        chain = lineage(recipes, target)
+        report.update(recipes=len(recipes), rom_chain=chain,
+                      content_parent=recipes[target].get("parent_restoration"))
 
-    def check(label, path, pin):
-        relative = str(path.relative_to(ROOT))
+    def check(label, path, pin, *, base=False):
+        relative = str(path.relative_to(ROOT) if path.is_relative_to(ROOT) else path)
         files.append(dict(label=label, path=relative, size=pin["size"], sha256=pin["sha256"]))
         if not path.is_file():
             issues.append(f"{label}: missing {relative}")
+        elif base:
+            try:
+                prepare_product.delta.normalize_base_rom(path.read_bytes())
+            except ValueError as exc:
+                issues.append(f"{label}: {relative}: {exc}")
         elif path.stat().st_size != pin["size"] or native_build.digest(path) != pin["sha256"]:
             issues.append(f"{label}: size or SHA-256 mismatch at {relative}")
 
@@ -91,13 +99,16 @@ def inspect(target, stage, from_target=None):
         for name in chain:
             check(name, ROOT / "local/restoration" / name / "rom.sfc", recipes[name]["output"])
     elif stage == "prepare":
-        plan = prepare_product.Preparation(target, from_target)
-        report["steps"] = [cfg["id"] for _, cfg in plan.steps]
+        plan = prepare_product.plan(target, from_target, base_rom, patch)
+        active = isinstance(plan, prepare_product.ActivePreparation)
+        report["source"] = "BMPT" if active else "history"
+        report["steps"] = [target] if active else [cfg["id"] for _, cfg in plan.steps]
         for path, (label, pin) in plan.inputs.items():
-            check(label, path, pin)
+            check(label, path, pin, base=active and path == plan.base)
         if not issues:
             attempt("product preparation", plan.validate)
     elif stage == "build":
+        cfg = json.loads((ROOT / "config/restorations" / f"{target}.json").read_text())
         directory = ROOT / "local/restoration" / target
         rom = directory / "rom.sfc"
         check("ROM", rom, cfg["output"])
@@ -129,11 +140,11 @@ def main():
     add_product_target(parser)
     parser.add_argument("--stage", choices=("recipes", "history", "prepare", "build"), default="build",
                         help="check the catalog, historical ROMs, r47-r52 preparation sources or staged Linux build inputs")
-    parser.add_argument("--from-target", help="prepared ancestor for a multi-step preparation check")
+    prepare_product.add_input_options(parser)
     parser.add_argument("--json", action="store_true", help="include exact paths and expected input identities")
     args = parser.parse_args()
     try:
-        report = inspect(args.target, args.stage, args.from_target)
+        report = inspect(args.target, args.stage, args.from_target, args.base_rom, args.patch)
     except (KeyError, OSError, ValueError) as exc:
         report = dict(target=args.target, stage=args.stage, issues=[str(exc)])
     if args.json:
@@ -142,9 +153,12 @@ def main():
         if "recipes" in report:
             print(f"{args.target} {args.stage}: {report['recipes']} recipes, "
                   f"{len(report['rom_chain'])} ROMs in lineage, {len(report['files'])} pinned inputs checked")
+        elif "files" in report:
+            source = report.get("source", "staged")
+            print(f"{args.target} {args.stage} ({source}): {len(report['files'])} pinned inputs checked")
         for issue in report["issues"]:
             print(issue, file=sys.stderr)
-        if report["issues"] and prepare_product.TARGETS.get(args.target, 0) >= 47 and args.stage == "build":
+        if report["issues"] and args.target == ACTIVE_PRODUCT and args.stage == "build":
             print("For missing assets, check --stage prepare before running tools/prepare_product.py",
                   file=sys.stderr)
     return int(bool(report["issues"]))

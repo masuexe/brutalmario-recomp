@@ -7,7 +7,7 @@ TARGET = "demo11-native-product-r52"
 
 
 def prepare():
-    prepare_target(TARGET)
+    prepare_target(TARGET, from_target="demo11-native-product-r51")
 
 
 if __name__ == "__main__":

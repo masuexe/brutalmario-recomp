@@ -25,19 +25,17 @@ Special Zone options back up an existing save before starting.
 ## Build and test
 
 Use Python 3.12 and the [pinned M1 toolchain](docs/m1.md#pinned-inputs-and-tools).
-The repository excludes ROMs, original patches, external modules and upstream
-checkouts. Start with a read-only check for the stage you need.
+Provide these two inputs for the active product. The default paths are
+relative to the repository root. Both files stay outside Git.
 
-| Command | What it checks |
+| Input | Default path |
 | --- | --- |
-| `python3 tools/native_preflight.py --stage recipes` | Registered targets, recipe links and music manifests. Works without local game files. |
-| `python3 tools/native_preflight.py --stage prepare` | Inputs, patches and existing outputs for r52 from r51 by default |
-| `python3 tools/native_preflight.py` | Staged ROM and packs, upstream pins, runtime patches, tools and generated sources for an incremental build |
-| `python3 tools/native_preflight.py --stage history` | Every local ROM along the selected base chain. This optional audit is independent of the build. |
+| Your unmodified US SMW ROM, optionally with a 512-byte copier header | `../roms/Super Mario World (U) [!].smc` |
+| `patch/brutalmario.bmpatch` from either r52 Public Beta ZIP | `local/inputs/active/brutalmario.bmpatch` |
 
-Append `--json` for expected paths and hashes. A failed check returns a nonzero
-status. Use the preparation block in a new workspace with the verified
-inputs. The scaffold step requires a fresh experiment directory.
+With the upstream checkouts in place, run this once in a fresh workspace.
+Preparation checks the [release pins](config/products/active.json) and
+stages the ROM and 71 packs. It needs no earlier product directories.
 
 ```sh
 target=demo11-native-product-r52
@@ -47,16 +45,17 @@ python3 tools/native_preflight.py --stage prepare &&
   python3 tools/m1.py --target "$target" generate
 ```
 
-To [rebuild a range from r46 or later](docs/content-restoration.md#preparing-products-r47-through-r52),
-pass the same `--from-target` and `--target` to both preparation commands.
-
-For an existing generated build, start here.
+For an existing generated build, start here. The active suite fails if a
+required test skips. Keep both inputs at the default paths for this suite.
 
 ```sh
 python3 tools/native_preflight.py &&
-  python3 tools/m1.py --target demo11-native-product-r52 build
-python3 -m unittest discover -s tests -v
+  python3 tools/m1.py --target demo11-native-product-r52 build &&
+  python3 tests/active_suite.py
 ```
+
+See [release inputs and historical replay](docs/content-restoration.md#active-product-inputs)
+for other input paths, the optional archive audit and older recipes.
 
 To create both ROM-free ZIPs from WSL with MSVC and the Windows SDL3
 dependency available, run `python3 tools/package_public_beta.py`. Use a

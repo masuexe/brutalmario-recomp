@@ -17,6 +17,7 @@ if str(ROOT / "tools") not in sys.path:
 import build_smw_delta
 import package_public_beta as ppb
 import native_sprite_gap
+from restoration_targets import ACTIVE_PRODUCT, RESTORATIONS
 from restore_star_world_1 import graphics_pointer, lorom, lz2
 
 R47_SHA = "2123f5e3415364d3a5def92b8ac3ab1f581ec68f0cf6469ffda12f4a9da80b0a"
@@ -51,10 +52,10 @@ FAST_BOOT_TO_OVERWORLD = (
 
 
 def _run_room_capture(binary: Path, rom: Path, room: int, *, set_complete_flag: bool) -> dict[str, dict[str, bytes]]:
-    """Boot the r48 binary, optionally set $1EA2..$1F01 = $9F, warp to `room`, and dump f1/f2."""
+    """Boot the active binary, optionally set $1EA2..$1F01 = $9F, warp to `room`, and dump f1/f2."""
     env = os.environ.copy()
     env.update(SDL_VIDEODRIVER="dummy", SDL_AUDIODRIVER="dummy", SNESRECOMP_REWIND="0")
-    native_sprite_gap.environment("demo11-native-product-r48", env)
+    native_sprite_gap.environment(ACTIVE_PRODUCT, env)
 
     with tempfile.TemporaryDirectory(prefix=f"bm-r48-room{room:03x}-") as tmp:
         tp = Path(tmp)
@@ -199,11 +200,13 @@ class Room116CountdownGfxTests(unittest.TestCase):
         self.assertEqual(len(packs), 71)
         self.assertEqual(len({p["variable"] for p in packs}), 71)
 
+
+class ActiveRoom116Tests(unittest.TestCase):
     def test_static_room_audit_room116_and_512_room_matrix(self):
-        r48_rom_path = ROOT / "local/restoration/demo11-native-product-r48/rom.sfc"
-        if not r48_rom_path.is_file():
-            self.skipTest("demo11-native-product-r48 ROM not present")
-        rom = r48_rom_path.read_bytes()
+        rom_path = ROOT / "local/restoration" / ACTIVE_PRODUCT / "rom.sfc"
+        if not rom_path.is_file():
+            self.skipTest("active product ROM not present")
+        rom = rom_path.read_bytes()
 
         # Verify all 16 vanilla sprite sets at $00:A8C3 have SP2 (+1) == 0x01.
         a8c3 = lorom(0x00A8C3)
@@ -253,10 +256,10 @@ class Room116CountdownGfxTests(unittest.TestCase):
         self.assertEqual(len(set(non01_map) & indexed_rooms), 43)
 
     def test_headless_room116_preserves_exgfx12a_and_positive_controls_load_gfx31(self):
-        binary = ROOT / "local/build/demo11-native-product-r48/BrutalMarioDemo11ProductR48SNESRecomp"
-        rom_path = ROOT / "local/restoration/demo11-native-product-r48/rom.sfc"
+        binary = ROOT / "local/build" / ACTIVE_PRODUCT / RESTORATIONS[ACTIVE_PRODUCT]["binary"]
+        rom_path = ROOT / "local/restoration" / ACTIVE_PRODUCT / "rom.sfc"
         if not binary.is_file() or not rom_path.is_file():
-            self.skipTest("demo11-native-product-r48 native build not present")
+            self.skipTest("active product native build not present")
 
         rom = rom_path.read_bytes()
         exp_12a, _ = lz2(rom, graphics_pointer(rom, 0x12A), limit=0x10000)
