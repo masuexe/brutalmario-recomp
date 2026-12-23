@@ -487,21 +487,21 @@ class AotBusTimingTests(unittest.TestCase):
         self.check_leaf_timing('buffer_flags', 'aot_buffer_flags_timing_test.c', code=code)
 
     def test_buffer_read_width_stack_predicate_and_deadlines(self):
-        self.buffer_read_probe('original', 0x7ec800)
+        self.buffer_read_probe(0x7ec800)
 
     def test_buffer_read_hardware_boundary_yields_with_saved_x(self):
-        self.buffer_read_probe('hardware', 0x001ffe)
+        self.buffer_read_probe(0x001ffe)
 
     def test_buffer_read_bank_endpoint_yields_with_saved_x(self):
-        self.buffer_read_probe('bank_end', 0x7efffe)
+        self.buffer_read_probe(0x7efffe)
 
-    def buffer_read_probe(self, variant, table_base):
+    def buffer_read_probe(self, table_base):
         spec = self.checked_fixture('buffer_read')
         code = spec.relocate_operand('bf 00 c8 7e', table_base)
         (self.path / 'buffer_read_fixture.h').write_text(
             f'#define CODE_BANK {spec.bank:#x}\n#define CODE_PC {spec.pc:#x}\n'
             f'#define TABLE_BASE {table_base}\n' +
-            ('#define RELOCATED_FIXTURE 1\n' if variant != 'original' else '') +
+            ('#define RELOCATED_FIXTURE 1\n' if code != spec.code else '') +
             fixture_array('code', code))
         self.check_leaf_timing('buffer_read', 'aot_buffer_read_timing_test.c', code=code)
 
