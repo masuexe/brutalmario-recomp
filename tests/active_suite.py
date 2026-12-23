@@ -12,6 +12,7 @@ from restoration_targets import ACTIVE_PRODUCT, RESTORATIONS
 CASES = (
     "test_active_preparation",
     "test_active_language",
+    "test_cheat_console",
     "test_completion_cheat.ActiveCompletionCheatTests",
     "test_room116_countdown_gfx.ActiveRoom116Tests",
     "test_product_r50_yoshi_start.ActiveSaveTests",

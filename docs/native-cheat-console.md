@@ -39,21 +39,36 @@ input and status.
 Map and room transfers use the same internal guest-script sequence as the old
 Python console. They do not write a file.
 
-## Verification
+## Active verification (2026-12-23)
 
-- The r14 target builds with the new runtime patch.
-- A headless run with `SNESRECOMP_CHEAT_CONSOLE=1` writes the 512x448 panel
-  through `SNESRECOMP_OVERLAY_DUMP`.
-- A batch with `close` opens and closes the console, and the guest then runs
-  its normal startup script.
-- The unit test checks the runtime patch, the manifest entry and the command
-  text.
+Rebuild r52 after applying runtime patch 0020. The console used the map
+reload's position to decide whether the queue needed starting. With three
+writes already queued ahead of the reload, the idle scheduler skipped
+the first write. The console now tracks the start of the whole batch.
+`complete` queues 96 level flags at `$1EA2`, 15 event bytes at `$1F02`,
+four switches at `$1F27` and the map 6 reload. The
+[launcher presets](completion-cheat-product.md) also set the exit count,
+Dragon Coin flags and midway records. The console leaves those fields alone.
 
-## Limits
+Run `PYTHONPATH=tests python3 -B -m unittest -v test_cheat_console` or
+`python3 tests/active_suite.py` with a prepared build.
 
-The console needs a desktop keyboard. It has no gamepad text entry. The
-teleport, completion and music writes need a human playtest for visual and
-audible acceptance. The overlay dump proves the panel, not every command.
+- The compiled host test drives the parser and scheduler with a fresh
+  queue, a drained queue and an unfinished map transfer. It checks the
+  full 128 KiB of WRAM against a seeded buffer without running guest code.
+  On the previous host, both idle cases left `$1EA2` at the seed value.
+- Six headless Linux boots compare a control with five command batches
+  at frames 0, 1, 2 and 60. They check the life counter, music requests,
+  the invincibility timer, missing arguments, closing and guest resumption.
+  Each session records the input, configuration, ROM and executable hashes.
+  Boot initialization clears the one-time writes. These checks do not
+  establish audible output, save persistence or a course clear.
+
+## Historical r14 verification
+
+The startup overlay dump showed a 512×448 panel. The desktop console
+requires a keyboard for text entry.
+
 ## Status (2026-11-02)
 
 The earlier Windows roughly 3 FPS defect is repaired. Launch-setting environment
@@ -63,7 +78,7 @@ performance repair and console open/close lifecycle; see
 [the performance report](windows-console-performance.md) for exact identities,
 regressions, bundle paths and remaining limits.
 
-Use the new `product-r14-console-fixed-*20261102.zip` bundles recorded there.
+The report records the `product-r14-console-fixed-*20261102.zip` bundles.
 The older `product-r14-cheat-console-experimental-win.zip` remains a preserved
 slow historical build. These packages do not include the separate overworld
 music ROM fix. Full command and desktop/audio acceptance remain distinct from
@@ -82,8 +97,8 @@ command, audible output, or a complete game playthrough. The new
 A later user test found `teleport 0x00f` could enter 10F. The console incorrectly
 wrote the room high flag to the adjacent low-byte exit record instead of the
 separate high-byte table. Both platforms now use the corrected queue writes.
-Use the `product-r14-teleport-fix-*-v1.zip` bundles listed in
-[the transfer report](native-console-teleport.md); the earlier console packages
+[The transfer report](native-console-teleport.md) lists the corrected
+`product-r14-teleport-fix-*-v1.zip` bundles. Earlier console packages
 remain historical artifacts with this defect. Linux and Windows fresh captures
 confirm 00F and 10F remain distinct, with no startup performance regression.
 
