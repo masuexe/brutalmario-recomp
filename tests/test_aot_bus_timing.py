@@ -79,8 +79,8 @@ FIXTURES = {
 _C_NON_CODE = re.compile(r"""
     //(?:\\\n|[^\n])*
   | /\*.*?(?:\*/|\Z)
-  | "(?:\\.|[^"\\])*(?:"|\Z)
-  | '(?:\\.|[^'\\])*(?:'|\Z)
+  | "(?:\\(?:.|\Z)|[^"\\])*(?:"|\Z)
+  | '(?:\\(?:.|\Z)|[^'\\])*(?:'|\Z)
 """, re.VERBOSE | re.DOTALL)
 
 
@@ -123,7 +123,8 @@ class FunctionExtractionTests(unittest.TestCase):
     def test_rejects_missing_ambiguous_or_incomplete_definitions(self):
         definition = 'void probe(void) {}\n'
         for source in ('void probe(void);\nvoid other(void) {}', definition * 2,
-                       'void probe(void) { /* } */', 'void probe(void) { puts("}'):
+                       'void probe(void) { /* } */', 'void probe(void) { puts("}',
+                       'void probe(void) { puts("}\\', "void probe(void) { return '}\\"):
             with self.subTest(source=source), self.assertRaisesRegex(ValueError, 'probe'):
                 extract_functions(source, 'void', ('probe',))
 
