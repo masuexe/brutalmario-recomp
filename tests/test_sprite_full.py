@@ -5,11 +5,15 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools'))
+import audit_room_lists as lists
+import audit_sprite_gaps as gaps
 import native_sprite_gap as gap
 from prepare_rom import verify
+from restore_star_world_1 import lorom
 import replay_sprite_full as replay
 import sprite_replay
 import qualify_emu_freeze as freeze
@@ -17,6 +21,82 @@ import qualify_gap_regression as regression
 
 REPLAY = ROOT / 'local/sprite-full-replay'
 requires_replay = unittest.skipUnless(REPLAY.exists(), "run tools/replay_sprite_full.py local/sprite-full-replay")
+
+
+class SpriteListReaderTests(unittest.TestCase):
+    def test_entry_boundary_and_terminator_limit(self):
+        rom = bytearray(lorom(0x0EF100) + 1)
+        pointer = lorom(0x05EC00)
+        rom[pointer:pointer + 2] = bytes.fromhex("0080")
+        # Room zero points to file offset zero. FF inside an entry is data.
+        data = b"\x00" + bytes.fromhex("08ff10") * 120 + b"\xff"
+        rom[:len(data)] = data
+        self.assertEqual(gaps.list_bytes(rom, 0), data)
+        rom[len(data) - 1] = 0
+        with self.assertRaisesRegex(ValueError, "terminator"):
+            gaps.list_bytes(rom, 0)
+
+
+@unittest.skipUnless(all(gaps.rom_path(name).is_file() for name in ("cheap-demo", "mazo", gaps.RECIPIENT)),
+                     "requires the two official donors and the sprite 9E recipient")
+class RoomListTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.report = lists.compare()
+        cls.rooms = cls.report["rooms"]
+
+    def test_all_donor_slot_room_pairs_are_retained(self):
+        self.assertEqual(self.report["schema"], 2)
+        self.assertEqual(self.report["slot_count"], 35)
+        self.assertEqual(self.report["pair_count"], 63)
+        self.assertEqual(len(self.rooms), 51)
+        donors = {name: gaps.slots_of(gaps.verified_rom(name)) for name in ("cheap-demo", "mazo")}
+        expected = []
+        for _, recipe in gap.settings(lists.TARGET)[1]:
+            slot = recipe["record"]["slot"]
+            name = Path(recipe["donor_manifest"]).stem.removesuffix("-donor")
+            expected.extend((f"{room:03X}", name, slot) for room in donors[name][int(slot, 16)])
+        actual = [(room, row["donor"], row["slot"]) for room, rows in self.rooms.items() for row in rows]
+        self.assertCountEqual(actual, expected)
+        self.assertEqual(len(actual), 63)
+        self.assertEqual({room: [row["slot"] for row in rows]
+                          for room, rows in self.rooms.items() if len(rows) > 1}, {
+            "155": ["11", "12", "31"], "156": ["10", "11"], "157": ["10", "12", "13", "14"],
+            "159": ["11", "12"], "15B": ["10", "12"], "15C": ["10", "12", "13", "14"],
+            "15D": ["13", "2D"],
+        })
+
+    def test_room_differences_and_historical_overlap(self):
+        different = ["001", "075", "086", "15E"]
+        self.assertEqual(self.report["different_rooms"], different)
+        self.assertEqual(self.report["equal_rooms"], sorted(self.rooms.keys() - set(different)))
+        for room, rows in self.rooms.items():
+            self.assertEqual(all(row["equal"] for row in rows), room not in different, room)
+        self.assertEqual(self.rooms["05B"][0]["slot"], "2C")
+        self.assertEqual(self.rooms["0A5"][0]["slot"], "7F")
+
+        # Both optional archives use the original single-row format.
+        for suffix, digest in (
+            ("lists", "028e7bb586ade29b6a18b0d4e8a8cb3963e8f7e61255b4902993a2a29ba425dd"),
+            ("final", "1a04206364c2cdbf53fb8abefa7aa743f011dff4ee42fe8059d82a9c938d929e"),
+        ):
+            path = ROOT / f"local/reports/native-sprite-full-{suffix}.json"
+            if path.is_file():
+                body = path.read_bytes()
+                self.assertEqual(replay.sha(body), digest, path)
+                archive = json.loads(body)
+                old = archive["room_lists"] if suffix == "final" else archive
+                self.assertEqual(old["different_rooms"], different)
+                self.assertEqual(old["rooms"].keys(), self.rooms.keys() - {"05B", "0A5"})
+                for room, row in old["rooms"].items():
+                    self.assertIn(row, self.rooms[room], room)
+
+    def test_stale_recipe_room_is_rejected(self):
+        cfg, pairs = gap.settings(lists.TARGET)
+        pairs[0][1]["record"]["rooms"].remove("157")
+        with patch.object(gap, "settings", return_value=(cfg, pairs)):
+            with self.assertRaisesRegex(ValueError, "room list differs"):
+                lists.compare()
 
 
 @unittest.skipUnless((ROOT / "local/restoration/demo11-native-sprite-full/rom.sfc").exists(),
@@ -88,14 +168,6 @@ class FullGapTargetTests(unittest.TestCase):
         self.assertEqual(set(report["later_samples"]), {"083", "087"})
         self.assertEqual(report["rom_sha256"], self.cfg["output"]["sha256"])
         self.assertEqual(report["rooms"]["155"]["matched"], 4)
-
-    @unittest.skipUnless((ROOT / "local/reports/native-sprite-full-final.json").exists(),
-                         "requires the historical mixed-build report")
-    def test_historical_room_list_snapshot(self):
-        body = (ROOT / "local/reports/native-sprite-full-final.json").read_bytes()
-        self.assertEqual(replay.sha(body), "1a04206364c2cdbf53fb8abefa7aa743f011dff4ee42fe8059d82a9c938d929e")
-        self.assertEqual(sorted(json.loads(body)["room_lists"]["different_rooms"]),
-                         ["001", "075", "086", "15E"])
 
     @unittest.skipUnless((regression.DIRECTORY / regression.GAP / "report.json").exists(),
                          "requires the verified unchanged-route replay")

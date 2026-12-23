@@ -11,7 +11,6 @@ import argparse
 import json
 from pathlib import Path
 
-from audit_room_lists import list_bytes
 from audit_star_boss_donors import sprite_table
 from prepare_rom import verify
 from restore_star_world_1 import lorom, sha
@@ -36,11 +35,25 @@ def verified_rom(name):
     return body
 
 
+def list_bytes(rom, room):
+    """Return the complete historical LoROM sprite list, including its header and terminator."""
+    pointer = lorom(0x05EC00 + room * 2)
+    low = int.from_bytes(rom[pointer:pointer + 2], 'little')
+    bank = rom[lorom(0x0EF100) + room]
+    start = lorom((bank << 16) | low)
+    # Look for FF only at entry boundaries, allowing up to 120 three-byte entries.
+    for count in range(121):
+        index = start + 1 + 3 * count
+        if index >= len(rom):
+            break
+        if rom[index] == 0xFF:
+            return rom[start:index + 1]
+    raise ValueError(f'room {room:03X} sprite list lacks a terminator')
+
+
 def custom_entries(rom, room):
     """Keep repeated placements in list order for the historical LoROM audits."""
     data = list_bytes(rom, room)
-    if data[-1] != 0xFF:
-        raise ValueError(f'room {room:03X} sprite list lacks a terminator')
     for cursor in range(1, len(data) - 1, 3):
         if data[cursor] & 8:
             yield data[cursor:cursor + 3]
