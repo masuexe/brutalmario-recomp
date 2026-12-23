@@ -11,6 +11,10 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools'))
 import audit_sprite_gaps as gaps
 import audit_sprite_type3 as type3
+import native_sprite_gap
+from audit_star_boss_donors import sprite_table
+from prepare_rom import verify
+from restore_star_world_1 import lorom, sha
 
 
 @unittest.skipUnless(all(gaps.rom_path(name).is_file() for name in (*type3.DONORS, gaps.RECIPIENT)),
@@ -19,6 +23,8 @@ class SpriteType3Tests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.report = type3.audit()
+        cls.seven = gaps.verified_rom('7hero')
+        cls.base = gaps.verified_rom(gaps.RECIPIENT)
 
     def test_changed_rom_is_rejected(self):
         original = gaps.rom_path
@@ -88,42 +94,87 @@ class SpriteType3Tests(unittest.TestCase):
         })
 
     def test_block_hashes_are_stable(self):
-        from restore_star_world_1 import sha
-        seven = gaps.rom_path('7hero').read_bytes()
-        boss = gaps.rom_path('boss').read_bytes()
+        boss = gaps.verified_rom('boss')
         blocks = {'C0': (0x986D7, 0x987A4), 'C1': (0x9AE08, 0x9AEDD), 'C2': (0xADD21, 0xADE48)}
         for slot, (start, end) in blocks.items():
-            self.assertEqual(sha(seven[start:end]),
+            self.assertEqual(sha(self.seven[start:end]),
                              self.report['donors']['7hero']['records'][slot]['block_sha256'])
-            self.assertEqual(boss[start:end], seven[start:end])
+            self.assertEqual(boss[start:end], self.seven[start:end])
 
-    def test_constructor_patch_plan_is_recorded(self):
-        doc = (ROOT / "docs/native-sprite-type3.md").read_text()
-        self.assertIn("## Constructor patch plan", doc)
-        self.assertIn("b95db18500c8b95db18501c8b95db18502c8c8c8c8", doc)
-        self.assertIn("c220b97a828500e220b97c828502b980829f28ab7fb981829f34ab7f28ab7a6b",
-                      doc)
+    def test_constructor_relocates_only_the_five_table_reads(self):
+        start = lorom(0x10B0C0)
+        donor = self.seven[start:start + 40]
+        entry = lorom(0x3181D1)
+        self.assertEqual(self.base[entry:entry + 32].hex(),
+                         'c220b97a828500e220b97c828502b980829f28ab7fb981829f34ab7f28ab7a6b')
+        # LDA table,Y keeps the opcode and takes the recipient table operand.
+        read = bytes.fromhex('b95db1')
+        self.assertEqual(donor.count(read), 5)
+        expected = donor.replace(read, bytes.fromhex('b97282'))
+        recipe = json.loads((ROOT / 'config/native-content/type3-constructor.json').read_text())
+        self.assertEqual(bytes.fromhex(recipe['code']['raw_payload']), expected)
+        self.assertEqual(recipe['code']['native_address'], 'CE8000')
+        verify(expected, recipe['code'], 'relocated constructor')
 
-    @unittest.skipUnless((ROOT / "config/native-content/type3-constructor.json").exists(),
-                         "requires the type-3 constructor recipe")
-    def test_constructor_recipe_and_target_are_recorded(self):
-        recipe = json.loads((ROOT / "config/native-content/type3-constructor.json").read_text())
-        self.assertEqual(recipe["code"]["size"], 40)
-        self.assertEqual(recipe["code"]["native_address"], "CE8000")
-        self.assertEqual(recipe["unapplied_rom_patches"][0]["before"], "c220b97a")
-        self.assertEqual(recipe["unapplied_rom_patches"][0]["after"], "5c0080ce")
-        doc = (ROOT / "docs/native-sprite-type3.md").read_text()
-        self.assertIn("## First install attempt", doc)
-        self.assertIn("8 `BRK` entries", doc)
+    def check_patch(self, expected, recipe, offset, after):
+        before = self.base[offset:offset + len(after)]
+        change, = recipe['unapplied_rom_patches']
+        self.assertEqual((change['offset'], change['before'], change['after']),
+                         (offset, before.hex(), after.hex()), recipe['id'])
+        expected[offset:offset + len(after)] = after
 
-    @unittest.skipUnless((ROOT / "config/restorations/demo11-native-type3b.json").exists(),
-                         "requires the records-only target config")
-    def test_records_only_target_is_recorded(self):
-        cfg = json.loads((ROOT / "config/restorations/demo11-native-type3b.json").read_text())
-        self.assertEqual(len(cfg["native_sprite_gap"]["manifests"]), 3)
-        doc = (ROOT / "docs/native-sprite-type3.md").read_text()
-        self.assertIn("## Records-only install", doc)
-        self.assertIn("d568f18f77692babfbac898b93f5e72d18e656408be918039285a36c02870b3c", doc)
+    def check_install(self, target, *, constructor):
+        cfg, pairs = native_sprite_gap.settings(target)
+        self.assertEqual(cfg['base_restoration'], gaps.RECIPIENT)
+        verify(self.base, cfg['base_output'], target + ' base')
+        banks = {0xC0: 0xCB, 0xC1: 0xCC, 0xC2: 0xCD}
+        names = [f'type3-{slot:02x}-block' for slot in banks]
+        if constructor:
+            names.insert(0, 'type3-constructor')
+        self.assertEqual(cfg['native_sprite_gap'], {
+            'manifests': [f'config/native-content/{name}.json' for name in names]})
+        recipes = {recipe['id']: recipe for _, recipe in pairs}
+        self.assertEqual(list(recipes), names)
+
+        # Derive the only permitted edits independently of the recipe patches.
+        expected = bytearray(self.base)
+        if constructor:
+            self.check_patch(expected, recipes['type3-constructor'],
+                             lorom(0x3181D1), bytes.fromhex('5c0080ce'))
+        table = sprite_table(self.base)[2]
+        for slot, bank in banks.items():
+            recipe = recipes[f'type3-{slot:02x}-block']
+            row = self.report['donors']['7hero']['records'][f'{slot:02X}']
+            record = bytearray.fromhex(row['raw'])
+            record[10] = record[13] = bank  # Init and main bank bytes.
+            self.check_patch(expected, recipe, lorom(table) + slot * 16, record)
+
+            start, end = int(row['block_start'], 16), int(row['block_end'], 16)
+            address = (bank << 16) | (type3.file_address(start) & 0xffff)
+            code = recipe['code']
+            self.assertEqual(code['native_address'], f'{address:06X}')
+            self.assertEqual(bytes.fromhex(code['raw_payload']), self.seven[start:end])
+            verify(self.seven[start:end], code, recipe['id'])
+        verify(expected, cfg['output'], target + ' reconstructed ROM')
+
+        directory = ROOT / 'local/restoration' / target
+        if not directory.exists():
+            self.skipTest('requires the historical install of ' + target)
+        installed = (directory / 'rom.sfc').read_bytes()
+        self.assertTrue(installed == expected, f'{target} installed ROM differs ({sha(installed)})')
+        receipt = json.loads((directory / 'input-manifest.json').read_text())
+        self.assertEqual(receipt['config'], cfg)
+        packs = native_sprite_gap.packs(target)
+        self.assertEqual(receipt['content']['packs'], packs)
+        for pack in packs:
+            path = directory / pack['pack_file']
+            verify(path.read_bytes(), pack, str(path))
+
+    def test_first_install_with_constructor_redirect(self):
+        self.check_install('demo11-native-type3', constructor=True)
+
+    def test_records_only_install_preserves_constructor(self):
+        self.check_install('demo11-native-type3b', constructor=False)
 
 
 if __name__ == '__main__':

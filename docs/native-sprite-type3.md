@@ -129,18 +129,6 @@ The second part is a ROM patch of 4 bytes. The first part is a module of 40
 bytes. The construction ends with `PLP`, `PLB`, `PLY` and `RTL`, so a `JML`
 entry keeps the stack contract of the original path.
 
-Donor bytes from `10:B0C0`:
-
-```
-b95db18500c8b95db18501c8b95db18502c8c8c8c8
-b95db19f28ab7fc8b95db19f34ab7f28ab7a6b
-```
-
-Recipient bytes at `31:81D1`:
-
-```
-c220b97a828500e220b97c828502b980829f28ab7fb981829f34ab7f28ab7a6b
-```
 ## First install attempt
 
 A first target exists: `demo11-native-type3` with ROM
@@ -162,14 +150,10 @@ The target builds and the module runs: the capture reports `bank=CE
 resolutions=122`. The game then stops: the run log holds 8 `BRK` entries and the
 mode reads `0x36`.
 
-The cause is the register state at the branch. The donor reaches its type path
-with `Y` advanced by eight steps. The recipient reaches `31:81D1` with a
-different `Y` and a different `X`. A copied body therefore reads and writes the
-wrong record bytes and later executes a bad opcode.
+The original investigation suspected different entry values for `X` and
+`Y`. The static installation checks below cannot establish the cause of
+the crash.
 
-The next attempt must set `Y` and `X` at the module entry. One option is `TYA`,
-`AND #$F0`, `TAY` followed by `TXA`, `AND #$0F`, `TAX`. Another option copies the
-whole constructor instead of the type path alone.
 ## Records-only install
 
 A second target holds the three records and the three blocks with no
@@ -190,11 +174,8 @@ Room `16B` differs from the donor in one way: the target holds two actors with
 custom id `95`, because this target keeps the type-0 placeholder for slot `95`.
 The 35-record target carries the slot `95` program instead.
 
-## Which install to keep
-
-Keep the records-only target. It installs the three records, runs without a
-crash and leaves the room as it was. The constructor patch stays an open
-experiment: it crashes and it is not necessary to install the records.
+The records-only build was retained for investigation. The later loading
+trace below supersedes the initial recommendation to keep those records.
 
 ## Normal load of level 094
 
@@ -244,8 +225,19 @@ python3 tools/audit_sprite_type3.py --output local/check-sprite-type3.json
 The tests recompute the historical inventory using the 7hero and boss
 donors and the `demo11-native-sprite9e` recipient. Each ROM must match the
 size and SHA-256 in its build manifest. The tests compare a saved report
-when present and never write one. These static checks do not qualify
-gameplay in r52.
+when present and never write one.
+
+The installation tests derive the expected ROMs from the recipient and
+the three `7hero` records. Only the init and main bank bytes are relocated
+in each donor record. Both builds replace the three recipient placeholders.
+Only `demo11-native-type3` also redirects the constructor at `31:81D1`.
+The tests check all five table reads in its 40-byte pack against the donor.
+
+Each installed target under `local/restoration/` must match the reconstructed
+ROM, the pack descriptors in `input-manifest.json` and every listed pack.
+An absent target directory skips its installation check. An incomplete
+directory fails. These static checks do not replay the historical crash
+or qualify gameplay in r52.
 
 The archived report is `local/reports/native-sprite-type3.json`, SHA-256
 `7e35f68ac13d5d65552b8b8843cb2521adb950569c05e837ce2cdb9ca3faa950`.
