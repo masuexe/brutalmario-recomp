@@ -599,10 +599,16 @@ class AotBusTimingTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         generated = self.path / 'palette.c'
         generated.write_text(result.stdout)
-        legacy = self.path / 'legacy-palette.c'
-        legacy.write_text(result.stdout.replace('Probe_M1X1', 'LegacyProbe_M1X1').replace(
-            'M1AotPaletteWrite8', 'LegacyPaletteWrite8').replace(
-            'M1AotPaletteWriteSupported', 'M1AotBusWriteSupported'))
+        sources = [generated]
+        if loop:
+            harness = 'aot_palette_loop_test.c'
+        else:
+            harness = 'aot_mmio_event_test.c'
+            legacy = self.path / 'legacy-palette.c'
+            legacy.write_text(result.stdout.replace('Probe_M1X1', 'LegacyProbe_M1X1').replace(
+                'M1AotPaletteWrite8', 'LegacyPaletteWrite8').replace(
+                'M1AotPaletteWriteSupported', 'M1AotBusWriteSupported'))
+            sources.append(legacy)
         source = (self.include / 'snes/interp_bridge.c').read_text()
         functions = extract_functions(source, r'static\s+\w+', (
             'bridge_region_speed', 'bridge_timing_bus', 'bridge_is_apu_port',
@@ -619,8 +625,7 @@ class AotBusTimingTests(unittest.TestCase):
         wrapper = self.path / 'production_timing.c'
         wrapper.write_text('#define M1AotBusWriteSupported M1ProductionBusWriteSupported\n'
                            f'#include "{ROOT / "recomp/aot_timing.c"}"\n')
-        harness = 'aot_palette_loop_test.c' if loop else 'aot_mmio_event_test.c'
-        result = self.compile_and_run('palette-events', harness, generated, legacy, timing=wrapper)
+        result = self.compile_and_run('palette-events', harness, *sources, timing=wrapper)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         return result
 

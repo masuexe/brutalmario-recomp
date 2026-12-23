@@ -58,14 +58,6 @@ bool M1AotBusWriteSupported(uint32_t address, unsigned width) {
            (reg==0x2121 || reg==0x2122);
 }
 RecompReturn Probe_M1X1(CpuState *);
-RecompReturn LegacyProbe_M1X1(CpuState *);
-
-void LegacyPaletteWrite8(CpuState *cpu,uint8_t bank,uint16_t reg,
-                         uint8_t value,uint32_t fetch_master) {
-    cpu->cycles+=4;
-    cpu->master_cycles+=fetch_master;
-    cpu_write8_paced(cpu,bank,reg,value);
-}
 
 static uint8_t interpreter_read(void *ctx, uint32_t address) {
     bridge_timing_bus(address);
@@ -120,6 +112,15 @@ static void compare_events(const Event *expected,unsigned count,unsigned delta) 
     }
 }
 #ifndef PALETTE_LOOP_FIXTURE
+RecompReturn LegacyProbe_M1X1(CpuState *);
+
+void LegacyPaletteWrite8(CpuState *cpu,uint8_t bank,uint16_t reg,
+                         uint8_t value,uint32_t fetch_master) {
+    cpu->cycles+=4;
+    cpu->master_cycles+=fetch_master;
+    cpu_write8_paced(cpu,bank,reg,value);
+}
+
 int main(void) {
     unsigned cases=0, crossings=0;
     static uint8_t expected_ram[sizeof(ram)];
@@ -174,7 +175,7 @@ int main(void) {
         assert((pc==((CODE_BANK<<16)|0x9234) && !yielded) || pc==yielded);
         ++cases;
     }
-    assert(crossings>0);
+    assert(crossings==72); /* Pinned legacy counterexample in docs/aot-palette.md. */
     assert(!M1ProductionBusWriteSupported(0x002121,1));
     assert(!M1ProductionBusWriteSupported(0xbf2122,1));
     extern bool M1AotPaletteWriteSupported(uint32_t,unsigned);
