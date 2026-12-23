@@ -123,9 +123,8 @@ uses the same fixture.
 | 8 | `33` | none | 112 |
 | 9 | `36` | `95` | 16 |
 
-The four rows hold for the donor and for the target. The run log reports
-`bank=A3 resolutions=42683 executed_page_instructions=7004`, so the module view
-runs.
+Both hosts have the same four rows. The matched native entry replay reports
+`bank=A3 resolutions=88439 executed_page_instructions=14516`.
 
 ## Six-room entry table
 
@@ -141,12 +140,23 @@ The table holds the slot `95` actors at the first sample. Each row lists
 | `172` | `(6,36,95,192)`, `(7,36,95,64)` | `(6,36,95,192)`, `(7,36,95,64)` | yes |
 | `1CC` | `(9,36,95,48)` | `(9,36,95,48)` | yes |
 
-The captures use `sprite95-<room>-donor-v1` and `sprite95-<room>-native-v1`.
-The room 16C slot 95 actor starts at mode 0x13 on sample frame 152. It enters
-mode 0x14 six frames later than the donor. Both actors start moving from X 191
-at the first frame that is 0x14. The actor speed equals negative 0.5 pixels per
-frame in both hosts. The six-frame gap times the pixel-per-frame rate predicts
-the 3-pixel offset exactly.
+The assisted entry scripts set the player position and trigger the pipe
+action. The separate `16C` run samples the moving actor in slot 8 every
+two frames, from `f152` through `f198`. Both hosts start in mode `0x13`
+at X 191. Native reaches mode `0x14` six frames before the donor.
+
+| Observation | 7hero | Native |
+| --- | ---: | ---: |
+| First sampled mode `0x14` | `f168` | `f162` |
+| First sampled move to X 190 | `f170` | `f164` |
+| X at `f198` | 176 | 173 |
+| X in the separate entry run at `r1` | 175 | 172 |
+
+Each host supplies all 24 samples. The actor moves one pixel left per
+two frames after the first active sample. The six-frame offset accounts
+for three pixels at `f198`. The entry run samples `r1` two frames later
+in its script, at frame 4663. Its positions match the next step on both
+trajectories.
 
 Two rooms hold differences in other custom slots. Room `16D` places custom
 `34`, whose recipient record points at a different program from the `7hero`
@@ -165,12 +175,33 @@ The capture pair `sprite95-16b-walk-donor-v1` and
 | `w2` | `0x0B` | `16B` | 94 |
 | `w3` to `w8` | `0x0E` | `16B` | 13 |
 
-Both hosts hold the same triple at all nine samples. An earlier pair of
+Both hosts hold the same triple at all nine samples. The historical report's
+summary mentions X 94 at the drop. Its recorded states show X 94 at `w2`
+and X 13 by `w3`, the first sample in mode `0x0E`. An earlier pair of
 captures reported that the donor reached room `0x16E`. That fixture omitted the
 entry position poke, so the two hosts entered different room states. With the
 identical fixture the walk behavior matches.
 
-## Reproduction
+## Replay verification
+
+Use the installed `demo11-native-sprite95` build, the official `7hero`
+donor and Snes9x with `snes9x_echo_buffer_hack=enabled`. The first command
+needs a fresh directory. The second verifies it without running the hosts.
+
+```sh
+python3 tools/replay_sprite95.py local/sprite95-replay
+python3 tools/replay_sprite95.py --check local/sprite95-replay
+```
+
+The six entries, walk and fine trajectory produce 16 captures. The test
+in `tests/test_sprite_gap_target.py` verifies the hosts, packs, scripts,
+dump times, completion logs and WRAM before recomputing the report.
+It compares the result with the saved replay and, when present, the
+historical report. A missing replay directory skips this test. A missing
+sample in an existing replay fails it. These checks cover assisted
+fixtures only. They do not qualify an unassisted clear or the r52 build.
+
+## Historical reports
 
 ```
 python3 tools/prepare_sprite_module.py
@@ -180,15 +211,14 @@ python3 -m unittest tests.test_sprite_module -v
 The recipe is `config/native-content/sprite95-module.json`. The donor manifest
 is `config/7hero-donor.json`. The module receipt is
 `local/native-modules/sprite95-v1/preparation-receipt.json`, SHA-256
-`2453be33f3d128707e71b79ae416bde4cdb362deea57ed73425e49377dbdb486`. The tests
-are `tests/test_sprite_module.py` and pass 5/5.
+`2453be33f3d128707e71b79ae416bde4cdb362deea57ed73425e49377dbdb486`. See
+`tests/test_sprite_module.py` for the module checks.
 
 At `91d9b8a`, `tools/qualify_sprite_gap.py` produced the report
 `local/reports/native-sprite95-final.json`, SHA-256
 `b58379ae20656d73849488f1d13a94b29426ff31fba95728af0582585f8e1e01`. The tool
 checks the ROM and binary identities, the installed record, the module receipt,
-the six-room slot `95` rows and the nine walk states. The suite passes
-207/207 tests, and the log is `local/reports/unit-tests-sprite95-parity.log`.
+the six-room slot `95` rows and the nine walk states.
 
 Commit `819f144` added the room `16C` load-phase analysis. The report with
 that analysis has SHA-256

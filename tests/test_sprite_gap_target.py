@@ -8,6 +8,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools'))
 import native_sprite_gap as gap
+import replay_sprite95 as replay
 from prepare_rom import verify
 
 
@@ -57,19 +58,24 @@ class SpriteGapTargetTests(unittest.TestCase):
         self.assertEqual(donor[22:28], "39e520")
         self.assertEqual(native[22:28], "39e5a3")
 
-
-    @unittest.skipUnless((ROOT / "local/reports/native-sprite95-final.json").exists(),
-                         "requires the sprite 95 qualification report")
+    @unittest.skipUnless(replay.REPLAY.exists(), "run tools/replay_sprite95.py local/sprite95-replay")
     def test_room_and_walk_report(self):
-        report = json.loads((ROOT / "local/reports/native-sprite95-final.json").read_text())
-        self.assertEqual(sorted(report["rooms"]), ["16B", "16C", "16D", "16F", "172", "1CC"])
-        self.assertTrue(report["rooms"]["16B"]["slot_rows_equal"])
-        self.assertFalse(report["rooms"]["16C"]["slot_rows_equal"])
-        self.assertEqual(len(report["walk_samples"]), 9)
-        modes = [sample["mode"] for sample in report["walk_samples"]]
-        self.assertEqual(modes[0], 0x14)
-        self.assertEqual(modes[2], 0x0B)
-        self.assertTrue(all(mode == 0x0E for mode in modes[3:]))
+        verified = replay.check(replay.REPLAY)
+        self.assertEqual(len(verified["receipt_sha256"]), 16)
+        report = verified["report"]
+        rooms = report["rooms"]
+        self.assertEqual(sorted(rooms), ["16B", "16C", "16D", "16F", "172", "1CC"])
+        self.assertEqual([name for name, room in rooms.items() if not room["slot_rows_equal"]], ["16C"])
+        self.assertEqual([(s["mode"], s["room"], s["player_x"]) for s in report["walk_samples"]],
+                         [(0x14, 0x16B, 16), (0x14, 0x16B, 94), (0x0B, 0x16B, 94)] + [(0x0E, 0x16B, 13)] * 6)
+        phase = report["load_phase"]
+        self.assertEqual((phase["mode_onset_donor"], phase["mode_onset_native"]), (168, 162))
+        self.assertEqual((phase["first_move_donor"], phase["first_move_native"]), (170, 164))
+        self.assertEqual((phase["frame_gap"], phase["actor_pixels_per_frame"]), (6, -0.5))
+        self.assertEqual((phase["sample_frame"], phase["observed_offset"]), (198, 3))
+        history = ROOT / "local/reports/native-sprite95-final.json"
+        if history.exists():
+            self.assertEqual(report, json.loads(history.read_text()))
 
 
 if __name__ == "__main__":

@@ -1,4 +1,5 @@
 """Isolated sprite captures and replay evidence shared by the route checks."""
+import argparse
 from concurrent.futures import ThreadPoolExecutor
 import json
 import os
@@ -17,6 +18,17 @@ CONFIG = ROOT / 'recomp/m1-config.ini'
 CORE_OPTIONS = 'snes9x_echo_buffer_hack=enabled'
 FRONTEND = ROOT / 'local/build/snesref/snesref'
 CORE = ROOT / 'local/upstream/snes9x/libretro/snes9x_libretro.so'
+CASTLE_CHECKPOINTS = {
+    'title': 600, 'intro': 1686, 'map': 2108, 'donor_map': 2711, 'donor_entry': 2982,
+    'donor_idle': 3582, 'castle_entry': 3853, 'castle_idle': 4453,
+}
+
+
+def check_timing(directory, expected):
+    log = (directory / 'run.log').read_text()
+    events = re.findall(r'^script f=(\d+) (?:dump (\w+) (?:ok|fb=\d+x\d+ .*)|quit)$', log, re.M)
+    require([(tag, int(frame)) for frame, tag in events] == [*expected.items(), ('', max(expected.values()))],
+            f'{directory.name} dump timing or quit differs')
 
 
 def reference_rom(host):
@@ -156,3 +168,23 @@ def check_capture(directory, script, expected):
     require((directory / 'input.script').read_bytes() == script, f'{directory.name} script differs')
     require(outputs(directory, script) == recorded, f'{directory.name} log or WRAM differs')
     return sha((directory / 'receipt.json').read_bytes())
+
+
+def run_replay(description, replay, check):
+    parser = argparse.ArgumentParser(description=description)
+    parser.add_argument('directory', type=Path, help='fresh directory under local/ or a replay with --check')
+    parser.add_argument('--check', action='store_true', help='verify a replay without starting the hosts')
+    args = parser.parse_args()
+    root = args.directory.resolve()
+    if not root.is_relative_to(ROOT / 'local'):
+        parser.error('choose a directory under local/')
+    output = root / 'report.json'
+    if args.check:
+        result = check(root)
+    else:
+        result = replay(root, create=True)
+        with output.open('x') as f:
+            json.dump(result, f, indent=2)
+            f.write('\n')
+    print(output, sha(output.read_bytes()))
+    return result
