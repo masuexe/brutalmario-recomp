@@ -190,17 +190,42 @@ rows match while the native side stays in mode `0x12` throughout the scan.
 | `190` | 18 | 58 of 63 | 199 to 203 |
 | `151` | -1 | 69 of 80 | 230 to 240 |
 
-In `190` the offset excludes the donor's three-actor state starting at
-frame 229. The native samples still hold one actor at frame 240. In
-`151` the donor creates a second actor at frame 230 and the target
-retains one through frame 240.
+## Mazo actor state in the historical sprite-full build
 
-## Why the second actor is missing
+The offset for `190` excludes the first donor samples with three actors.
+The table uses unshifted tags `h160` through `h240` (script frames 3663
+through 3743). The separate shared scripts sample `r1` and `r2` at frames
+3783 and 3883, with both hosts in gameplay mode `14` hex.
 
-Room `151` reports `$1504 = 2` on the donor and `$1504 = 0` on the target at
-frames 227 to 231. Room `190` shows the same difference. A forced write of
-`$1504 = 2` right after the entry keeps the value and still creates no second
-actor, so `$1504` is a symptom and not the cause.
+| Room | Custom ID | First additional donor slots | Donor / native mode at that tag (hex) | Donor / native actors at r1 | At r2 |
+| --- | --- | --- | --- | --- | --- |
+| `151` | `9C` | 7 at `h230` | `12` / `13` | 2 / 1 | 3 / 1 |
+| `190` | `9B` | 6 and 7 at `h229` | `14` / `13` | 3 / 1 | 5 / 1 |
+
+Across these 332 dumps, slot 0 is inactive. WRAM `$1504` holds 2 on
+the donor and 0 on the native host. The original actor occupies slot 9,
+where `$1504+9` (`$150D`) holds 0 on both hosts. In room `190` the
+native actor already has `$C2+9` (`$CB`) equal to 1 at both gameplay
+samples without a forced write. Raw `$C2` stays 0.
+
+Both main routines set the data bank with `PHK/PLB` and call code that
+loads `$1504,X`. The load is at `1E:EFF7` for 9B and `22:8096` for 9C.
+The installed copies use `C8:EFF7` and `C9:8096`. These banks lack the
+donor banks' low WRAM mirror. A WRAM dump alone cannot establish the
+value read by the CPU. See the separate [Mazo relocation tests](native-mazo-9bc-relocation.md)
+and [mapping investigation](native-lowmirror-restoration.md) for later builds.
+
+### Controlled writes
+
+For each room the native replay waits two frames or writes 2 to `$1504`
+or `$150D` immediately after `h226` (frame 3729). The wait matches the
+time taken by the scripted write. All 69 preceding dumps per run match.
+Across four comparisons with the wait controls, only the written byte
+differs at all 64 post-write samples (`h227` through `h240` at frames
+3732 through 3745, then `r1` and `r2` at 3785 and 3885). Only slot 9
+is active at those samples. These assisted runs test one write time
+on this historical build. They do not establish the cause of the missing
+actors or what happened between samples.
 
 ## Room list differences
 
@@ -251,16 +276,6 @@ Slot `7F` tail-jumps with `JMP $C0FB` in long mode to `00:C0FB`. The donor and
 the recipient hold the same 16 bytes at that address, so both hosts call the
 same code. A scan of all 35 recipes finds no undeclared jump.
 
-## Slot 9B branch
-
-The slot `9B` main reads `$1504` and branches on the value: `1` runs one
-routine, `2` runs another, and any other value runs a third. The donor holds
-`$1504 = 2` and the target holds `$1504 = 0` in room `190`.
-
-A forced write of `$1504 = 2` keeps the value, does not create the missing
-actors, and makes the target set `$C2 = 1`. The branch value is therefore not
-the only cause.
-
 ## Open behaviour
 
 The `open_rooms` comparison uses `r2`. Only `110` and `13C` have equal
@@ -276,22 +291,17 @@ actor rows there. The following counts explain some of the differences.
 | `151` | 3 | 1 |
 | `190` | 5 | 1 |
 
-The missing actors in `151` and `190` involve slots `9C` and `9B` respectively.
-
-The two programs come from `mazo`. They hold many source-bank long calls and
-inline dispatch tables. The review needs a second check before this document
-can claim their behaviour.
-
 ## Reproduction
 
 Use the prepared sprite-full target, its matching build receipt, the two
-official donor ROMs and the pinned Snes9x frontend and core. Run the first
-command only for a fresh directory. Use `--check` for existing results.
-The tests read the verified replay from `local/sprite-full-replay`.
+official donor ROMs and the pinned Snes9x frontend and core. Create each replay
+once in a fresh directory and use `--check` to verify it in place.
 
 ```
 python3 tools/replay_sprite_full.py local/sprite-full-replay
 python3 tools/replay_sprite_full.py --check local/sprite-full-replay
+python3 tools/replay_sprite_state.py local/sprite-state-replay
+python3 tools/replay_sprite_state.py --check local/sprite-state-replay
 python3 -m unittest discover -s tests -p test_sprite_full.py -v
 ```
 
@@ -301,6 +311,12 @@ With this option they reached `0x14`. The verifier checks the host,
 packs, script, completion log, dump hashes and room before comparing rows.
 Each capture has a receipt. The report includes the receipt hashes, so
 new paths and runtime timings in logs can change the report digest.
+
+The reviewed `report.json` SHA-256 values are
+`5ab69958823d3bb7fd42836224b1f3851df9f9bf4f4464c8e3d58f1f9dfa5639`
+for `sprite-full-replay` and
+`39909a4c2b77190a57eff4cb15091fe89c683dbdecd4884a0830be96d060be50`
+for `sprite-state-replay`.
 
 The historical tool `tools/qualify_sprite_full_gap.py` reproduces the old
 mixed-build format from separate archived inputs. Both hosts must supply

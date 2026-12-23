@@ -15,6 +15,8 @@ import native_sprite_gap as gap
 from prepare_rom import verify
 from restore_star_world_1 import lorom
 import replay_sprite_full as replay
+import replay_sprite_state as state
+from sprite_gap_checks import actors, wram
 import sprite_replay
 import qualify_emu_freeze as freeze
 import qualify_gap_regression as regression
@@ -241,10 +243,80 @@ class FullGapTargetTests(unittest.TestCase):
         self.assertEqual(phase["151"]["offset"], -1)
         self.assertGreaterEqual(phase["151"]["residual"], 10)
 
-    def test_second_actor_cause_is_recorded(self):
-        doc = (ROOT / "docs/native-sprite-full.md").read_text()
-        self.assertIn("## Why the second actor is missing", doc)
-        self.assertIn("`$1504` is a symptom and not the cause", doc)
+    def test_mazo_main_loads_indexed_state_in_both_banks(self):
+        donor = gaps.verified_rom("mazo")
+        recipes = {recipe["record"]["slot"]: recipe for _, recipe in self.pairs}
+        for slot, source, native, call, prefix in (
+            ("9B", 0x1EEFAE, 0xC8EFAE, 0xEFF7, b""),
+            ("9C", 0x228000, 0xC98000, 0x8093, bytes.fromhex("9c9f14")),
+        ):
+            recipe = recipes[slot]
+            code = recipe["code"]
+            self.assertEqual(int(code["source_address"], 16), source)
+            self.assertEqual(int(code["native_address"], 16), native)
+            main = int(recipe["record"]["main"], 16) - source
+            routine = call - (source & 0xffff)
+            pack = (ROOT / "local/restoration" / replay.TARGET / code["pack_file"]).read_bytes()
+            verify(pack, dict(size=code["size"], sha256=code["adapted_sha256"]), slot)
+            stub = bytes.fromhex("8b4bab20") + call.to_bytes(2, "little") + bytes.fromhex("ab6b")
+            load = prefix + bytes.fromhex("bd0415")  # LDA $1504,X
+            for body in (donor[lorom(source):lorom(source) + code["size"]], pack):
+                self.assertEqual(body[main:main + len(stub)], stub, slot)
+                self.assertEqual(body[routine:routine + len(load)], load, slot)
+
+    def check_mazo_sample(self, body, custom, children, *, donor, status=8, phase=0):
+        self.assertEqual((body[0x1504], body[0xC2]), (2 if donor else 0, 0))
+        active = {a["slot"]: a["custom"] for a in actors(body)}
+        self.assertEqual(active, dict.fromkeys([9, *children], custom))
+        self.assertEqual({i: body[0x1504 + i] for i in active}, {9: 0, **children})
+        self.assertEqual(body[0x14C8 + 9], status)
+        self.assertEqual(body[0xC2 + 9], phase)
+        for i in children:
+            self.assertEqual(body[0x14C8 + i], 8)
+
+    @requires_replay
+    def test_mazo_first_children_in_one_frame_series(self):
+        frames = dict(map=2108, castle_idle=3613, **{f"h{i}": 3503 + i for i in range(160, 241)})
+        for room, custom, ready, first, children, mode in (
+            ("151", 0x9C, (161, 160), 230, {7: 5}, 0x12),
+            ("190", 0x9B, (163, 181), 229, {6: 3, 7: 1}, 0x14),
+        ):
+            reference, native, *_ = replay.full.PHASE_ROOMS[room]
+            for name, donor, start in ((reference, True, ready[0]), (native, False, ready[1])):
+                sprite_replay.check_timing(REPLAY / name, frames)
+                for i in range(160, 241):
+                    with self.subTest(run=name, tag=i):
+                        body = wram(REPLAY / name, f"h{i}")
+                        expected = children if donor and i >= first else {}
+                        self.check_mazo_sample(body, custom, expected, donor=donor, status=1 if i < start else 8)
+                        if i == first:
+                            self.assertEqual(body[0x100], mode if donor else 0x13)
+
+    @requires_replay
+    def test_mazo_children_in_gameplay(self):
+        for room, custom, r1, r2 in (
+            ("151", 0x9C, {7: 5}, {6: 3, 7: 5}),
+            ("190", 0x9B, {6: 3, 7: 1}, {4: 2, 5: 2, 6: 3, 7: 1}),
+        ):
+            reference, native = replay.full.OPEN_ROOMS[room]
+            for name, donor in ((reference, True), (native, False)):
+                sprite_replay.check_timing(REPLAY / name, dict(map=2108, castle_idle=3613, r1=3783, r2=3883))
+                for tag, children in (("r1", r1), ("r2", r2)):
+                    with self.subTest(run=name, tag=tag):
+                        body = wram(REPLAY / name, tag)
+                        self.assertEqual(body[0x100], 0x14)
+                        self.check_mazo_sample(body, custom, children if donor else {}, donor=donor,
+                                               phase=1 if room == "190" and not donor else 0)
+
+    @unittest.skipUnless((ROOT / "local/sprite-state-replay").exists(),
+                         "run tools/replay_sprite_state.py local/sprite-state-replay")
+    def test_mazo_forced_writes_against_equal_wait(self):
+        report = state.check(ROOT / "local/sprite-state-replay")
+        self.assertEqual(len(report["receipt_sha256"]), 6)
+        self.assertEqual(report["rooms"], {
+            "151": dict(custom="9C", samples_per_run=85, post_write_per_run=16),
+            "190": dict(custom="9B", samples_per_run=85, post_write_per_run=16),
+        })
 
 
 class ReplayEvidenceTests(unittest.TestCase):
