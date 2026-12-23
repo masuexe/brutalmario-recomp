@@ -12,6 +12,7 @@ import native_sprite_gap as gap
 from prepare_rom import verify
 import replay_sprite_full as replay
 import sprite_replay
+import qualify_emu_freeze as freeze
 import qualify_gap_regression as regression
 
 REPLAY = ROOT / 'local/sprite-full-replay'
@@ -105,16 +106,15 @@ class FullGapTargetTests(unittest.TestCase):
         self.assertEqual((report["equal"], report["total"]), (32, 32))
         self.assertEqual([route["total"] for route in report["routes"].values()], [1, 11, 20])
 
-    @unittest.skipUnless((ROOT / "local/reports/native-sprite-emu-freeze.json").exists(),
-                         "requires the reference-emulator freeze report")
+    @unittest.skipUnless(freeze.DIRECTORY.exists(), "run tools/qualify_emu_freeze.py")
     def test_the_fixture_freezes_the_unmodified_rom(self):
-        report = json.loads((ROOT / "local/reports/native-sprite-emu-freeze.json").read_text())
-        self.assertEqual(report["rom"], "local/restoration/demo11-base/rom.sfc")
-        self.assertEqual(sorted(report["rooms"]), ["085", "0A2", "0BA", "0BB", "0F3"])
+        report = freeze.check(freeze.DIRECTORY)
+        self.assertEqual(report["target"], "demo11-base")
+        self.assertEqual(sorted(report["rooms"]), ["085", "091", "0A2", "0BA", "0BB", "0F3"])
         for room, entry in report["rooms"].items():
-            self.assertTrue(entry["frozen"], room)
-            self.assertEqual(entry["mode"], 0x12, room)
-
+            self.assertEqual((entry["mode"], entry["counter"]), (0x12, 62981), room)
+            self.assertEqual(entry["frames"], [3783, 3883], room)
+        self.assertEqual(report["fine_0BB"]["frames"], list(range(3663, 3874, 10)))
 
     def test_pea_operands_are_values_not_addresses(self):
         import prepare_sprite_module as sprite

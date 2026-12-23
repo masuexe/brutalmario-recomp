@@ -1,79 +1,113 @@
 #!/usr/bin/env python3
-"""Show that the teleport fixture freezes the unmodified Demo 1-1 ROM too.
+"""Check forced pipe entries on the unmodified Demo 1-1 reference ROM.
 
-Six rooms freeze on the native target at the room entry. This tool runs the
-same entry script on the reference emulator with the unmodified Demo 1-1 ROM.
-A freeze there proves that the fixture, not the native runtime and not a gap
-record, causes the stall. It does not claim movement or a course pass.
+A stationary counter in mode 0x12 at these samples reproduces the stall
+without native patches. It does not establish the cause or normal traversal.
 """
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import json
-import subprocess
 from pathlib import Path
+import re
 
-from restore_star_world_1 import sha
+import m1
+from qualify_sprite_full_gap import STALLED_ROOMS
+from sprite_gap_checks import ROOT, read, require, sha, wram
+from sprite_replay import CORE_OPTIONS, capture, check_capture, dump_tags, fixture, reference_host
 
-ROOT = Path(__file__).resolve().parents[1]
-ROM = 'local/restoration/demo11-base/rom.sfc'
-MANIFEST = 'local/probes/demo11-base-probe.json'
-ROUTES = {
-    '085': 'room085-shared',
-    '0A2': 'room0A2-shared',
-    '0BA': 'room0BA-shared',
-    '0BB': 'room0BB-fine',
-    '0F3': 'room0F3-shared',
-}
+HOST = 'demo11-base'
+DIRECTORY = ROOT / 'local/emu-freeze'
+FINE = 'room0BB-fine'
+FINE_TAGS = [f'f{n}' for n in range(140, 371, 10)]
 
 
-def capture(room, route):
-    directory = ROOT/'local/captures'/f'emufreeze-{room}-emu'
-    if directory.is_dir():
-        return directory
-    script = ROOT/'recomp/inputs'/(route+'.script')
-    if not script.is_file():
-        raise ValueError('missing route script '+route)
-    env = {'SNESREF_CORE_OPTIONS': 'snes9x_echo_buffer_hack=enabled'}
-    import os
-    run_env = dict(os.environ, **env)
-    subprocess.run(['python3', 'tools/probe_reference.py',
-                    '--manifest', MANIFEST, '--rom', ROM,
-                    '--script', str(script.relative_to(ROOT)),
-                    '--capture', directory.name], cwd=ROOT, check=True,
-                   env=run_env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    return directory
+def samples(directory, room, tags, *, fine):
+    """Use the emulator clock to distinguish samples while the game counter stalls."""
+    log = (directory / 'run.log').read_text()
+    require(f'core option {CORE_OPTIONS} ' in log, f'{directory.name} missing core option')
+    events = re.findall(r'^script f=(\d+) (?:dump (\S+) .*|quit)$', log, re.M)
+    require([tag for _, tag in events] == [*tags, ''], f'{directory.name} dump or quit log differs')
+    require({p.name for p in directory.glob('*.wram.bin')} == {t + '.wram.bin' for t in tags},
+            f'{directory.name} unexpected WRAM samples')
+    frames = [int(frame) for frame, _ in events[:-1]]
+    # Five pipe pokes take ten frames after castle_idle. The fine script
+    # waits 20 frames before its first dump, the shared scripts wait 160.
+    offsets = list(range(30, 261, 10)) if fine else [170, 270]
+    require(frames[0] < frames[1] and frames[2:] == [frames[1] + n for n in offsets]
+            and int(events[-1][0]) == frames[-1], f'{directory.name} wrong emulator frame spacing')
+    # f140 and f150 still show the previous room during the fine probe.
+    start = tags.index('f160' if fine else 'r1')
+    counters = []
+    for tag in tags[start:]:
+        body = wram(directory, tag)
+        require(int.from_bytes(body[0x10B:0x10D], 'little') == int(room, 16),
+                f'{directory.name} {tag} wrong room')
+        require(body[0x100] == 0x12, f'{directory.name} {tag} expected mode 0x12')
+        counters.append(int.from_bytes(body[0x13:0x15], 'little'))
+    require(len(counters) >= 2 and len(set(counters)) == 1, f'{directory.name} counter changed')
+    return dict(mode=0x12, counter=counters[0], tags=tags[start:], frames=frames[start:])
 
 
-def measure(room, route):
-    directory = capture(room, route)
-    first = directory/'r1.wram.bin'
-    second = directory/'r2.wram.bin'
-    if not first.is_file():
-        # fine fixtures dump f<frame> names instead; skip the load phase
-        frames = sorted((int(path.name[1:].split('.')[0]), path)
-                        for path in directory.glob('f*.wram.bin'))
-        if not frames:
-            raise ValueError('no dump in '+directory.name)
-        late = [path for number, path in frames if number >= 200]
-        first, second = (late[0], late[-1]) if late else (frames[0][1], frames[-1][1])
-    a = first.read_bytes()
-    b = second.read_bytes()
-    frame_a = a[0x13] | (a[0x14] << 8)
-    frame_b = b[0x13] | (b[0x14] << 8)
-    return {'mode': a[0x100], 'frame_first': frame_a,
-            'frame_last': frame_b, 'frozen': frame_a == frame_b,
-            'rom': ROM, 'dumps': [first.name, second.name]}
+def measure(root, room, identity, *, fine=False, create=False):
+    route = FINE if fine else f'room{room}-shared'
+    path = ROOT / 'recomp/inputs' / (route + '.script')
+    script = path.read_bytes()
+    tags = ['map', 'castle_idle', *(FINE_TAGS if fine else ['r1', 'r2'])]
+    require(dump_tags(script) == tags, f'{route} script checkpoints differ')
+    directory = root / route
+    receipt = fixture(HOST, identity, path, script)
+    if create:
+        capture(directory, script, receipt, reference=True)
+    digest = check_capture(directory, script, receipt)
+    result = samples(directory, room, tags, fine=fine)
+    return dict(result, script_sha256=receipt['script_sha256'], receipt_sha256=digest)
+
+
+def qualify(root, *, create=False):
+    identity = reference_host(HOST)
+    if create:
+        m1.verify_upstreams()
+        root.mkdir(parents=True, exist_ok=False)
+
+    def run(room):
+        return measure(root, room, identity, create=create)
+
+    with ThreadPoolExecutor(4) as pool:
+        rooms = dict(zip(STALLED_ROOMS, pool.map(run, STALLED_ROOMS)))
+    fine = measure(root, '0BB', identity, fine=True, create=create)
+    require(fine['counter'] == rooms['0BB']['counter'], '0BB counters differ across scripts')
+    return dict(scope=__doc__.strip(), target=HOST, host=identity, rooms=rooms, fine_0BB=fine)
+
+
+def check(root, output=None):
+    report = qualify(root)
+    require(read(output or root / 'report.json') == report, 'saved report differs')
+    return report
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--directory', type=Path, default=DIRECTORY)
+    parser.add_argument('--output', type=Path)
+    parser.add_argument('--check', action='store_true', help='verify captures without running the emulator')
+    args = parser.parse_args()
+    root = args.directory.resolve()
+    if not root.is_relative_to(ROOT / 'local'):
+        parser.error('choose a capture directory under local/')
+    output = args.output or root / 'report.json'
+    if args.check or root.exists() or output.exists():
+        report = check(root, output)
+    else:
+        report = qualify(root, create=True)
+        output.parent.mkdir(parents=True, exist_ok=True)
+        with output.open('x') as f:
+            json.dump(report, f, indent=2)
+            f.write('\n')
+    print(output, sha(output.read_bytes()))
+    for room, entry in report['rooms'].items():
+        print(room, 'mode', hex(entry['mode']), 'counter', entry['counter'], 'frames', entry['frames'])
+    print('0BB fine samples', len(report['fine_0BB']['frames']))
 
 
 if __name__ == '__main__':
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--output', type=Path,
-                        default=ROOT/'local/reports/native-sprite-emu-freeze.json')
-    args = parser.parse_args()
-    report = {'scope': __doc__.strip(), 'rom': ROM, 'rom_sha256': sha((ROOT/ROM).read_bytes()),
-              'rooms': {room: measure(room, route) for room, route in ROUTES.items()}}
-    args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_text(json.dumps(report, indent=2)+chr(10))
-    print(args.output, sha(args.output.read_bytes()))
-    for room, entry in report['rooms'].items():
-        print(room, 'mode', hex(entry['mode']), 'frame', entry['frame_first'],
-              entry['frame_last'], 'frozen', entry['frozen'])
+    main()

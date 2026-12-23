@@ -127,31 +127,37 @@ The old sprite-full report SHA-256 is
 
 ## Frozen rooms
 
-Six rooms freeze at the room entry on the native target. The game mode holds
-`0x12` and the frame counter `$13` and `$14` stops. The donor reaches mode
-`0x14` and its frame counter keeps counting. The actors stand still in both
-captures, so an actor compare there does not measure the module.
+The forced pipe scripts for `085`, `091`, `0A2`, `0BA`, `0BB` and `0F3`
+stall on both the native sprite-full build and the unmodified Demo 1-1
+ROM. The 2026-12-22 reference replay added `091` and ran the shared
+script for every room. The two hosts reached the requested rooms but
+held mode `0x12` at both samples. The counter below combines WRAM
+bytes `$13` and `$14` in little-endian order.
 
-A control run shows the cause. The tool `tools/qualify_emu_freeze.py` runs the
-same entry script on the reference emulator with the unmodified Demo 1-1 ROM.
-Every one of the five tested rooms freezes there in the same way.
+| Host | Mode | Counter at r1 | Counter at r2 |
+| --- | --- | ---: | ---: |
+| Reference Demo 1-1 | `0x12` | 62981 | 62981 |
+| Native sprite-full | `0x12` | 63492 | 63492 |
 
-| Room | Mode | Frame counter | Frozen |
-| --- | --- | ---: | --- |
-| `085` | `0x12` | 62981 | yes |
-| `0A2` | `0x12` | 62981 | yes |
-| `0BA` | `0x12` | 62981 | yes |
-| `0BB` | `0x12` | 62981 | yes |
-| `0F3` | `0x12` | 62981 | yes |
+The reference emulator advanced from frame 3783 to 3883. The separate
+`room0BB-fine` script still shows the previous room at `f140` and `f150`.
+All 22 samples from `f160` through `f370` held the same room, mode and
+counter at emulator frames 3663 through 3873, ten frames apart.
 
-The control reproduces the stall without the new records in those five
-rooms. It leaves the cause in `091` open. The historical emulator report
-is `local/reports/native-sprite-emu-freeze.json`, SHA-256
+These stalls occur without the native patches. The cause remains open.
+The donor reached `0x14` with a changing counter. Comparing stationary
+actors here cannot qualify their behavior. Normal entry from the map
+remains untested by these fixtures.
+
+Run `python3 tools/qualify_emu_freeze.py` with the installed Demo 1-1
+base, snesref and Snes9x. It uses `snes9x_echo_buffer_hack=enabled`.
+Add `--check` to verify the seven captures and recompute the report in
+`local/emu-freeze/` without starting the emulator. Use
+`--directory local/<fresh-directory>` for another run.
+The five original scripts and all 42 WRAM dumps matched their archived
+hashes. The original five-room report remains at
+`local/reports/native-sprite-emu-freeze.json`, SHA-256
 `18edf8719d7f90fbd5fcfbce5cc684554a34317f59104918bfa737ede603b134`.
-
-All six native replays held mode `0x12` and counter 63492 at both samples.
-The donor reached `0x14` with a changing counter. Map-based entry remains
-necessary to qualify these rooms.
 
 In an earlier entry sweep for rooms `085`, `0A2`, `0BA`, `0BB` and `0F3`, only `19d8 04`
 loads the intended room, and that value freezes the runtime. The values `00`,

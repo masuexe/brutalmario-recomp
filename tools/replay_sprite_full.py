@@ -7,15 +7,11 @@ from pathlib import Path
 
 import m1
 import native_runtime
-from prepare_rom import verify
 import qualify_sprite_full_gap as full
-from sprite_replay import capture, check_capture, dump_tags, fixture, native_host
+from sprite_replay import capture, check_capture, dump_tags, fixture, native_host, reference_host
 from sprite_gap_checks import ROOT, module_views, read, require, room_samples, sha, wram
 
 TARGET = full.TARGET
-CORE_OPTIONS = 'snes9x_echo_buffer_hack=enabled'
-FRONTEND = ROOT / 'local/build/snesref/snesref'
-CORE = ROOT / 'local/upstream/snes9x/libretro/snes9x_libretro.so'
 
 
 def routes():
@@ -39,17 +35,7 @@ def routes():
 def hosts():
     host = native_host(TARGET)
     require(len(host['packs']) == 37, 'expected the 37-pack sprite-full build')
-    result = {TARGET: host}
-    for donor in ('cheap-demo', 'mazo'):
-        spec = read(ROOT / 'config' / (donor + '-donor.json'))['output']
-        verify(donor_rom(donor).read_bytes(), spec, donor)
-        result[donor] = dict(rom_sha256=spec['sha256'], frontend_sha256=sha(FRONTEND.read_bytes()),
-                             core_sha256=sha(CORE.read_bytes()), reference_core_options=CORE_OPTIONS)
-    return result
-
-
-def donor_rom(donor):
-    return ROOT / 'local/content-versions' / donor / 'rom.sfc'
+    return {TARGET: host, **{donor: reference_host(donor) for donor in ('cheap-demo', 'mazo')}}
 
 
 def fixtures(identities):
@@ -57,14 +43,6 @@ def fixtures(identities):
         script = path.read_bytes()
         for name, host, data in ((native, TARGET, b'turbo on\n' + script), (reference, donor, script)):
             yield name, data, fixture(host, identities[host], path, data)
-
-
-def reference_command(directory, route, host, env):
-    env.update(SNESREF_HEADLESS='1', SNESREF_WRAM_FILL='0', SNESREF_SCRIPT=str(route),
-               SNESREF_CORE_OPTIONS=CORE_OPTIONS,
-               SNESREF_DUMP_DIR=str(directory), SNESREF_TRACE_FILE=str(directory / 'wram.jsonl'),
-               SNESREF_WAV=str(directory / 'audio.wav'))
-    return [FRONTEND, CORE, donor_rom(host)]
 
 
 def replay(root, jobs):
@@ -75,8 +53,7 @@ def replay(root, jobs):
 
     def run(case):
         name, script, receipt = case
-        reference = None if receipt['host'] == TARGET else reference_command
-        capture(root / name, script, receipt, reference=reference)
+        capture(root / name, script, receipt, reference=receipt['host'] != TARGET)
 
     with ThreadPoolExecutor(jobs) as pool:
         list(pool.map(run, fixtures(identities)))
