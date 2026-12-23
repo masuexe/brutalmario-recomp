@@ -1,4 +1,4 @@
-"""Isolated native sprite captures and replay evidence shared by the route checks."""
+"""Isolated sprite captures and replay evidence shared by the route checks."""
 import json
 import os
 from pathlib import Path
@@ -13,6 +13,31 @@ from restoration_targets import RESTORATIONS
 from sprite_gap_checks import ROOT, read, require, sha
 
 CONFIG = ROOT / 'recomp/m1-config.ini'
+CORE_OPTIONS = 'snes9x_echo_buffer_hack=enabled'
+FRONTEND = ROOT / 'local/build/snesref/snesref'
+CORE = ROOT / 'local/upstream/snes9x/libretro/snes9x_libretro.so'
+
+
+def reference_rom(host):
+    if host == 'demo11-base':
+        return ROOT / 'local/restoration/demo11-base/rom.sfc'
+    return ROOT / 'local/content-versions' / host / 'rom.sfc'
+
+
+def reference_host(host):
+    manifest = 'restorations/demo11-base.json' if host == 'demo11-base' else host + '-donor.json'
+    spec = read(ROOT / 'config' / manifest)['output']
+    verify(reference_rom(host).read_bytes(), spec, host)
+    return dict(rom_sha256=spec['sha256'], frontend_sha256=sha(FRONTEND.read_bytes()),
+                core_sha256=sha(CORE.read_bytes()), reference_core_options=CORE_OPTIONS)
+
+
+def reference_command(directory, route, host, env):
+    env.update(SNESREF_HEADLESS='1', SNESREF_WRAM_FILL='0', SNESREF_SCRIPT=str(route),
+               SNESREF_CORE_OPTIONS=CORE_OPTIONS,
+               SNESREF_DUMP_DIR=str(directory), SNESREF_TRACE_FILE=str(directory / 'wram.jsonl'),
+               SNESREF_WAV=str(directory / 'audio.wav'))
+    return [FRONTEND, CORE, reference_rom(host)]
 
 
 def native_host(target):
@@ -71,13 +96,13 @@ def outputs(directory, script):
     return result
 
 
-def capture(directory, script, receipt, *, reference=None):
+def capture(directory, script, receipt, *, reference=False):
     directory.mkdir()
     route = directory / 'input.script'
     route.write_bytes(script)
     env = {k: v for k, v in os.environ.items()
            if not k.startswith(('BM_', 'M1_', 'SNESRECOMP_', 'SNESREF_'))}
-    if reference is None:
+    if not reference:
         target = receipt['host']
         build = ROOT / 'local/build' / target
         rom = ROOT / 'local/restoration' / target / 'rom.sfc'
@@ -95,9 +120,12 @@ def capture(directory, script, receipt, *, reference=None):
         command = [binary, '--no-launcher', '--config', CONFIG, '--coverage-capture=on',
                    '--script', route, '--rom', rom]
     else:
-        command = reference(directory, route, receipt['host'], env)
+        host = receipt['host']
+        require(fixture(host, reference_host(host), Path(receipt['script']), script) == receipt,
+                'reference host or script changed before capture')
+        command = reference_command(directory, route, host, env)
     m1.run(command, log=directory / 'run.log', cwd=directory, env=env, seconds=300)
-    if reference is None:
+    if not reference:
         binary.unlink()
     record = dict(receipt, outputs=outputs(directory, script))
     (directory / 'receipt.json').write_text(json.dumps(record, indent=2) + '\n')
