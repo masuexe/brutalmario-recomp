@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools'))
 
 from launch_native import environment
+from live_input import append as append_live_input
 from native_session import backup_save, check_build, prepare_session
 from restoration_targets import add_product_target
 
@@ -247,7 +248,7 @@ def console_command(state, parts, write_force, queue):
         except ValueError:
             return 'stars needs a number, for example stars 99'
         queue(['poke 0f48 %02x' % (value & 0xFF)])
-        return 'stars seeded once to ' + str(value & 0xFF)
+        return f'stars {value & 0xFF} queued for one write'
     if name == 'music':
         if len(parts) != 2:
             return 'usage: music SLOT (for example music A5) or music off'
@@ -302,8 +303,7 @@ def console_loop(command, env, play_dir):
         temp.replace(force_path)
 
     def queue(lines):
-        with live_path.open('a') as handle:
-            handle.write(chr(10).join(lines) + chr(10))
+        append_live_input(play_dir, lines)
 
     write_force()
     print(CONSOLE_HELP)
@@ -360,7 +360,7 @@ def main():
     parser.add_argument('--legacy-entry', action='store_true',
                         help='use the original fixed-wait room entry')
     parser.add_argument('--console', action='store_true',
-                        help='live cheat console: invincible, swim, lives, music, teleport')
+                        help='live cheat console: invincible, swim, lives, stars, music, teleport')
     parser.add_argument('--emit', type=Path,
                         help='write the host script to a path and exit')
     parser.add_argument('--play-dir', type=Path,

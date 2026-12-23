@@ -1,0 +1,250 @@
+--- a/runner/src/desktop/host_main.c
++++ b/runner/src/desktop/host_main.c
+@@ -806,7 +806,7 @@
+ static ScriptForcePoke *g_script_force_pokes;
+ static int g_script_force_poke_count;
+ static int g_script_force_poke_cap;
+-static int g_script_cap = 64;  // live appends share the loaded script capacity
++static int g_script_cap;
+ static ScriptForcePoke *g_live_force_pokes;
+ static int g_live_force_count, g_live_force_cap;
+ static char g_live_force_last[4096];
+@@ -903,10 +903,18 @@
+   }
+ }
+
+-static ScriptEntry *NewScriptEntry(int *cap) {
+-  if (g_script_count >= *cap) {
+-    *cap *= 2;
+-    g_script_entries = (ScriptEntry *)realloc(g_script_entries, (size_t)*cap * sizeof(ScriptEntry));
++static ScriptEntry *NewScriptEntry(void) {
++  // Live commands can arrive without a startup script.
++  if (g_script_count >= g_script_cap) {
++    if (g_script_cap > INT_MAX / 2)
++      Die("Too many script entries");
++    const int cap = g_script_cap ? g_script_cap * 2 : 64;
++    if ((size_t)cap > SIZE_MAX / sizeof(ScriptEntry))
++      Die("Script storage too large");
++    ScriptEntry *entries = (ScriptEntry *)realloc(g_script_entries, (size_t)cap * sizeof(ScriptEntry));
++    if (!entries) Die("Cannot allocate script entries");
++    g_script_entries = entries;
++    g_script_cap = cap;
+   }
+   ScriptEntry *e = &g_script_entries[g_script_count++];
+   memset(e, 0, sizeof(*e));
+@@ -995,6 +1003,15 @@
+   }
+ }
+
++static void CheatQueueFinish(int first) {
++  if (first < g_script_count && g_script_index >= first) {
++    g_script_index = first;
++    g_script_phase = 1;
++    g_script_counter = g_script_entries[first].wait_frames;
++    g_script_quit = 0;
++  }
++}
++
+ static void AppendLiveScript(void) {
+   static int initialized;
+   static const char *path;
+@@ -1018,7 +1035,7 @@
+   if (!last) { free(buffer); return; }
+   last[1] = 0;
+   offset += (long)(strlen(buffer));
+-  int appended = 0;
++  const int first = g_script_count;
+   char *line = buffer;
+   while (line && *line) {
+     char *nl = strchr(line, '\n');
+@@ -1030,7 +1047,7 @@
+     if (parts < 1) { line = nl ? nl + 1 : NULL; continue; }
+     ScriptEntry *e = NULL;
+     if (strcmp(cmd, "wait") == 0 && parts == 2) {
+-      e = NewScriptEntry(&g_script_cap);
++      e = NewScriptEntry();
+       e->mask = 0;
+       e->wait_frames = atoi(arg1);
+       e->hold_frames = 0;
+@@ -1039,7 +1056,7 @@
+       char btn[64] = {0};
+       sscanf(line, "%*s %63s %d", btn, &n);
+       if (n > 0) hold = n;
+-      e = NewScriptEntry(&g_script_cap);
++      e = NewScriptEntry();
+       e->mask = ParseButtonMask(btn);
+       if (e->mask & 0x000fffu) g_script_controllers |= 1u;
+       if (e->mask & 0xfff000u) g_script_controllers |= 2u;
+@@ -1051,33 +1068,25 @@
+       int count = 0;
+       uint8 *bytes = ParseHexBytes(addr, hex, &count);
+       if (!bytes) { line = nl ? nl + 1 : NULL; continue; }
+-      e = NewScriptEntry(&g_script_cap);
++      e = NewScriptEntry();
+       e->mask = kScriptPoke;
+       e->poke_addr = addr; e->poke_bytes = bytes; e->poke_count = count;
+       e->hold_frames = 1;
+     } else if (strcmp(cmd, "turbo") == 0 && parts == 2) {
+-      e = NewScriptEntry(&g_script_cap);
++      e = NewScriptEntry();
+       e->mask = kScriptTurbo | (strcmp(arg1, "on") == 0 ? 1u : 0u);
+     } else if (strcmp(cmd, "dump") == 0 && parts == 2) {
+-      e = NewScriptEntry(&g_script_cap);
++      e = NewScriptEntry();
+       e->mask = kScriptDump;
+       e->dump_tag = strdup(arg1);
+     } else if (strcmp(cmd, "quit") == 0) {
+-      e = NewScriptEntry(&g_script_cap);
++      e = NewScriptEntry();
+       e->mask = kScriptQuit;
+     }
+-    if (e) appended++;
+     line = nl ? nl + 1 : NULL;
+   }
+   free(buffer);
+-  if (appended && g_script_index >= g_script_count - appended) {
+-    int first = g_script_count - appended;
+-    if (g_script_index < first) {
+-      g_script_index = first;
+-      g_script_phase = 1;
+-      g_script_counter = g_script_entries[first].wait_frames;
+-    }
+-  }
++  CheatQueueFinish(first);
+ }
+
+ static void TickLiveCheats(void) {
+@@ -1090,8 +1099,6 @@
+   FILE *f = fopen(path, "r");
+   if (!f) { fprintf(stderr, "script: cannot open '%s'\n", path); return; }
+
+-  g_script_cap = 64;
+-  g_script_entries = (ScriptEntry *)malloc(g_script_cap * sizeof(ScriptEntry));
+   g_script_count = 0;
+
+   char line[256];
+@@ -1113,20 +1120,20 @@
+         g_script_failed = g_script_quit = 1;
+         continue;
+       }
+-      ScriptEntry *e = NewScriptEntry(&g_script_cap);
++      ScriptEntry *e = NewScriptEntry();
+       e->mask = kScriptTurbo | (strcmp(arg1, "on") == 0 ? 1u : 0u);
+       e->wait_frames = pending_wait;
+       pending_wait = 0;
+     } else if (strcmp(cmd, "loadstate") == 0) {
+       int slot = 0;
+       sscanf(line, "%*s %d", &slot);
+-      ScriptEntry *e = NewScriptEntry(&g_script_cap);
++      ScriptEntry *e = NewScriptEntry();
+       e->mask = kScriptLoadState | (slot & 0xF);
+       e->hold_frames = 1;
+       e->wait_frames = pending_wait;
+       pending_wait = 0;
+     } else if (strcmp(cmd, "reset") == 0) {
+-      ScriptEntry *e = NewScriptEntry(&g_script_cap);
++      ScriptEntry *e = NewScriptEntry();
+       e->mask = kScriptReset;
+       e->hold_frames = 1;
+       e->wait_frames = pending_wait;
+@@ -1140,7 +1147,7 @@
+       uint8 *bytes = ParseHexBytes(addr, hex, &byte_count);
+       if (!bytes)
+         continue;
+-      ScriptEntry *e = NewScriptEntry(&g_script_cap);
++      ScriptEntry *e = NewScriptEntry();
+       e->mask = kScriptForcePoke;
+       e->hold_frames = 1;
+       e->wait_frames = pending_wait;
+@@ -1163,7 +1170,7 @@
+       uint8 *bytes = ParseHexBytes(addr, hex, &byte_count);
+       if (!bytes)
+         continue;
+-      ScriptEntry *e = NewScriptEntry(&g_script_cap);
++      ScriptEntry *e = NewScriptEntry();
+       e->mask = kScriptPoke;
+       e->hold_frames = hold;
+       e->wait_frames = pending_wait;
+@@ -1182,7 +1189,7 @@
+         fprintf(stderr, "script: bad %s line: %s", cmd, line);
+         continue;
+       }
+-      ScriptEntry *e = NewScriptEntry(&g_script_cap);
++      ScriptEntry *e = NewScriptEntry();
+       e->mask = kScriptUntil;
+       e->poke_addr = addr;
+       e->cond_width = (uint8)width;
+@@ -1193,19 +1200,19 @@
+       pending_wait = 0;
+     } else if (strcmp(cmd, "dump") == 0) {
+       if (sscanf(line, "%*s %63s", arg1) != 1) continue;
+-      ScriptEntry *e = NewScriptEntry(&g_script_cap);
++      ScriptEntry *e = NewScriptEntry();
+       e->mask = kScriptDump;
+       e->dump_tag = strdup(arg1);
+       e->wait_frames = pending_wait;
+       pending_wait = 0;
+     } else if (strcmp(cmd, "quit") == 0) {
+-      ScriptEntry *e = NewScriptEntry(&g_script_cap);
++      ScriptEntry *e = NewScriptEntry();
+       e->mask = kScriptQuit;
+       e->wait_frames = pending_wait;
+       pending_wait = 0;
+     } else if (strcmp(cmd, "press") == 0) {
+       int hold = (sscanf(line, "%*s %*s %d", &n) == 1) ? n : 1;
+-      ScriptEntry *e = NewScriptEntry(&g_script_cap);
++      ScriptEntry *e = NewScriptEntry();
+       e->mask = ParseButtonMask(arg1);
+       if (e->mask & 0x000fffu) g_script_controllers |= 1u;
+       if (e->mask & 0xfff000u) g_script_controllers |= 2u;
+@@ -1328,17 +1335,8 @@
+   }
+ }
+
+-static void CheatEnsureScript(void) {
+-  if (!g_script_entries) {
+-    g_script_cap = 64;
+-    g_script_entries = (ScriptEntry *)malloc((size_t)g_script_cap * sizeof(ScriptEntry));
+-    g_script_count = 0;
+-  }
+-}
+-
+ static void CheatQueuePoke(uint32_t addr, const uint8_t *bytes, int count) {
+-  CheatEnsureScript();
+-  ScriptEntry *e = NewScriptEntry(&g_script_cap);
++  ScriptEntry *e = NewScriptEntry();
+   e->mask = kScriptPoke;
+   e->poke_addr = addr;
+   e->poke_bytes = (uint8_t *)malloc((size_t)count);
+@@ -1348,29 +1346,18 @@
+ }
+
+ static void CheatQueueWait(int frames) {
+-  CheatEnsureScript();
+-  ScriptEntry *e = NewScriptEntry(&g_script_cap);
++  ScriptEntry *e = NewScriptEntry();
+   e->mask = 0;
+   e->wait_frames = frames;
+   e->hold_frames = 0;
+ }
+
+ static void CheatQueuePress(uint32_t mask, int frames) {
+-  CheatEnsureScript();
+-  ScriptEntry *e = NewScriptEntry(&g_script_cap);
++  ScriptEntry *e = NewScriptEntry();
+   e->mask = mask;
+   e->hold_frames = frames;
+   if (mask & 0x000fffu) g_script_controllers |= 1u;
+   if (mask & 0xfff000u) g_script_controllers |= 2u;
+-}
+-
+-static void CheatQueueFinish(int first) {
+-  if (g_script_index >= first) {
+-    g_script_index = first;
+-    g_script_phase = 1;
+-    g_script_counter = g_script_entries[first].wait_frames;
+-    g_script_quit = 0;
+-  }
+ }
+
+ // The batch may include completion writes before the map transition.
