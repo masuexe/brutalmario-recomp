@@ -1,13 +1,12 @@
 #!/usr/bin/env python3
 """Verify active native 16:9 widescreen and SNESRecomp mod runtime."""
-import hashlib
 from pathlib import Path
-import struct
 import unittest
 import uuid
-import zlib
 
 from active_host import BINARY, ROOT, ROM_PATH, TARGET, run_session
+from fb_to_png import read_bmp, write_png
+from sprite_replay import outputs
 
 CAPTURE_ROOT = ROOT / "local/captures" / f"{TARGET}-widescreen-mods-verify-{uuid.uuid4().hex[:12]}"
 REPORTS_DIR = CAPTURE_ROOT / "reports"
@@ -64,58 +63,13 @@ SHORT_TITLE_SCRIPT = (
 )
 
 
-def _read_framedump_bmp(path: Path) -> tuple[int, int, bytes]:
-    """Read FrameDump_Present's 32-bit top-down BGRA BMP."""
-    data = path.read_bytes()
-    assert data[:2] == b"BM", f"not a BMP: {path}"
-    pixel_off = struct.unpack_from("<I", data, 10)[0]
-    width = struct.unpack_from("<i", data, 18)[0]
-    height = abs(struct.unpack_from("<i", data, 22)[0])
-    pixels = data[pixel_off : pixel_off + width * height * 4]
-    assert len(pixels) == width * height * 4
-    return width, height, pixels
+def _count_nonblack_in_rect(rows: list[bytes], x0: int, x1: int, y0: int, y1: int) -> int:
+    return sum(row[x:x + 3] != b"\0\0\0"
+               for row in rows[y0:y1] for x in range(x0 * 3, x1 * 3, 3))
 
 
-def _write_png_from_bgra(path: Path, raw: bytes, width: int, height: int) -> None:
-    """Write an RGB PNG from 32-bit BGRA pixels."""
-    rows = []
-    stride = width * 4
-    for y in range(height):
-        row = bytearray([0])
-        base = y * stride
-        for x in range(width):
-            p = base + x * 4
-            b, g, r = raw[p], raw[p + 1], raw[p + 2]
-            row.extend((r, g, b))
-        rows.append(bytes(row))
-    raw_scanlines = b"".join(rows)
-
-    def chunk(tag: bytes, data: bytes) -> bytes:
-        return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF)
-
-    ihdr = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
-    png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) + chunk(b"IDAT", zlib.compress(raw_scanlines, 6)) + chunk(b"IEND", b"")
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(png)
-
-
-def _count_nonblack_in_rect(raw: bytes, width: int, x0: int, x1: int, y0: int, y1: int) -> int:
-    count = 0
-    stride = width * 4
-    for y in range(y0, y1):
-        row_off = y * stride
-        for x in range(x0, x1):
-            p = row_off + x * 4
-            if raw[p] or raw[p + 1] or raw[p + 2]:
-                count += 1
-    return count
-
-
-def _find_presented_bmp(sdir: Path, tag: str) -> tuple[int, int, bytes]:
-    p = sdir / "ws_dumps" / f"{tag}.bmp"
-    if p.is_file():
-        return _read_framedump_bmp(p)
-    raise FileNotFoundError(f"missing widescreen dump BMP: {p}")
+def _find_presented_bmp(sdir: Path, tag: str) -> tuple[int, int, list[bytes]]:
+    return read_bmp(sdir / "ws_dumps" / f"{tag}.bmp", widescreen=True)
 
 
 class ProductR52WidescreenAndModsTest(unittest.TestCase):
@@ -124,56 +78,60 @@ class ProductR52WidescreenAndModsTest(unittest.TestCase):
         if not BINARY.is_file():
             raise unittest.SkipTest(f"Missing active binary at {BINARY}")
 
-    def test_01_stock_default_is_256x224_zero_regression(self) -> None:
-        proc, sdir = run_session(CAPTURE_ROOT / "stock_default", SHORT_TITLE_SCRIPT)
+    def _run(self, name: str, script: str = SHORT_TITLE_SCRIPT, *,
+             title_width: int | None = None, **options) -> tuple[str, Path]:
+        proc, session = run_session(CAPTURE_ROOT / name, script, **options)
         self.assertEqual(proc.returncode, 0, proc.stderr[-1000:])
-        log = (sdir / "run.log").read_text(encoding="utf-8")
+        outputs(session, script.encode())
+        if title_width is not None:
+            width, height, _ = _find_presented_bmp(session, "title")
+            self.assertEqual((width, height), (title_width, 224), name)
+        return (session / "run.log").read_text(encoding="utf-8"), session
+
+    def test_01_stock_default_is_256x224_zero_regression(self) -> None:
+        log, _ = self._run("stock_default", title_width=256)
         self.assertIn("[native-mods] installed=2 active=0 widescreen=0", log)
         self.assertIn("[native-widescreen] enabled=0 extra=0 width=256", log)
-        w, h, raw = _find_presented_bmp(sdir, "title")
-        self.assertEqual((w, h), (256, 224))
-        self.assertEqual(len(raw), 256 * 224 * 4)
 
     def test_02_widescreen_tour_env_and_visual_policies(self) -> None:
-        proc, sdir = run_session(
-            CAPTURE_ROOT / "widescreen_tour",
+        log, sdir = self._run(
+            "widescreen_tour",
             WIDESCREEN_TOUR_SCRIPT,
             extra_env={"BM_WIDESCREEN": "1"},
         )
-        self.assertEqual(proc.returncode, 0, proc.stderr[-1000:])
-        log = (sdir / "run.log").read_text(encoding="utf-8")
         self.assertIn("[native-widescreen] enabled=1 extra=72 width=400", log)
 
-        frames: dict[str, bytes] = {}
+        REPORTS_DIR.mkdir(parents=True)
+        frames: dict[str, list[bytes]] = {}
         for tag in ("title", "intro1c5", "overworld", "course105_start", "course105_scrolled"):
-            w, h, raw = _find_presented_bmp(sdir, tag)
+            w, h, rows = _find_presented_bmp(sdir, tag)
             self.assertEqual((w, h), (400, 224), f"{tag} presented size mismatch")
-            frames[tag] = raw
-            _write_png_from_bgra(REPORTS_DIR / f"{TARGET}-ws-{tag}.png", raw, 400, 224)
+            frames[tag] = rows
+            write_png(REPORTS_DIR / f"{TARGET}-ws-{tag}.png", w, h, rows, compression=6)
 
-        # 1. Title, intro cutscene 0x1C5, and framed Overworld (mode 0x0E) must be cleanly centered 4:3.
+        # Title, intro cutscene 0x1C5, and framed Overworld (mode 0x0E) must be cleanly centered 4:3.
         for centered_tag in ("title", "intro1c5", "overworld"):
-            raw = frames[centered_tag]
-            self.assertEqual(_count_nonblack_in_rect(raw, 400, 0, 72, 0, 224), 0, f"{centered_tag} left margin not black")
-            self.assertEqual(_count_nonblack_in_rect(raw, 400, 328, 400, 0, 224), 0, f"{centered_tag} right margin not black")
-            self.assertGreater(_count_nonblack_in_rect(raw, 400, 72, 328, 0, 224), 5000, f"{centered_tag} center empty")
+            rows = frames[centered_tag]
+            self.assertEqual(_count_nonblack_in_rect(rows, 0, 72, 0, 224), 0, f"{centered_tag} left margin not black")
+            self.assertEqual(_count_nonblack_in_rect(rows, 328, 400, 0, 224), 0, f"{centered_tag} right margin not black")
+            self.assertGreater(_count_nonblack_in_rect(rows, 72, 328, 0, 224), 5000, f"{centered_tag} center empty")
 
-        # 3. Course 1-1 at start (cam_x == 0): left margin clamped to black, right margin widened!
+        # At the start of 1-1 only the right margin can widen.
         c_start = frames["course105_start"]
         wram_start = (sdir / "course105_start.wram.bin").read_bytes()
         cam_x_start = int.from_bytes(wram_start[0x1A:0x1C], "little")
         self.assertEqual(cam_x_start, 0, f"expected cam_x=0 at course 1-1 start, got {cam_x_start}")
-        self.assertEqual(_count_nonblack_in_rect(c_start, 400, 0, 72, 0, 224), 0, "course 1-1 start left edge not clamped")
-        self.assertGreater(_count_nonblack_in_rect(c_start, 400, 328, 400, 48, 216), 2000, "course 1-1 start right margin not widened")
+        self.assertEqual(_count_nonblack_in_rect(c_start, 0, 72, 0, 224), 0, "course 1-1 start left edge not clamped")
+        self.assertGreater(_count_nonblack_in_rect(c_start, 328, 400, 48, 216), 2000, "course 1-1 start right margin not widened")
 
-        # 4. Course 1-1 after running right (cam_x >= 72): BOTH left and right margins widened
-        #    and Map16 BG1 shadow prefill must achieve 0 east/west misses and 0 east raw fallbacks.
+        # Once the camera moves 72 pixels, both margins should widen.
+        # Map16 BG1 prefill must avoid misses and east raw fallbacks.
         c_scroll = frames["course105_scrolled"]
         wram_scroll = (sdir / "course105_scrolled.wram.bin").read_bytes()
         cam_x_scroll = int.from_bytes(wram_scroll[0x1A:0x1C], "little")
         self.assertGreaterEqual(cam_x_scroll, 72, f"expected cam_x>=72 after running right, got {cam_x_scroll}")
-        self.assertGreater(_count_nonblack_in_rect(c_scroll, 400, 0, 72, 48, 216), 2000, "course 1-1 scrolled left margin not widened")
-        self.assertGreater(_count_nonblack_in_rect(c_scroll, 400, 328, 400, 48, 216), 2000, "course 1-1 scrolled right margin not widened")
+        self.assertGreater(_count_nonblack_in_rect(c_scroll, 0, 72, 48, 216), 2000, "course 1-1 scrolled left margin not widened")
+        self.assertGreater(_count_nonblack_in_rect(c_scroll, 328, 400, 48, 216), 2000, "course 1-1 scrolled right margin not widened")
         self.assertIn("westMiss=0", log)
         self.assertIn("eastMiss=0", log)
         self.assertIn("eastRawFallback=0", log)
@@ -193,35 +151,25 @@ class ProductR52WidescreenAndModsTest(unittest.TestCase):
             'id = "no_sprite_limits"\n'
             'enabled = true\n'
         )
-        proc, sdir = run_session(
-            CAPTURE_ROOT / "mod_display_active",
-            SHORT_TITLE_SCRIPT,
-            widescreen_cfg=False,
+        log, _ = self._run(
+            "mod_display_active", title_width=400,
             state_toml=state_toml,
             mod_overrides={
                 ("brutalmario.display", "1.0.0", "BM_LANG_R47_DATA_PACK.bin"):
                     (ROM_PATH.parent / "lang-r47-data.bin").read_bytes()
             },
         )
-        self.assertEqual(proc.returncode, 0, proc.stderr[-1000:])
-        log = (sdir / "run.log").read_text(encoding="utf-8")
         self.assertNotIn("[native-mods] override pack=", log)
         self.assertIn("[native-mods] plugin activated: brutalmario.widescreen", log)
         self.assertIn("[native-mods] plugin activated: brutalmario.no_sprite_limits", log)
         self.assertIn("[native-mods] installed=2 active=1 widescreen=1 no_sprite_limits=1", log)
         self.assertIn("[native-widescreen] enabled=1 extra=72 width=400", log)
-        w, h, raw = _find_presented_bmp(sdir, "title")
-        self.assertEqual((w, h), (400, 224))
-        self.assertEqual(len(raw), 400 * 224 * 4)
 
     def test_04_mod_package_overrides_non_executable_data_pack(self) -> None:
-        orig_pack = ROOT / "local/restoration" / TARGET / "lang-r47-data.bin"
-        mod_bytes = bytearray(orig_pack.read_bytes())
+        original = (ROM_PATH.parent / "lang-r47-data.bin").read_bytes()
+        mod_bytes = bytearray(original)
         mod_bytes[-1] ^= 1
-        self.assertNotEqual(
-            hashlib.sha256(bytes(mod_bytes)).hexdigest(),
-            hashlib.sha256(orig_pack.read_bytes()).hexdigest(),
-        )
+        self.assertNotEqual(mod_bytes, original)
 
         state_toml = (
             'format_version = 1\n\n'
@@ -233,102 +181,74 @@ class ProductR52WidescreenAndModsTest(unittest.TestCase):
             'id = "pack_overrides"\n'
             'enabled = true\n'
         )
-        proc, sdir = run_session(
-            CAPTURE_ROOT / "mod_data_override",
-            SHORT_TITLE_SCRIPT,
+        log, _ = self._run(
+            "mod_data_override",
             state_toml=state_toml,
             mod_overrides={
                 ("brutalmario.data_overlay", "1.0.0", "BM_LANG_R47_DATA_PACK.bin"): bytes(mod_bytes)
             },
             capture_pixels=False,
         )
-        self.assertEqual(proc.returncode, 0, proc.stderr[-1000:])
-        log = (sdir / "run.log").read_text(encoding="utf-8")
         self.assertIn("[native-mods] plugin activated: brutalmario.pack_overrides", log)
-        self.assertIn("[native-mods] override pack=BM_LANG_R47_DATA_PACK", log)
-        self.assertIn(f"bytes={len(mod_bytes)}", log)
+        self.assertRegex(log, rf"\[native-mods\] override pack=BM_LANG_R47_DATA_PACK .* bytes={len(mod_bytes)}\b")
 
     def test_05_in_game_settings_and_console_hot_toggle_widescreen_and_mods(self) -> None:
         # 1. Test GAME SETTINGS modal hot-toggling widescreen ON and persisting config.ini.
         overlay_ppm = CAPTURE_ROOT / "settings_hot_toggle" / "settings-menu.ppm"
-        proc, sdir = run_session(
-            CAPTURE_ROOT / "settings_hot_toggle",
-            SHORT_TITLE_SCRIPT,
-            widescreen_cfg=False,
+        log, sdir = self._run(
+            "settings_hot_toggle", title_width=400,
             extra_env={
                 "SNESRECOMP_SETTINGS_MENU": "1",
                 "SNESRECOMP_SETTINGS_COMMANDS": "widescreen on;close",
                 "SNESRECOMP_OVERLAY_DUMP": str(overlay_ppm),
             },
         )
-        self.assertEqual(proc.returncode, 0, proc.stderr[-1000:])
-        log = (sdir / "run.log").read_text(encoding="utf-8")
         self.assertTrue(overlay_ppm.is_file(), "GAME SETTINGS overlay PPM was not dumped")
         self.assertIn("[native-widescreen] enabled=1 extra=72 width=400", log)
         cfg_after = (sdir / "config.ini").read_text(encoding="utf-8")
         self.assertIn("Widescreen = 1", cfg_after)
-        w, h, _ = _find_presented_bmp(sdir, "title")
-        self.assertEqual((w, h), (400, 224))
 
         # 2. Test ~ console `mods` and `widescreen on` commands.
-        proc2, sdir2 = run_session(
-            CAPTURE_ROOT / "console_ws_mods",
-            SHORT_TITLE_SCRIPT,
-            widescreen_cfg=False,
+        log2, _ = self._run(
+            "console_ws_mods", title_width=400,
             extra_env={
                 "SNESRECOMP_CHEAT_CONSOLE": "1",
                 "SNESRECOMP_CHEAT_CONSOLE_COMMANDS": "mods;widescreen on;close",
             },
         )
-        self.assertEqual(proc2.returncode, 0, proc2.stderr[-1000:])
-        log2 = (sdir2 / "run.log").read_text(encoding="utf-8")
         self.assertIn("[cheat] mods", log2)
         self.assertIn("[cheat] widescreen", log2)
         self.assertIn("[native-widescreen] enabled=1 extra=72 width=400", log2)
-        w2, h2, _ = _find_presented_bmp(sdir2, "title")
-        self.assertEqual((w2, h2), (400, 224))
 
     def test_06_default_square_pixels_and_crt_option(self) -> None:
         # 1. Default config persists DisplayAspect = 8:7 (1:1 square pixels) and
         #    hot-toggling `aspect 4:3` in GAME SETTINGS switches to CRT 7:6 pixels
         #    and adjusts widescreen width to 342x224 (342*7/6 / 224 ~= 16:9).
-        proc, sdir = run_session(
-            CAPTURE_ROOT / "settings_aspect_crt",
-            SHORT_TITLE_SCRIPT,
-            widescreen_cfg=False,
+        log, sdir = self._run(
+            "settings_aspect_crt", title_width=342,
             extra_env={
                 "SNESRECOMP_SETTINGS_MENU": "1",
                 "SNESRECOMP_SETTINGS_COMMANDS": "widescreen on;aspect 4:3;close",
             },
         )
-        self.assertEqual(proc.returncode, 0, proc.stderr[-1000:])
-        log = (sdir / "run.log").read_text(encoding="utf-8")
         self.assertIn("[settings] display_aspect=4:3", log)
         self.assertIn("[native-widescreen] enabled=1 extra=43 width=342", log)
         cfg_after = (sdir / "config.ini").read_text(encoding="utf-8")
         self.assertIn("DisplayAspect = 4:3", cfg_after)
-        w, h, _ = _find_presented_bmp(sdir, "title")
-        self.assertEqual((w, h), (342, 224))
 
         # 2. Console `aspect square` switches back to 8:7 (1:1 square pixels) -> 400x224.
-        proc2, sdir2 = run_session(
-            CAPTURE_ROOT / "console_aspect_square",
-            SHORT_TITLE_SCRIPT,
-            widescreen_cfg=False,
+        log2, sdir2 = self._run(
+            "console_aspect_square", title_width=400,
             extra_env={
                 "SNESRECOMP_CHEAT_CONSOLE": "1",
                 "SNESRECOMP_CHEAT_CONSOLE_COMMANDS": "widescreen on;aspect 4:3;aspect square;close",
             },
         )
-        self.assertEqual(proc2.returncode, 0, proc2.stderr[-1000:])
-        log2 = (sdir2 / "run.log").read_text(encoding="utf-8")
         self.assertIn("[cheat] aspect", log2)
         self.assertIn("[settings] display_aspect=8:7", log2)
         self.assertIn("[native-widescreen] enabled=1 extra=72 width=400", log2)
         cfg_after2 = (sdir2 / "config.ini").read_text(encoding="utf-8")
         self.assertIn("DisplayAspect = 8:7", cfg_after2)
-        w2, h2, _ = _find_presented_bmp(sdir2, "title")
-        self.assertEqual((w2, h2), (400, 224))
 
 
 if __name__ == "__main__":
