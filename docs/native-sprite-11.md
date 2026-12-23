@@ -90,5 +90,4 @@ This document claims the static review, the built target and entry parity for
 room `158`. It does not claim the other three rooms, movement, a course pass or
 a clear. The sprite graphics review stays open.
 
-The tests are `tests/test_sprite_11.py` and pass 5/5. The full suite passes
-239/239 tests. The log is `local/reports/unit-tests-sprite11.log`.
+`tests/test_sprite_11.py` verifies the [standalone entry replay](native-sprite-gaps.md#standalone-entry-replay).

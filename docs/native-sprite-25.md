@@ -80,9 +80,11 @@ Slot, sprite, custom id and X match in every sample. Y holds a constant
 5-pixel difference.
 
 The fine captures `sprite25-154-fine-donor-v1` and
-`sprite25-154-fine-native-v1` show the cause. The donor enters mode `0x14` at
-frame 240 and the target at frame 230, a ten-frame load-phase gap. The actor Y
-then differs by one pixel at most, so the fall path and the speed are the same.
+`sprite25-154-fine-native-v1` each contain 16 samples. The donor is still
+in room `108` at `f140` and `f150`. Both hosts show slot `25` in room `154`
+at all 14 samples from `f160` through `f290`. Their Y positions differ by
+at most one pixel there. The first sampled mode `0x14` occurs at `f240`
+on the donor and `f230` on native, one sampling interval apart.
 
 The run reports `bank=A8 resolutions=1938756 executed_page_instructions=339513`
 and no `BRK`.
@@ -108,5 +110,4 @@ This document claims the static review, the built target and entry parity for
 room `154`. It does not claim movement, a course pass or a clear. The sprite
 graphics review stays open.
 
-The tests are `tests/test_sprite_25.py` and pass 5/5. The full suite passes
-228/228 tests. The log is `local/reports/unit-tests-sprite25.log`.
+`tests/test_sprite_25.py` verifies the [standalone entry replay](native-sprite-gaps.md#standalone-entry-replay).

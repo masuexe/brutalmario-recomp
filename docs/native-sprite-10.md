@@ -136,6 +136,6 @@ The tool is `tools/qualify_sprite10_gap.py`. Its report is
 
 The tool checks the ROM and binary identities. It also checks the installed
 record, the low-16-bit rule, the module receipt, the two exact rooms and the
-module-view counters. The tests are `tests/test_sprite_10.py` and pass 7/7. The
-full suite passes 234/234 tests. The log is
-`local/reports/unit-tests-sprite10-donor.log`.
+module-view counters.
+
+`tests/test_sprite_10.py` verifies the [standalone entry replay](native-sprite-gaps.md#standalone-entry-replay).

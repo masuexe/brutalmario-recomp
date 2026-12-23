@@ -23,8 +23,10 @@ class Sprite25ModuleTests(SpriteGapChecks, unittest.TestCase):
         report = self.report()
         self.assertEqual(report["native_address"], "A8AB9D")
         self.assertGreater(report["module_view"]["page_instructions"], 10000)
-        self.assertGreaterEqual(report["fine"]["onset_gap"], 0)
-        self.assertLessEqual(report["fine"]["max_abs_y_lag"], 2)
+        self.assertEqual(report["fine"]["mode_onset_donor"], 240)
+        self.assertEqual(report["fine"]["mode_onset_native"], 230)
+        self.assertEqual(report["fine"]["onset_gap"], 10)
+        self.assertEqual(report["fine"]["max_abs_y_lag"], 1)
         for tag in ("r1", "r2", "r3"):
             for row in report["samples"][tag]["native"]:
                 self.assertEqual(row["custom"], 0x25)

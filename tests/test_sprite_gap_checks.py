@@ -11,6 +11,7 @@ import qualify_phase_alignment as phase
 import qualify_sprite_full_gap as full
 import qualify_sprite_gap
 import replay_sprite_entries as entries
+import replay_sprite_slots as slots
 import sprite_gap_checks as gap
 
 
@@ -195,6 +196,71 @@ class SpriteGapTests(unittest.TestCase):
         with patch.object(entries, 'ROOT', self.local), patch.object(entries, 'ENTRY_ROOMS', {'156': 'donor'}):
             with self.assertRaisesRegex(ValueError, '156 entry scripts differ'):
                 list(entries.fixtures(hosts))
+
+    def test_slot_replay_requires_the_original_32_captures(self):
+        cases = {}
+        for slot, (target, donor, _) in slots.SLOTS.items():
+            fixtures = slots.fixtures(slot, {target.TARGET: {}, donor: {}})
+            for _, (name, script, receipt) in fixtures:
+                self.assertNotIn(name, cases)
+                self.assertEqual(script.startswith(b'turbo on\n'), receipt['host'] == target.TARGET)
+                cases[name] = receipt['host']
+        self.assertEqual(len(cases), 32)
+        self.assertEqual(cases['sprite25-154-fine-donor-v1'], '7hero')
+        self.assertEqual(cases['sprite10-15C-donor-v2'], 'cheap-demo')
+        self.assertFalse(any(name.startswith('sprite12-15C-') for name in cases))
+
+    def test_slot_12_only_room_15c_can_lack_entry_evidence(self):
+        self.enterContext(patch.object(slots.slot12, 'single_target', return_value=({}, {}, 'test')))
+        self.enterContext(patch.object(slots.slot12, 'module_view', return_value={}))
+        self.body[0x1AB10] = 8
+        for room in ('155', '157', '159', '15B'):
+            for side in ('native', 'donor'):
+                directory = self.local / f'sprite12-{room}-{side}-v1'
+                directory.mkdir()
+                for tag in ('r1', 'r2', 'r3', 'r4') if room == '155' else ('r1',):
+                    (directory / f'{tag}.wram.bin').write_bytes(self.body)
+        report = slots.slot12.qualify(self.local.joinpath)
+        self.assertEqual(report['rooms']['15C'], {'donor_customs': [], 'native_customs': []})
+        (self.local / 'sprite12-159-native-v1/r1.wram.bin').unlink()
+        with self.assertRaises(FileNotFoundError):
+            slots.slot12.qualify(self.local.joinpath)
+
+    def test_slot_12_room_157_uses_its_own_four_frames(self):
+        self.body[0x100] = 0x14
+        self.body[0x10B:0x10D] = bytes.fromhex('5701')
+        frames = [('map', 2108), ('castle_idle', 3613), ('r1', 3783),
+                  ('r2', 3933), ('r3', 4083), ('r4', 4224)]
+        for tag, _ in frames:
+            (self.native / f'{tag}.wram.bin').write_bytes(self.body)
+        log = ''.join(f'script f={f} dump {tag} ok\n' for tag, f in frames) + 'script f=4224 quit\n'
+        path = self.native / 'run.log'
+        path.write_text(log)
+        slots.check_route(self.native, '12', '157', reference=False)
+        path.write_text(log.replace('3933', '3883'))
+        with self.assertRaisesRegex(ValueError, 'timing'):
+            slots.check_route(self.native, '12', '157', reference=False)
+        path.write_text(log)
+        self.body[0x10C] = 0
+        (self.native / 'r4.wram.bin').write_bytes(self.body)
+        with self.assertRaisesRegex(ValueError, 'r4 wrong room'):
+            slots.check_route(self.native, '12', '157', reference=False)
+
+    def test_slot_25_fine_samples_cannot_disappear_after_entry(self):
+        self.body[0x1AB10] = 8
+        self.body[0x1AB9E] = 0x25
+        for frame in range(140, 300, 10):
+            self.body[0x14C8] = 8 if frame >= 160 else 0
+            (self.donor / f'f{frame}.wram.bin').write_bytes(self.body)
+        self.assertEqual(len(slots.slot25.fine_series(self.donor, reference=True)), 16)
+        path = self.donor / 'f240.wram.bin'
+        self.body[0x14C8] = 0
+        path.write_bytes(self.body)
+        with self.assertRaisesRegex(ValueError, 'f240'):
+            slots.slot25.fine_series(self.donor, reference=True)
+        path.unlink()
+        with self.assertRaises(FileNotFoundError):
+            slots.slot25.fine_series(self.donor, reference=True)
 
     def stalled_pair(self):
         self.enterContext(patch.object(full, 'STALLED_ROOMS', {'085': ('donor', 'native')}))

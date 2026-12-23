@@ -98,5 +98,4 @@ This document claims the static review, the built target and slot `12` entry
 parity. It does not claim a full actor list, movement, a course pass or a
 clear. The sprite graphics review stays open.
 
-The tests are `tests/test_sprite_12.py` and pass 5/5. The full suite passes
-244/244 tests. The log is `local/reports/unit-tests-sprite12.log`.
+`tests/test_sprite_12.py` verifies the [standalone entry replay](native-sprite-gaps.md#standalone-entry-replay).
