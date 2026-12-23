@@ -204,22 +204,41 @@ actor, so `$1504` is a symptom and not the cause.
 
 ## Room list differences
 
-A missing actor has two possible causes. The sprite record can be absent, or the
-level sprite list can hold no placement. The tool `tools/audit_room_lists.py`
-reads the sprite list of every gap room from the donor and from the recipient,
-and compares the bytes.
+Run the static audit from the repository root with the following commands.
+
+```sh
+python3 tools/audit_room_lists.py
+PYTHONPATH=tests python3 -m unittest -v test_sprite_full.RoomListTests
+```
+
+The audit verifies the pinned `cheap-demo`, `mazo` and `demo11-native-sprite9e`
+ROMs. It checks each recipe against the donor record and its room list
+before comparing each donor list with the recipient's list. These are the
+rooms where the donor places a slot. For example, slot `93` contributes
+donor room `001` even though the recipient places it in `181`.
+
+The 35 slots yield 63 distinct slot and room pairs across 51 rooms. The
+schema 2 report at `local/reports/native-sprite-full-lists-v2.json` stores
+an array of comparisons per room, sorted by slot. Seven rooms contain
+multiple slots. A room counts as identical only if every comparison matches.
 
 | Result | Rooms |
 | --- | ---: |
-| Identical lists | 45 |
+| Identical lists | 47 |
 | Different lists | 4 |
 
-The four rooms are `001`, `075`, `086` and `15E`. Room `001` holds an empty
-list in the recipient: 2 bytes against 23 in the donor. A record alone cannot
-spawn an actor there. The other three rooms hold different placement data.
+The four differences are `001`, `075`, `086` and `15E`. Room `001` holds an
+empty list in the recipient (2 bytes against 23 in the donor). The other
+three rooms hold different placement data. List equality alone cannot
+establish that an actor runs.
 
-The report is `local/reports/native-sprite-full-lists.json`, SHA-256
+The historical `local/reports/native-sprite-full-lists.json` has SHA-256
 `028e7bb586ade29b6a18b0d4e8a8cb3963e8f7e61255b4902993a2a29ba425dd`.
+It records one slot per room for 49 rooms. The current recipes also cover
+`05B` (slot `2C`) and `0A5` (slot `7F`). Both lists match. Tests recompute
+the current comparisons without requiring either historical JSON file.
+When available, each old report is checked against its original digest
+and all 49 rows are matched to the new comparisons.
 
 ## Jump review
 

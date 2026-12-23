@@ -10,7 +10,6 @@ sys.path.insert(0, str(ROOT / 'tools'))
 import audit_sprite_gaps as gaps
 import native_sprite_gap
 import prepare_sprite_module as sprite
-from audit_room_lists import list_bytes
 from audit_star_boss_donors import sprite_table
 from prepare_rom import verify
 from restore_star_world_1 import lorom
@@ -109,11 +108,11 @@ class SpriteGapTests(SpriteInstallChecks, unittest.TestCase):
         self.assertNotIn("80", self.report["gap_slots"])
         self.assertEqual(self.rows["80"]["rooms"], ["0A6"])
         self.assertEqual(self.rows["80"]["recipient_record"], "012800003f039944e92822002a220000")
-        room = list_bytes(self.base, 0x0A6)
+        room = gaps.list_bytes(self.base, 0x0A6)
         self.assertEqual(len(room), 1 + 12 * 3 + 1)
         self.assertEqual([entry[2] for entry in gaps.custom_entries(self.base, 0x0A6)], [0x80] * 12)
         for name, donor in self.donors.items():
-            self.assertEqual(list_bytes(donor, 0x0A6), room, name)
+            self.assertEqual(gaps.list_bytes(donor, 0x0A6), room, name)
             record = gaps.record(donor, sprite_table(donor)[2], 0x80)
             expected = "012800003f039944e9a82400aa240000" if name == "cheap-demo" else gaps.PLACEHOLDER
             self.assertEqual(record.hex(), expected, name)

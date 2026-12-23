@@ -1,84 +1,86 @@
 #!/usr/bin/env python3
-"""Compare the level sprite list of each gap room with its donor.
+"""Compare donor and recipient sprite lists for every slot in the full gap target.
 
-A missing actor can come from two causes: the sprite record is absent, or the
-level sprite list does not hold the placement. This tool separates the two. It
-reads the list from the donor and from the recipient, and reports whether the
-bytes are equal. It does not claim behaviour.
+Each room retains all its donor slot comparisons. A list difference alone
+does not establish a missing actor or qualify gameplay.
 """
 import argparse
 import json
 from pathlib import Path
 
-from restore_star_world_1 import lorom, sha
+import native_sprite_gap
+from audit_sprite_gaps import DONORS, RECIPIENT, ROOT, list_bytes, verified_rom
+from prepare_rom import verify
+from prepare_sprite_module import check_record
+from restore_star_world_1 import sha
 
-ROOT = Path(__file__).resolve().parents[1]
 TARGET = 'demo11-native-sprite-full'
-RECIPIENT = 'local/restoration/demo11-native-sprite9e/rom.sfc'
-DONORS = {
-    'cheap-demo': 'local/content-versions/cheap-demo/rom.sfc',
-    'mazo': 'local/content-versions/mazo/rom.sfc',
-    '7hero': 'local/content-versions/7hero/rom.sfc',
-}
-
-
-def read(path):
-    return json.loads(Path(path).read_text())
-
-
-def list_bytes(rom, room):
-    """Return the sprite list bytes of one room, from the header to the end."""
-    pointer = lorom(0x05EC00+room*2)
-    low = int.from_bytes(rom[pointer:pointer+2], 'little')
-    bank = rom[lorom(0x0EF100)+room]
-    start = lorom((bank << 16) | low)
-    index = start+1
-    count = 0
-    while rom[index] != 0xFF and count < 120:
-        index += 3
-        count += 1
-    return rom[start:index+1]
-
-
-def donor_of(recipe):
-    name = Path(recipe['donor_manifest']).stem.replace('-donor', '')
-    return name, Path(DONORS[name]).read_bytes()
+REPORTS = ROOT / 'local/reports'
+DONOR_MANIFESTS = {f'config/{name}-donor.json': name for name in DONORS}
 
 
 def compare():
-    cfg = read(ROOT/'config/restorations'/(TARGET+'.json'))
-    recipient = (ROOT/RECIPIENT).read_bytes()
+    cfg, pairs = native_sprite_gap.settings(TARGET)
+    if cfg['base_restoration'] != RECIPIENT:
+        raise ValueError('unexpected sprite-full recipient')
+    recipient = verified_rom(RECIPIENT)
+    verify(recipient, cfg['base_output'], 'sprite-full base')
+    donors = {}
     rooms = {}
-    for path in cfg['native_sprite_gap']['manifests']:
-        recipe = read(ROOT/path)
-        name, donor = donor_of(recipe)
-        for text in recipe['record']['rooms']:
+    slots = set()
+    for path, recipe in pairs:
+        name = DONOR_MANIFESTS.get(recipe['donor_manifest'])
+        if name is None:
+            raise ValueError(f'{path} has an unknown donor manifest')
+        if name not in donors:
+            donors[name] = verified_rom(name)
+        donor = donors[name]
+        # Re-scan the donor to catch missing or stale recipe room assignments.
+        record = check_record(donor, recipe)
+        slot = record['slot']
+        if slot in slots:
+            raise ValueError(f'duplicate sprite-full slot {slot}')
+        slots.add(slot)
+        for text in record['rooms']:
             room = int(text, 16)
             donor_list = list_bytes(donor, room)
             host_list = list_bytes(recipient, room)
-            rooms[f'{room:03X}'] = {
-                'slot': recipe['record']['slot'], 'donor': name,
+            rooms.setdefault(text, []).append({
+                'slot': slot, 'donor': name,
                 'donor_size': len(donor_list), 'host_size': len(host_list),
                 'equal': donor_list == host_list,
-                'donor_sha256': sha(donor_list), 'host_sha256': sha(host_list)}
-    equal = [room for room, entry in rooms.items() if entry['equal']]
-    return {'scope': __doc__.strip(), 'target': TARGET,
-            'recipient': RECIPIENT, 'rooms': rooms,
-            'equal_rooms': sorted(equal),
-            'different_rooms': sorted(room for room, entry in rooms.items()
-                                      if not entry['equal']),
-            'limits': ['A difference shows that the two versions hold different',
-                       'placement data. It does not prove a missing record or a',
-                       'missing placement in the intended game.']}
+                'donor_sha256': sha(donor_list), 'host_sha256': sha(host_list)})
+    if len(slots) != 35:
+        raise ValueError('expected 35 sprite-full slots')
+
+    rooms = dict(sorted(rooms.items()))
+    equal, different = [], []
+    for room, rows in rooms.items():
+        rows.sort(key=lambda row: row['slot'])
+        if all(row['equal'] for row in rows):
+            equal.append(room)
+        else:
+            different.append(room)
+    return {
+        'schema': 2, 'scope': __doc__.strip(), 'target': TARGET,
+        'recipient': RECIPIENT, 'recipient_rom_sha256': sha(recipient),
+        'donor_rom_sha256': {name: sha(rom) for name, rom in sorted(donors.items())},
+        'slot_count': len(slots), 'pair_count': sum(map(len, rooms.values())),
+        'rooms': rooms, 'equal_rooms': equal, 'different_rooms': different,
+    }
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--output', type=Path,
-                        default=ROOT/'local/reports/native-sprite-full-lists.json')
+    parser.add_argument('--output', type=Path, default=REPORTS / 'native-sprite-full-lists-v2.json')
     args = parser.parse_args()
+    archives = [REPORTS / f'native-sprite-full-{suffix}.json' for suffix in ('lists', 'final')]
+    if args.output.resolve() in archives or any(
+            path.exists() and args.output.exists() and args.output.samefile(path) for path in archives):
+        parser.error('choose a separate output for the new report to preserve the historical snapshot')
     report = compare()
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_text(json.dumps(report, indent=2)+chr(10))
+    args.output.write_text(json.dumps(report, indent=2) + '\n')
     print(args.output, sha(args.output.read_bytes()))
-    print('equal', len(report['equal_rooms']), 'different', report['different_rooms'])
+    print('pairs', report['pair_count'], 'equal', len(report['equal_rooms']),
+          'different', report['different_rooms'])
