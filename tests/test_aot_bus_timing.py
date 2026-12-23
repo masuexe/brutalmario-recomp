@@ -75,6 +75,18 @@ FIXTURES = {
 }
 
 
+def fixture_array(name, values, *, element_type='const uint8_t'):
+    items = ','.join(map(str, values))
+    return f'static {element_type} {name}[] = {{{items}}};\n'
+
+
+def palette_loop_header(spec, base, count, code, table):
+    return (f'#define CODE_BANK {spec.bank}\n#define CODE_PC {spec.pc}\n'
+            f'#define TABLE_BASE {base}\n#define INDEX_BASE {base}\n'
+            f'#define COLOR_COUNT {count}\n' +
+            fixture_array('code', code) + fixture_array('table_bytes', table))
+
+
 # Keep source offsets intact while ignoring C comments and quoted literals.
 _C_NON_CODE = re.compile(r"""
     //(?:\\\n|[^\n])*
@@ -290,9 +302,9 @@ class AotBusTimingTests(unittest.TestCase):
         table = rom[offset+(table_base&32767):spec.offset]
         (self.path / 'sprite_fixture.h').write_text(
             f'#define CODE_PC {spec.pc}\n#define TABLE_BASE {table_base}\n'
-            f'#define LOOP_COUNT {26 if saved_y else 32}\n#define SAVED_Y {int(saved_y)}\n'
-            'static const uint8_t code[] = {' + ','.join(map(str, code)) + '};\n'
-            'static const uint8_t table_bytes[] = {' + ','.join(map(str, table)) + '};\n')
+            f'#define LOOP_COUNT {26 if saved_y else 32}\n#define SAVED_Y {int(saved_y)}\n' +
+            fixture_array('code', code) +
+            fixture_array('table_bytes', table))
         sources = self.call_chain_sources(
             (sprite, 'Sprite'), ('caller', 'Caller'), ('coordinate', 'Callee'), prefix='sprite_')
         self.check_timing('sprite', 'aot_sprite_timing_test.c', *sources)
@@ -303,10 +315,10 @@ class AotBusTimingTests(unittest.TestCase):
         leaf = self.checked_fixture('records_leaf')
         self.assertEqual(caller.offset + len(caller.code), leaf.offset)
         code = caller.code + leaf.code
-        (self.path/'records_fixture.h').write_text(
+        (self.path / 'records_fixture.h').write_text(
             f'#define CODE_BANK {caller.bank:#x}\n#define CODE_PC {caller.pc:#x}\n' +
-            'static const uint8_t code[] = {' + ','.join(map(str, code)) + '};\n' +
-            'static const uint8_t mask_bytes[] = {' + ','.join(map(str, rom[0xaa197:0xaa19f])) + '};\n')
+            fixture_array('code', code) +
+            fixture_array('mask_bytes', rom[0xaa197:0xaa19f]))
         sources = self.call_chain_sources(
             ('records_caller', 'Caller'), ('records_leaf', 'Callee'), prefix='records_')
         self.check_timing('records', 'aot_records_timing_test.c', *sources)
@@ -327,15 +339,17 @@ class AotBusTimingTests(unittest.TestCase):
         rom = self.require_rom('lookup tables')
         spec = self.checked_fixture('buffer_flags')
         code = spec.code
+        relocation = ''
         if compare_address is not None:
             code = code.replace(bytes.fromhex('cf 82 90 04'),
-                                bytes([0xcf])+compare_address.to_bytes(3, 'little'))
-        (self.path/'buffer_flags_fixture.h').write_text(
-            f'#define CODE_BANK {spec.bank:#x}\n#define CODE_PC {spec.pc:#x}\n' +
-            (f'#define RELOCATED_FIXTURE 1\n#define COMPARE_GUARD {0 if compare_address==0x7efffe else 0xa14d}\n' if compare_address is not None else '') +
-            'static const uint8_t code[] = {' + ','.join(map(str, code)) + '};\n' +
-            'static const uint8_t table_bytes[] = {' + ','.join(map(str, rom[0x21078:0x21086])) + '};\n' +
-            'static const uint8_t mask_bytes[] = {' + ','.join(map(str, rom[0xaa106:0xaa110])) + '};\n')
+                                bytes([0xcf]) + compare_address.to_bytes(3, 'little'))
+            guard = 0 if compare_address == 0x7efffe else 0xa14d
+            relocation = f'#define RELOCATED_FIXTURE 1\n#define COMPARE_GUARD {guard}\n'
+        (self.path / 'buffer_flags_fixture.h').write_text(
+            f'#define CODE_BANK {spec.bank:#x}\n#define CODE_PC {spec.pc:#x}\n' + relocation +
+            fixture_array('code', code) +
+            fixture_array('table_bytes', rom[0x21078:0x21086]) +
+            fixture_array('mask_bytes', rom[0xaa106:0xaa110]))
         self.check_leaf_timing('buffer_flags', 'aot_buffer_flags_timing_test.c', code=code)
 
     def test_buffer_read_width_stack_predicate_and_deadlines(self):
@@ -350,12 +364,12 @@ class AotBusTimingTests(unittest.TestCase):
     def buffer_read_probe(self, variant, table_base):
         spec = self.checked_fixture('buffer_read')
         code = spec.code.replace(bytes.fromhex('bf 00 c8 7e'),
-                                        bytes([0xbf])+table_base.to_bytes(3, 'little'))
-        (self.path/'buffer_read_fixture.h').write_text(
-            f'#define CODE_BANK {spec.bank:#x}\n#define CODE_PC {spec.pc:#x}\n' +
+                                 bytes([0xbf]) + table_base.to_bytes(3, 'little'))
+        (self.path / 'buffer_read_fixture.h').write_text(
+            f'#define CODE_BANK {spec.bank:#x}\n#define CODE_PC {spec.pc:#x}\n'
             f'#define TABLE_BASE {table_base}\n' +
             ('#define RELOCATED_FIXTURE 1\n' if variant != 'original' else '') +
-            'static const uint8_t code[] = {' + ','.join(map(str, code)) + '};\n')
+            fixture_array('code', code))
         self.check_leaf_timing('buffer_read', 'aot_buffer_read_timing_test.c', code=code)
 
     def test_buffer_index_words_flags_and_deadlines(self):
@@ -369,11 +383,11 @@ class AotBusTimingTests(unittest.TestCase):
         code = spec.code
         if bank_wrap:
             code = code.replace(bytes.fromhex('bd 11 1f'), bytes.fromhex('bd ff ff'))
-        (self.path/'buffer_index_fixture.h').write_text(
+        (self.path / 'buffer_index_fixture.h').write_text(
             f'#define CODE_BANK {spec.bank:#x}\n#define CODE_PC {spec.pc:#x}\n'
             f'#define TABLE_OPERAND {0xffff if bank_wrap else 0x1f11}\n' +
             ('#define BANK_WRAP_FIXTURE 1\n' if bank_wrap else '') +
-            'static const uint8_t code[] = {' + ','.join(map(str, code)) + '};\n')
+            fixture_array('code', code))
         self.check_leaf_timing('buffer_index', 'aot_buffer_index_timing_test.c', code=code)
 
     def test_restore_pointer_bytes_flags_and_deadlines(self):
@@ -393,12 +407,12 @@ class AotBusTimingTests(unittest.TestCase):
             self.skipTest('requires the verified local ROM for the indexed table span')
         else:
             table = bytes((i*17+3)&255 for i in range(256))
-        header = (f'#define CODE_BANK {spec.bank}\n#define CODE_PC {spec.pc}\n'
-                  f'#define LAST_DP {0x1fff-max_dp}\n'
-                  f'#define HELPER_{fixture.upper()} 1\n'
-                  'static const uint8_t code[] = {' + ','.join(map(str, spec.code)) + '};\n'
-                  'static const uint8_t table_bytes[] = {' + ','.join(map(str, table)) + '};\n')
-        (self.path/'helper_fixture.h').write_text(header)
+        (self.path / 'helper_fixture.h').write_text(
+            f'#define CODE_BANK {spec.bank}\n#define CODE_PC {spec.pc}\n'
+            f'#define LAST_DP {0x1fff-max_dp}\n'
+            f'#define HELPER_{fixture.upper()} 1\n' +
+            fixture_array('code', spec.code) +
+            fixture_array('table_bytes', table))
         self.check_leaf_timing('helper', 'aot_helpers_timing_test.c', fixture=fixture)
 
     def test_bank15_coordinate_caller_and_deadline_continuations(self):
@@ -463,9 +477,9 @@ class AotBusTimingTests(unittest.TestCase):
                 pc += 0xa032 - 0xf1c2
             code[at:at+2] = address.to_bytes(2, 'little')
             (self.path / 'coordinate_guard_fixture.h').write_text(
-                f'#define EXPECTED_GUARD_PC {pc}\n#define GUARD_Y {y}\n'
-                'static const unsigned guard_dbs[] = {' + ','.join(map(str, dbs)) + '};\n'
-                'static uint8_t code[] = {' + ','.join(map(str, code)) + '};\n')
+                f'#define EXPECTED_GUARD_PC {pc}\n#define GUARD_Y {y}\n' +
+                fixture_array('guard_dbs', dbs, element_type='const unsigned') +
+                fixture_array('code', code, element_type='uint8_t'))
         defines = []
         if guard:
             defines.append('COORDINATE_OVERRIDE')
@@ -490,27 +504,20 @@ class AotBusTimingTests(unittest.TestCase):
                 code = spec.code
                 table = rom[spec.bank*32768+(base&32767):spec.offset]
                 self.assertEqual(table.index(0), count)
-                header = (f'#define CODE_BANK {spec.bank}\n#define CODE_PC {spec.pc}\n'
-                          f'#define TABLE_BASE {base}\n#define INDEX_BASE {base}\n'
-                          f'#define COLOR_COUNT {count}\n'
-                          'static const uint8_t code[] = {' + ','.join(map(str, code)) + '};\n'
-                          'static const uint8_t table_bytes[] = {' + ','.join(map(str, table)) + '};\n')
-                (self.path / 'palette_loop_fixture.h').write_text(header)
+                header = self.path / 'palette_loop_fixture.h'
+                header.write_text(palette_loop_header(spec, base, count, code, table))
                 result = self.palette_probe(fixture, loop=True)
                 self.assertIn(f'{count} colors;', result.stdout)
                 print(result.stdout, end='')
                 if fixture == 'palette80':
                     # Synthetic relocation of the verified tables crosses an
                     # absolute-indexed read page without changing the ROM.
+                    relocated_base = 0xa0f0
                     relocated = bytearray(code)
                     for at in (3, 11, 17):
                         address = int.from_bytes(code[at:at+2], 'little')
-                        relocated[at:at+2] = (address-base+0xa0f0).to_bytes(2, 'little')
-                    relocated_header = header.replace(f'#define TABLE_BASE {base}', '#define TABLE_BASE 41200').replace(
-                        f'#define INDEX_BASE {base}', '#define INDEX_BASE 41200').replace(
-                        'static const uint8_t code[] = {' + ','.join(map(str, code)),
-                        'static const uint8_t code[] = {' + ','.join(map(str, relocated)))
-                    (self.path / 'palette_loop_fixture.h').write_text(relocated_header)
+                        relocated[at:at+2] = (address - base + relocated_base).to_bytes(2, 'little')
+                    header.write_text(palette_loop_header(spec, relocated_base, count, relocated, table))
                     result = self.palette_probe(fixture, loop=True, code_override=bytes(relocated))
                     print('Relocated page-crossing fixture: ' + result.stdout, end='')
 
