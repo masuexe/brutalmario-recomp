@@ -216,6 +216,16 @@ class AotBusTimingTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         print(result.stdout, end='')
 
+    def check_leaf_timing(self, name, harness, *, fixture=None, code=None, defines=()):
+        """Generate one C source for a timing harness shared by one or more fixtures."""
+        if fixture is None:
+            fixture = name
+        result = self.emit(self.generator, fixture, code=code)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        source = self.path / f'{name}.c'
+        source.write_text(result.stdout)
+        self.check_timing(name, harness, source, defines=defines)
+
     def build_run(self, generator, fixture='pointer'):
         result = self.emit(generator, fixture)
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -326,10 +336,7 @@ class AotBusTimingTests(unittest.TestCase):
             'static const uint8_t code[] = {' + ','.join(map(str, code)) + '};\n' +
             'static const uint8_t table_bytes[] = {' + ','.join(map(str, rom[0x21078:0x21086])) + '};\n' +
             'static const uint8_t mask_bytes[] = {' + ','.join(map(str, rom[0xaa106:0xaa110])) + '};\n')
-        result = self.emit(self.generator, 'buffer_flags', code=code)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        source = self.path/'buffer_flags.c'; source.write_text(result.stdout)
-        self.check_timing('buffer_flags', 'aot_buffer_flags_timing_test.c', source)
+        self.check_leaf_timing('buffer_flags', 'aot_buffer_flags_timing_test.c', code=code)
 
     def test_buffer_read_width_stack_predicate_and_deadlines(self):
         self.buffer_read_probe('original', 0x7ec800)
@@ -349,10 +356,7 @@ class AotBusTimingTests(unittest.TestCase):
             f'#define TABLE_BASE {table_base}\n' +
             ('#define RELOCATED_FIXTURE 1\n' if variant != 'original' else '') +
             'static const uint8_t code[] = {' + ','.join(map(str, code)) + '};\n')
-        result = self.emit(self.generator, 'buffer_read', code=code)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        source = self.path/'buffer_read.c'; source.write_text(result.stdout)
-        self.check_timing('buffer_read', 'aot_buffer_read_timing_test.c', source)
+        self.check_leaf_timing('buffer_read', 'aot_buffer_read_timing_test.c', code=code)
 
     def test_buffer_index_words_flags_and_deadlines(self):
         self.buffer_index_probe(False)
@@ -370,10 +374,7 @@ class AotBusTimingTests(unittest.TestCase):
             f'#define TABLE_OPERAND {0xffff if bank_wrap else 0x1f11}\n' +
             ('#define BANK_WRAP_FIXTURE 1\n' if bank_wrap else '') +
             'static const uint8_t code[] = {' + ','.join(map(str, code)) + '};\n')
-        result = self.emit(self.generator, 'buffer_index', code=code)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        source = self.path/'buffer_index.c'; source.write_text(result.stdout)
-        self.check_timing('buffer_index', 'aot_buffer_index_timing_test.c', source)
+        self.check_leaf_timing('buffer_index', 'aot_buffer_index_timing_test.c', code=code)
 
     def test_restore_pointer_bytes_flags_and_deadlines(self):
         self.helper_probe('restore_pointer', max_dp=0x6c)
@@ -398,10 +399,7 @@ class AotBusTimingTests(unittest.TestCase):
                   'static const uint8_t code[] = {' + ','.join(map(str, spec.code)) + '};\n'
                   'static const uint8_t table_bytes[] = {' + ','.join(map(str, table)) + '};\n')
         (self.path/'helper_fixture.h').write_text(header)
-        result = self.emit(self.generator, fixture)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        source = self.path/'helper.c'; source.write_text(result.stdout)
-        self.check_timing('helper', 'aot_helpers_timing_test.c', source)
+        self.check_leaf_timing('helper', 'aot_helpers_timing_test.c', fixture=fixture)
 
     def test_bank15_coordinate_caller_and_deadline_continuations(self):
         self.caller_probe(bank15=True)
@@ -468,10 +466,6 @@ class AotBusTimingTests(unittest.TestCase):
                 f'#define EXPECTED_GUARD_PC {pc}\n#define GUARD_Y {y}\n'
                 'static const unsigned guard_dbs[] = {' + ','.join(map(str, dbs)) + '};\n'
                 'static uint8_t code[] = {' + ','.join(map(str, code)) + '};\n')
-        result = self.emit(self.generator, fixture, code=bytes(code))
-        self.assertEqual(result.returncode, 0, result.stderr)
-        generated = self.path / 'coordinate.c'
-        generated.write_text(result.stdout)
         defines = []
         if guard:
             defines.append('COORDINATE_OVERRIDE')
@@ -479,7 +473,8 @@ class AotBusTimingTests(unittest.TestCase):
             defines.append('NARROW_FIXTURE')
         if bank15:
             defines.append('BANK15_FIXTURE')
-        self.check_timing('coordinate', 'aot_coordinate_timing_test.c', generated, defines=defines)
+        self.check_leaf_timing('coordinate', 'aot_coordinate_timing_test.c',
+                               fixture=fixture, code=bytes(code), defines=defines)
 
     def test_palette_write_events_match_with_legacy_counterexample(self):
         """Total-clock equality must not hide different hardware event times."""
