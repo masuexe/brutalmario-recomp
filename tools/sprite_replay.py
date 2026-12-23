@@ -1,4 +1,5 @@
 """Isolated sprite captures and replay evidence shared by the route checks."""
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
@@ -71,6 +72,10 @@ def fixture(host, identity, path, data):
                 script=path.name, script_sha256=sha(data))
 
 
+def commands(script):
+    return [line for line in script.splitlines() if not line.lstrip().startswith(b'#')]
+
+
 def dump_tags(script):
     tags = []
     for line in script.decode().splitlines():
@@ -129,6 +134,19 @@ def capture(directory, script, receipt, *, reference=False):
         binary.unlink()
     record = dict(receipt, outputs=outputs(directory, script))
     (directory / 'receipt.json').write_text(json.dumps(record, indent=2) + '\n')
+
+
+def capture_cases(root, cases, donors):
+    """Run named (script, receipt) cases in a fresh, isolated directory."""
+    m1.verify_upstreams()
+    root.mkdir(parents=True, exist_ok=False)
+
+    def run(case):
+        name, script, receipt = case
+        capture(root / name, script, receipt, reference=receipt['host'] in donors)
+
+    with ThreadPoolExecutor(4) as pool:
+        list(pool.map(run, cases))
 
 
 def check_capture(directory, script, expected):

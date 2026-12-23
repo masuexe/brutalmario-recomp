@@ -7,6 +7,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 import prepare_sprite_module as sprite
+import replay_sprite_slots as replay
 from prepare_rom import verify
 
 
@@ -25,9 +26,13 @@ class SpriteGapChecks:
 
     def report(self):
         path = ROOT / f"local/reports/native-sprite{self.slot}-final.json"
-        if not path.exists():
-            self.skipTest(f"requires the sprite {self.slot} qualification report")
-        return json.loads(path.read_text())
+        if not replay.REPLAY.exists():
+            self.skipTest("run tools/replay_sprite_slots.py local/sprite-slot-replay")
+        report = replay.check(replay.REPLAY, self.slot)
+        self.assertEqual(report["target"], self.name)
+        if path.exists():
+            self.assertEqual(report, json.loads(path.read_text()))
+        return report
 
     def check_code(self, size, states, variants):
         code, audit = sprite.build_code(self.donor, self.base, self.recipe)

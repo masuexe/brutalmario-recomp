@@ -1,16 +1,15 @@
 #!/usr/bin/env python3
 """Replay forced pipe entries for the five- and eleven-record sprite targets."""
 import argparse
-from concurrent.futures import ThreadPoolExecutor
 import json
 from pathlib import Path
 
-import m1
 import native_runtime
 import qualify_sprite1014_gap as five
 import qualify_sprite_all_gap as eleven
 from sprite_gap_checks import ENTRY_ROOMS, ROOT, entry_frames, module_views, read, require, sha
-from sprite_replay import capture, check_capture, dump_tags, fixture, native_host, reference_host
+from sprite_replay import (capture_cases, check_capture, commands, dump_tags, fixture, native_host,
+                           reference_host)
 
 REPLAY = ROOT / 'local/sprite-entry-replay'
 DONOR = 'cheap-demo'
@@ -25,10 +24,6 @@ SCRIPTS = {
     '15B': 'sprite10-room15B-shared',
     '15C': 'sprite10-room15C-shared',
 }
-
-
-def commands(script):
-    return [line for line in script.splitlines() if not line.lstrip().startswith(b'#')]
 
 
 def fixtures(hosts):
@@ -54,15 +49,7 @@ def replay(root, *, create=False):
     hosts = {DONOR: reference_host(DONOR), **{t.TARGET: native_host(t.TARGET) for t in TARGETS}}
     cases = list(fixtures(hosts))
     if create:
-        m1.verify_upstreams()
-        root.mkdir(parents=True, exist_ok=False)
-
-        def run(case):
-            name, script, receipt = case
-            capture(root / name, script, receipt, reference=receipt['host'] == DONOR)
-
-        with ThreadPoolExecutor(4) as pool:
-            list(pool.map(run, cases))
+        capture_cases(root, cases, {DONOR})
     receipts = {name: check_capture(root / name, script, receipt) for name, script, receipt in cases}
     reports = {}
     for target in TARGETS:

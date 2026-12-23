@@ -94,6 +94,35 @@ The 35-record target is `demo11-native-sprite-full`. Its ROM is
 `78c4647d9d47026d7fd3316c2efda31bb3ec71d7d21e951274b9acb658414cc0`, with 37
 packs and 37 module views. See [the full gap target review](native-sprite-full.md).
 
+## Standalone entry replay
+
+Install the seven historical single-record builds, both official donors
+and the Snes9x reference host with `snes9x_echo_buffer_hack=enabled`.
+The first command needs a fresh directory. The second verifies existing
+captures without launching the hosts.
+
+```sh
+python3 tools/replay_sprite_slots.py local/sprite-slot-replay
+python3 tools/replay_sprite_slots.py --check local/sprite-slot-replay
+```
+
+| Donor | Slots | Capture pairs |
+| --- | --- | ---: |
+| `cheap-demo` | `10`, `11`, `12` | 5 + 2 + 4 |
+| `7hero` | `25`, `2A`, `33`, `94` | 2 + 1 + 1 + 1 |
+
+Each slot test verifies its own binaries, ROMs, mounted packs, scripts,
+completion logs and WRAM. It recomputes the result and compares it with
+the saved replay and the historical report when available. A missing
+replay directory skips these tests. A partial replay fails the affected
+tests. The 2026-12-22 run reproduced all seven historical reports.
+
+The forced pipe entries use each slot's original timing. Slot `12` in
+room `157` uses four samples, unlike the combined builds. Its missing
+`15C` pair contributes no evidence. Slot `25` includes a separate
+[fine sampling run](native-sprite-25.md). These comparisons cover entry
+samples only. They do not establish unassisted traversal or r52 behavior.
+
 ## Room verification classes
 
 An actor compare needs a live room on both hosts.
