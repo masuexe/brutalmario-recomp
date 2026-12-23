@@ -10,6 +10,7 @@ import capture_fixtures
 import qualify_phase_alignment as phase
 import qualify_sprite_full_gap as full
 import qualify_sprite_gap
+import replay_sprite_entries as entries
 import sprite_gap_checks as gap
 
 
@@ -172,6 +173,28 @@ class SpriteGapTests(unittest.TestCase):
             path.write_text(bad)
             with self.assertRaisesRegex(ValueError, '156'):
                 self.entry_report()
+
+    def test_entry_report_uses_the_selected_replay_for_samples_and_counters(self):
+        self.prepare_entry()
+        root = self.local / 'replay'
+        root.mkdir()
+        self.donor.rename(root / 'donor')
+        self.native.rename(root / self.native.name)
+        gap.module_views.return_value = {'bank=A4': {}}
+        result = gap.entry_report('test', 'test', 'target', records=0, min_views=1, locate=root.joinpath)
+        self.assertEqual(result['exact_rooms'], ['156'])
+        gap.module_views.assert_called_once_with(root / 'target-155-native-v1')
+
+    def test_entry_scripts_cannot_hide_an_extra_command_in_the_first_line(self):
+        inputs = self.local / 'recomp/inputs'
+        inputs.mkdir(parents=True)
+        script = b'dump map\ndump castle_idle\ndump r1\ndump r2\ndump r3\nquit\n'
+        (inputs / 'sprite10-room156-shared.script').write_bytes(b'# Native\n' + script)
+        (inputs / 'sprite11-room156-shared.script').write_bytes(b'wait 1\n' + script)
+        hosts = {host: {} for host in (entries.DONOR, entries.five.TARGET, entries.eleven.TARGET)}
+        with patch.object(entries, 'ROOT', self.local), patch.object(entries, 'ENTRY_ROOMS', {'156': 'donor'}):
+            with self.assertRaisesRegex(ValueError, '156 entry scripts differ'):
+                list(entries.fixtures(hosts))
 
     def stalled_pair(self):
         self.enterContext(patch.object(full, 'STALLED_ROOMS', {'085': ('donor', 'native')}))

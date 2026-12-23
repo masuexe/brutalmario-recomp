@@ -87,6 +87,10 @@ These checks do not establish parity during active play.
 
 ## Reproduction
 
+Use the [combined entry replay](native-sprite-10-14.md#entry-replay)
+to capture and verify all eight rooms. The historical report below
+also requires the archived load-phase captures.
+
 ```
 python3 tools/m1.py --target demo11-native-sprite-all scaffold
 python3 tools/m1.py --target demo11-native-sprite-all generate
