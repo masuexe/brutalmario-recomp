@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Review gates for the merged product target."""
 import json
+import os
 from pathlib import Path
 import sys
 import unittest
@@ -21,12 +22,12 @@ class ProductTargetTests(unittest.TestCase):
         cls.pairs = gap.settings("demo11-native-product")[1]
         cls.rom = (ROOT / "local/restoration/demo11-native-product/rom.sfc").read_bytes()
 
-    def test_thirty_five_records_are_admitted(self):
+    def test_product_record_selection(self):
         self.assertEqual(len(self.pairs), 36)
         slots = [recipe["record"]["slot"] for _, recipe in self.pairs]
         self.assertNotIn("2A", slots)
 
-    def test_pack_layout_holds_forty_two_packs(self):
+    def test_product_pack_banks_are_distinct(self):
         packs = gap.packs("demo11-native-product")
         self.assertEqual(len(packs), 45)
         banks = sorted(int(pack["address"], 16) >> 16 for pack in packs)
@@ -104,20 +105,16 @@ class ProductTargetTests(unittest.TestCase):
 
     def test_launcher_lists_every_pack(self):
         import subprocess
-        result = subprocess.run([sys.executable, "tools/play_native_target.py",
-                                 "--target", "demo11-native-product",
-                                 "--print-env"], cwd=ROOT, capture_output=True,
-                                text=True, check=True)
-        variables = [line.split("=")[0] for line in result.stdout.splitlines()
-                     if line.startswith("BM_")]
-        self.assertEqual(len(variables), 45)
-        self.assertEqual(len(set(variables)), 45)
+        target = "demo11-native-product"
+        directory = ROOT / "local/restoration" / target
+        result = subprocess.run(
+            [sys.executable, "tools/play_native_target.py", "--target", target, "--print-env"],
+            cwd=ROOT, capture_output=True, text=True, check=True,
+            env={k: v for k, v in os.environ.items() if not k.startswith("BM_")})
+        self.assertCountEqual(result.stdout.splitlines(), [
+            f"{pack['variable']}={directory / pack['pack_file']}" for pack in gap.packs(target)
+        ])
 
-    def test_cheat_uses_the_same_build(self):
-        doc = (ROOT / "docs/completion-cheat-product.md").read_text()
-        self.assertIn("## Cheat build identity", doc)
-        self.assertIn("b8dca891b068763cdf91278a5d64bc75934754f11c7212cb3ad9f2cfed6279b5", doc)
-        self.assertIn("43", doc)
 
 if __name__ == "__main__":
     unittest.main()

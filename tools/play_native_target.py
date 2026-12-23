@@ -20,6 +20,27 @@ from native_session import backup_save, check_build, prepare_session
 from restoration_targets import add_product_target
 
 
+def historical_product_script(script, directory):
+    # The unnumbered product predates the four-room intro starting in 1C5.
+    # Keep the overworld wait and all subsequent writes shared with the active game.
+    _, gate, rest = script.read_text().partition('\nuntil 0100 == 0e ')
+    if not gate:
+        raise SystemExit(f'missing overworld wait in {script}')
+    intro = """turbo on
+wait 600
+press start 2
+wait 180
+press start 2
+wait 900
+press b 30
+wait 180
+press a 30
+wait 180"""
+    path = directory / script.name
+    path.write_text(intro + gate + rest)
+    return path
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     add_product_target(parser)
@@ -66,6 +87,8 @@ def main():
         captures.mkdir(parents=True, exist_ok=True)
         scratch = tempfile.mkdtemp(dir=captures, prefix=f'play-{args.target}-')
         env['SNESRECOMP_DUMP_DIR'] = scratch
+        if args.target == 'demo11-native-product' and (args.complete_all or args.special_zone):
+            script = historical_product_script(script, Path(scratch))
         print('capture directory:', scratch)
     command = [str(binary), '--no-launcher',
                '--config', str(play_config),
@@ -73,7 +96,7 @@ def main():
     if script:
         command += ['--script', str(script)]
     print('launch:', ' '.join(command))
-    print('packs:', sum(1 for key in env if key.startswith('BM_')))
+    print('packs:', sum(1 for key in env if key.startswith('BM_') and 'PACK' in key.split('_')))
     print('session directory:', play_dir)
     if args.complete_all or args.special_zone:
         backup_save(play_dir)
