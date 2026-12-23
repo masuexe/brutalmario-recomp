@@ -47,17 +47,23 @@ class Fixture(NamedTuple):
     def offset(self):
         return self.bank * 32768 + (self.pc & 0x7fff)
 
+    def with_instruction_replaced(self, pattern, replacement):
+        """Return a new fixture without moving any subsequent instructions."""
+        if not pattern or len(pattern) != len(replacement):
+            raise ValueError('expected nonempty instruction bytes and an equal-length replacement')
+        start = self.code.find(pattern)
+        if start < 0 or start != self.code.rfind(pattern):
+            reason = 'missing' if start < 0 else 'ambiguous'
+            raise ValueError(f'fixture ${self.bank:02X}:{self.pc:04X}: {reason} instruction {pattern.hex(" ")}')
+        return self._replace(code=self.code[:start] + replacement + self.code[start + len(pattern):])
+
     def relocate_operand(self, instruction, address):
         """Patch only the 16- or 24-bit address of a unique instruction byte sequence."""
         pattern = bytes.fromhex(instruction)
         if len(pattern) not in (3, 4):
             raise ValueError(f'expected opcode and 16- or 24-bit address: {instruction}')
-        start = self.code.find(pattern)
-        if start < 0 or start != self.code.rfind(pattern):
-            reason = 'missing' if start < 0 else 'ambiguous'
-            raise ValueError(f'fixture ${self.bank:02X}:{self.pc:04X}: {reason} instruction {instruction}')
         operand = address.to_bytes(len(pattern) - 1, 'little')
-        return self.code[:start + 1] + operand + self.code[start + len(pattern):]
+        return self.with_instruction_replaced(pattern, pattern[:1] + operand).code
 
 
 # The same entry point may host different synthetic instruction sequences.
@@ -130,6 +136,19 @@ def extract_functions(source, signature, names):
 
 
 class FixtureRelocationTests(unittest.TestCase):
+    def test_width_patches_preserve_the_original_fixture_and_instruction_positions(self):
+        spec = Fixture(0x13, 0xf1c2, bytes.fromhex('ea c2 20 38 e2 20 60'))
+        narrow = spec.with_instruction_replaced(b'\xc2\x20', b'\x38\x38')
+        narrow = narrow.with_instruction_replaced(b'\xe2\x20', b'\x38\x38')
+        self.assertEqual(narrow.code, bytes.fromhex('ea 38 38 38 38 38 60'))
+        self.assertEqual(spec.code, bytes.fromhex('ea c2 20 38 e2 20 60'))
+
+    def test_rejects_empty_or_resized_instruction_patches(self):
+        spec = FIXTURES['coordinate']
+        for pattern, replacement in ((b'', b''), (b'\xc2\x20', b'\x38'), (b'\xe2\x20', b'\x38' * 3)):
+            with self.subTest(pattern=pattern), self.assertRaises(ValueError):
+                spec.with_instruction_replaced(pattern, replacement)
+
     def test_changes_only_the_address_in_little_endian_order(self):
         spec = Fixture(0x15, 0xa000, bytes.fromhex('bd 11 1f bf 00 c8 7e 60'))
         self.assertEqual(spec.relocate_operand('bd 11 1f', 0x1234),
@@ -456,18 +475,15 @@ class AotBusTimingTests(unittest.TestCase):
                           defines=defines, fixture_headers=False)
 
     def test_unqualified_nested_callee_is_rejected(self):
-        code = bytearray(FIXTURES['caller'].code)
-        code[8:10] = bytes.fromhex('00 f0')
-        result = self.emit(self.generator, 'caller', code=bytes(code))
+        code = self.checked_fixture('caller').relocate_operand('20 c2 f1', 0xf000)
+        result = self.emit(self.generator, 'caller', code=code)
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn('require a qualified callee', result.stderr)
+        self.assertIn('require a qualified callee: $13F1AE -> $F000', result.stderr)
 
     def test_coordinate_word_arithmetic_widths_flags_and_deadlines(self):
-        self.checked_fixture('coordinate')
         self.coordinate_probe()
 
     def test_bank15_coordinate_word_arithmetic_widths_flags_and_deadlines(self):
-        self.checked_fixture('coordinate15')
         self.coordinate_probe(bank15=True)
 
     def test_bank15_coordinate_word_endpoints_and_unsafe_contexts_yield(self):
@@ -480,13 +496,16 @@ class AotBusTimingTests(unittest.TestCase):
         self.coordinate_guards()
 
     def coordinate_guards(self, bank15=False):
+        read, store = 'f9 1a 00', '99 00 00'
+        # Expected fallback offsets are independent of the instruction search.
+        # None means no fallback, while 0 means fallback at entry.
         cases = (
-            ('read-bank-end', 11, 0xffff, 0xf1cc, (0x7e, 0x7f), 0),
-            ('store-bank-end', 14, 0xffff, 0xf1cf, (0x7e, 0x7f), 0),
-            ('read-hardware', 11, 0x1fff, 0xf1cc, (0, 0x80), 0),
-            ('store-hardware', 14, 0x1f00, 0xf1cf, (0, 0x80), 0xff),
-            ('store-last-safe', 14, 0x1ffe, 0, (0, 0x80, 0x7e, 0x7f), 0),
-            ('unsafe-data-bank', 14, 0, 0xf1c2, (0x40, 0xc0), 0),
+            ('read-bank-end', read, 0xffff, 10, (0x7e, 0x7f), 0),
+            ('store-bank-end', store, 0xffff, 13, (0x7e, 0x7f), 0),
+            ('read-hardware', read, 0x1fff, 10, (0, 0x80), 0),
+            ('store-hardware', store, 0x1f00, 13, (0, 0x80), 0xff),
+            ('store-last-safe', store, 0x1ffe, None, (0, 0x80, 0x7e, 0x7f), 0),
+            ('unsafe-data-bank', store, 0, 0, (0x40, 0xc0), 0),
         )
         for name, *guard in cases:
             with self.subTest(fixture=name):
@@ -494,14 +513,16 @@ class AotBusTimingTests(unittest.TestCase):
 
     def coordinate_probe(self, narrow=False, guard=None, bank15=False):
         fixture = 'coordinate15' if bank15 else 'coordinate'
-        code = bytearray(FIXTURES[fixture].code)
+        spec = self.checked_fixture(fixture)
         if narrow:
-            code[7:9] = code[16:18] = b'\x38\x38'
+            # Replace REP and SEP with two SEC instructions each to retain M1.
+            spec = spec.with_instruction_replaced(b'\xc2\x20', b'\x38\x38')
+            spec = spec.with_instruction_replaced(b'\xe2\x20', b'\x38\x38')
+        code = spec.code
         if guard:
-            at, address, pc, dbs, y = guard
-            if bank15 and pc:
-                pc += 0xa032 - 0xf1c2
-            code[at:at+2] = address.to_bytes(2, 'little')
+            instruction, address, fallback, dbs, y = guard
+            pc = 0 if fallback is None else spec.pc + fallback
+            code = spec.relocate_operand(instruction, address)
             (self.path / 'coordinate_guard_fixture.h').write_text(
                 f'#define EXPECTED_GUARD_PC {pc}\n#define GUARD_Y {y}\n' +
                 fixture_array('guard_dbs', dbs, element_type='const unsigned') +
@@ -514,7 +535,7 @@ class AotBusTimingTests(unittest.TestCase):
         if bank15:
             defines.append('BANK15_FIXTURE')
         self.check_leaf_timing('coordinate', 'aot_coordinate_timing_test.c',
-                               fixture=fixture, code=bytes(code), defines=defines)
+                               fixture=fixture, code=code, defines=defines)
 
     def test_palette_write_events_match_with_legacy_counterexample(self):
         """Total-clock equality must not hide different hardware event times."""
