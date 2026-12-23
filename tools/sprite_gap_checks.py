@@ -214,20 +214,25 @@ ENTRY_ROOMS = {
 }
 
 
-def entry_room(room, donor, native):
+def entry_frames(room):
     frames = (3783, 3933, 4083, 4224) if room == '155' else (3783, 3883, 3983)
-    expected = {f'r{i}': frame for i, frame in enumerate(frames, 1)}
+    return {f'r{i}': frame for i, frame in enumerate(frames, 1)}
+
+
+def entry_room(room, donor, native):
+    expected = entry_frames(room)
     rows = room_samples(donor, native, expected, required_room=room)
+    last = max(expected.values())
     for directory in (donor, native):
         log = (capture_dir(directory) / 'run.log').read_text()
         events = re.findall(r'^script f=(\d+) (?:dump (r\d+) (?:ok|fb=\d+x\d+ .*)|quit)$', log, re.M)
-        require([(tag, int(frame)) for frame, tag in events] == [*expected.items(), ('', frames[-1])],
+        require([(tag, int(frame)) for frame, tag in events] == [*expected.items(), ('', last)],
                 f'room {room} entry frames or quit differ in {directory}')
     exact = sum(sample['rows_equal'] for sample in rows.values())
     return {'samples': rows, 'checked': len(expected), 'exact': exact, 'rows_equal': exact == len(expected)}
 
 
-def entry_report(target, scope, prefix, *, records, min_views, include_packs=False):
+def entry_report(target, scope, prefix, *, records, min_views, include_packs=False, locate=capture_dir):
     report, recipes = combined_target(target, scope, records)
     report['records'] = [{'slot': recipe['record']['slot'],
                           'resolved': recipe['record']['native_raw'],
@@ -236,9 +241,9 @@ def entry_report(target, scope, prefix, *, records, min_views, include_packs=Fal
                          for recipe in recipes]
     if include_packs:
         report['packs'] = records + 2
-    rooms = {room: entry_room(room, donor, f'{prefix}-{room}-native-v1')
+    rooms = {room: entry_room(room, locate(donor), locate(f'{prefix}-{room}-native-v1'))
              for room, donor in ENTRY_ROOMS.items()}
-    counters = module_views(f'{prefix}-155-native-v1')
+    counters = module_views(locate(f'{prefix}-155-native-v1'))
     require(len(counters) >= min_views, f'fewer than {min_views} module views ran')
     report.update(module_views=counters, rooms=rooms,
                   exact_rooms=sorted(room for room, entry in rooms.items() if entry['rows_equal']))

@@ -8,6 +8,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools'))
 import native_sprite_gap as gap
+import replay_sprite_entries as entries
 from prepare_rom import verify
 
 
@@ -59,15 +60,22 @@ class CombinedGapTargetTests(unittest.TestCase):
             self.assertEqual(int(recipe["code"]["native_address"], 16) & 0xffff,
                              int(recipe["code"]["source_address"], 16) & 0xffff)
 
-    @unittest.skipUnless((ROOT / "local/reports/native-sprite1014-final.json").exists(),
-                         "requires the combined qualification report")
+    @unittest.skipUnless(entries.REPLAY.exists(),
+                         "run tools/replay_sprite_entries.py local/sprite-entry-replay")
     def test_qualification_report(self):
-        report = json.loads((ROOT / "local/reports/native-sprite1014-final.json").read_text())
+        replay = entries.check(entries.REPLAY)
+        self.assertEqual(len(replay["receipt_sha256"]), 24)
+        report = replay["targets"]["demo11-native-sprite10-14"]
         self.assertEqual(len(report["records"]), 5)
-        self.assertEqual(sorted(report["exact_rooms"]), ["12D", "158", "15C"])
-        self.assertEqual(report["rooms"]["12D"]["exact"], 3)
-        self.assertEqual(report["rooms"]["15C"]["exact"], 3)
-        self.assertGreaterEqual(len(report["module_views"]), 5)
+        self.assertEqual(len(report["module_views"]), 7)
+        self.assertEqual(report["exact_rooms"], ["12D", "158", "15C"])
+        self.assertEqual({room: (r["exact"], r["checked"]) for room, r in report["rooms"].items()}, {
+            "12D": (3, 3), "155": (3, 4), "156": (1, 3), "157": (2, 3),
+            "158": (3, 3), "159": (2, 3), "15B": (2, 3), "15C": (3, 3),
+        })
+        history = ROOT / "local/reports/native-sprite1014-final.json"
+        if history.exists():
+            self.assertEqual(report["rooms"], json.loads(history.read_text())["rooms"])
 
 
 if __name__ == "__main__":

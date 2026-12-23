@@ -82,7 +82,32 @@ the target. The later samples then agree.
 The run reports no `BRK` and seven module views: `A4`, `A5`, `AA`, `AB`, `AC`,
 `AD` and `B6`.
 
-## Reproduction
+## Entry replay
+
+Use the installed five- and eleven-record builds, the official `cheap-demo`
+donor and Snes9x with `snes9x_echo_buffer_hack=enabled`. The first command
+creates a fresh directory with eight donor runs and sixteen native runs.
+The second checks that directory without starting the hosts.
+
+```sh
+python3 tools/replay_sprite_entries.py local/sprite-entry-replay
+python3 tools/replay_sprite_entries.py --check local/sprite-entry-replay
+```
+
+The replay verifies the installed hosts, mounted packs, scripts, logs,
+module banks and WRAM against the capture receipts. It then recomputes
+both entry reports and compares them with the saved replay report.
+The tests check every room's match count and compare the actor rows
+with the historical reports when available. Without a replay, the two
+entry tests skip and print the capture command.
+
+For `156`, the original donor and native scripts differ in their comments.
+The replay checks that the commands match before adding native turbo.
+The 2026-12-22 replay reproduced all 123 archived WRAM dumps, including
+the map and castle checkpoints. The eleven-record load phase has a
+[separate replay](native-sprite-all.md#load-phase).
+
+## Historical report
 
 ```
 python3 tools/m1.py --target demo11-native-sprite10-14 scaffold
