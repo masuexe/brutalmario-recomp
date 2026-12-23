@@ -1,15 +1,11 @@
 #!/usr/bin/env python3
 """Replay forced pipe entries for the five- and eleven-record sprite targets."""
-import argparse
-import json
-from pathlib import Path
-
 import native_runtime
 import qualify_sprite1014_gap as five
 import qualify_sprite_all_gap as eleven
-from sprite_gap_checks import ENTRY_ROOMS, ROOT, entry_frames, module_views, read, require, sha
+from sprite_gap_checks import ENTRY_ROOMS, ROOT, entry_frames, module_views, read, require
 from sprite_replay import (capture_cases, check_capture, commands, dump_tags, fixture, native_host,
-                           reference_host)
+                           reference_host, run_replay)
 
 REPLAY = ROOT / 'local/sprite-entry-replay'
 DONOR = 'cheap-demo'
@@ -68,22 +64,7 @@ def check(root):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('directory', type=Path, help='fresh directory under local/ or a replay with --check')
-    parser.add_argument('--check', action='store_true', help='verify a replay without starting the hosts')
-    args = parser.parse_args()
-    root = args.directory.resolve()
-    if not root.is_relative_to(ROOT / 'local'):
-        parser.error('choose a directory under local/')
-    output = root / 'report.json'
-    if args.check:
-        result = check(root)
-    else:
-        result = replay(root, create=True)
-        with output.open('x') as f:
-            json.dump(result, f, indent=2)
-            f.write('\n')
-    print(output, sha(output.read_bytes()))
+    result = run_replay(__doc__, replay, check)
     for target, report in result['targets'].items():
         print(target, 'exact entry rooms', report['exact_rooms'])
 

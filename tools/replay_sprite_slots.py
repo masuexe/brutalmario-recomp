@@ -3,7 +3,6 @@
 import argparse
 import json
 from pathlib import Path
-import re
 
 import native_runtime
 import qualify_sprite10_gap as slot10
@@ -14,8 +13,8 @@ import qualify_sprite2a_gap as slot2a
 import qualify_sprite33_gap as slot33
 import qualify_sprite94_gap as slot94
 from sprite_gap_checks import ROOT, module_views, read, require, sha, wram
-from sprite_replay import (capture_cases, check_capture, commands, dump_tags, fixture, native_host,
-                           reference_host)
+from sprite_replay import (CASTLE_CHECKPOINTS, capture_cases, check_capture, check_timing, commands,
+                           dump_tags, fixture, native_host, reference_host)
 
 REPLAY = ROOT / 'local/sprite-slot-replay'
 # Slot 12 has no historical 15C pair. Its empty lists mean missing evidence.
@@ -29,8 +28,6 @@ SLOTS = {
     '94': (slot94, '7hero', ('0ef',)),
 }
 SHORT = {'map': 2108, 'castle_idle': 3613}
-LONG = {'title': 600, 'intro': 1686, 'map': 2108, 'donor_map': 2711, 'donor_entry': 2982,
-        'donor_idle': 3582, 'castle_entry': 3853, 'castle_idle': 4453}
 
 
 def checkpoints(slot, room):
@@ -41,7 +38,7 @@ def checkpoints(slot, room):
         return dict(SHORT, r1=3783, r2=3933, r3=4083, r4=4224)
     if SLOTS[slot][1] == 'cheap-demo':
         return dict(SHORT, r1=3783, r2=3883, r3=3983)
-    return dict(LONG, r1=4623, r2=4723, r3=4823)
+    return dict(CASTLE_CHECKPOINTS, r1=4623, r2=4723, r3=4823)
 
 
 def script_path(slot, room, side):
@@ -72,10 +69,7 @@ def fixtures(slot, hosts):
 
 def check_route(directory, slot, room, *, reference):
     expected = checkpoints(slot, room)
-    log = (directory / 'run.log').read_text()
-    events = re.findall(r'^script f=(\d+) (?:dump (\w+) (?:ok|fb=\d+x\d+ .*)|quit)$', log, re.M)
-    require([(tag, int(frame)) for frame, tag in events] == [*expected.items(), ('', max(expected.values()))],
-            f'{directory.name} dump timing or quit differs')
+    check_timing(directory, expected)
     for tag in expected:
         if not tag.startswith(('r', 'f')):
             continue

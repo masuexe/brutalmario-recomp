@@ -10,6 +10,7 @@ import capture_fixtures
 import qualify_phase_alignment as phase
 import qualify_sprite_full_gap as full
 import qualify_sprite_gap
+import replay_sprite95 as replay95
 import replay_sprite_entries as entries
 import replay_sprite_slots as slots
 import sprite_gap_checks as gap
@@ -261,6 +262,61 @@ class SpriteGapTests(unittest.TestCase):
         path.unlink()
         with self.assertRaises(FileNotFoundError):
             slots.slot25.fine_series(self.donor, reference=True)
+
+    def test_95_replay_pins_the_fine_clock_and_final_quit(self):
+        frames, = [times for names, _, times in replay95.routes() if names == qualify_sprite_gap.PHASE]
+        self.assertEqual([frames[f'f{f}'] for f in range(152, 200, 2)], list(range(4615, 4662, 2)))
+        log = ''.join(f'script f={f} dump {tag} ok\n' for tag, f in frames.items()) + 'script f=4661 quit\n'
+        path = self.native / 'run.log'
+        path.write_text(log)
+        replay95.check_timing(self.native, frames)
+        for bad in (log.replace('4643 dump f180', '4644 dump f180'), log.replace('4661 quit', '4662 quit')):
+            path.write_text(bad)
+            with self.assertRaisesRegex(ValueError, 'timing'):
+                replay95.check_timing(self.native, frames)
+
+    def prepare_95_phase(self):
+        self.enterContext(patch.object(qualify_sprite_gap, 'PHASE', ('donor', 'native')))
+        self.body[0x10B:0x10D] = bytes.fromhex('6c01')
+        self.body[0x14C8 + 8] = 8
+        self.body[0x9E + 8] = 0x36
+        self.body[0x1AB10 + 8] = 8
+        self.body[0x1AB9E + 8] = 0x95
+        for directory, onset in ((self.donor, 168), (self.native, 162)):
+            for frame in range(152, 200, 2):
+                self.body[0x100] = 0x13 if frame < onset else 0x14
+                self.body[0xE4 + 8] = 191 - max(0, frame - onset) // 2
+                (directory / f'f{frame}.wram.bin').write_bytes(self.body)
+
+    def test_95_phase_requires_both_complete_series(self):
+        self.prepare_95_phase()
+        result = qualify_sprite_gap.phase_report()
+        self.assertEqual((result['frame_gap'], result['observed_offset']), (6, 3))
+        for directory in (self.native, self.donor):
+            (directory / 'f180.wram.bin').unlink()
+            with self.assertRaisesRegex((ValueError, FileNotFoundError), 'f180'):
+                qualify_sprite_gap.phase_report()
+
+    def test_95_phase_checks_interior_motion_and_actor_identity(self):
+        self.prepare_95_phase()
+        path = self.donor / 'f180.wram.bin'
+        original = path.read_bytes()
+        for address in (0xE4 + 8, 0x14C8 + 8, 0x9E + 8, 0x1AB10 + 8, 0x1AB9E + 8, 0x10C, 0x100):
+            body = bytearray(original)
+            body[address] = 0
+            path.write_bytes(body)
+            with self.subTest(address=hex(address)), self.assertRaisesRegex(ValueError, 'f180'):
+                qualify_sprite_gap.phase_report()
+
+    def test_95_phase_rejects_a_shared_detour_with_matching_endpoints(self):
+        self.prepare_95_phase()
+        for directory in (self.native, self.donor):
+            path = directory / 'f180.wram.bin'
+            body = bytearray(path.read_bytes())
+            body[0xE4 + 8] += 1
+            path.write_bytes(body)
+        with self.assertRaisesRegex(ValueError, 'f180'):
+            qualify_sprite_gap.phase_report()
 
     def stalled_pair(self):
         self.enterContext(patch.object(full, 'STALLED_ROOMS', {'085': ('donor', 'native')}))
