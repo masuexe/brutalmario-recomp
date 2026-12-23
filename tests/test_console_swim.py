@@ -46,9 +46,9 @@ static void snesrecomp_desktop_set_widescreen(int v) { (void)v; assert(0); }
 static void SettingsStepDisplayAspect(int v) { (void)v; assert(0); }
 static void SettingsSetDisplayAspect(int v) { (void)v; assert(0); }
 static uint8_t g_ram[0x20000], rom[0x400000];
-static int g_cheat_invincible, g_cheat_swim, g_cheat_console_open;
+static int g_script_count, g_cheat_invincible, g_cheat_swim, g_cheat_console_open;
 static char g_cheat_input[64], g_cheat_status[256];
-static void CheatQueueMap(int m,int x,int y) { (void)m;(void)x;(void)y; assert(0); }
+static void CheatQueueMap(int first,int m,int x,int y) { (void)first;(void)m;(void)x;(void)y; assert(0); }
 static void CheatQueueRoom(int room) { (void)room;assert(0); }
 static void CheatQueuePoke(unsigned a,const uint8_t *b,int n) { (void)a;(void)b;(void)n;assert(0); }
 static int HostStrEqNoCase(const char *a,const char *b) {

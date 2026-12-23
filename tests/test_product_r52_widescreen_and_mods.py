@@ -1,29 +1,15 @@
 #!/usr/bin/env python3
 """Verify active native 16:9 widescreen and SNESRecomp mod runtime."""
 import hashlib
-import json
-import os
 from pathlib import Path
-import shutil
 import struct
-import subprocess
-import sys
 import unittest
 import uuid
 import zlib
 
-ROOT = Path(__file__).resolve().parents[1]
-if str(ROOT / "tools") not in sys.path:
-    sys.path.insert(0, str(ROOT / "tools"))
-
-import native_sprite_gap
-from restoration_targets import ACTIVE_PRODUCT, RESTORATIONS
+from active_host import BINARY, ROOT, ROM_PATH, TARGET, run_session
 import play_native_cheats
 
-TARGET = ACTIVE_PRODUCT
-BINARY = ROOT / "local/build" / TARGET / RESTORATIONS[TARGET]["binary"]
-MODS_STAGE_SRC = ROOT / "local/build" / TARGET / "mods/preloaded"
-ROM_PATH = ROOT / "local/restoration" / TARGET / "rom.sfc"
 CAPTURE_ROOT = ROOT / "local/captures" / f"{TARGET}-widescreen-mods-verify-{uuid.uuid4().hex[:12]}"
 REPORTS_DIR = CAPTURE_ROOT / "reports"
 
@@ -133,87 +119,6 @@ def _find_presented_bmp(sdir: Path, tag: str) -> tuple[int, int, bytes]:
     raise FileNotFoundError(f"missing widescreen dump BMP: {p}")
 
 
-def _run_session(
-    session_dir: Path,
-    script_text: str,
-    *,
-    widescreen_cfg: bool = False,
-    extra_env: dict[str, str] | None = None,
-    state_toml: str | None = None,
-    mod_overrides: dict[tuple[str, str, str], bytes] | None = None,
-    capture_pixels: bool = True,
-) -> tuple[subprocess.CompletedProcess, Path]:
-    session_dir.mkdir(parents=True)
-    (session_dir / "saves").mkdir()
-
-    dst_mods = session_dir / "mods/preloaded"
-    shutil.copytree(MODS_STAGE_SRC / "packages", dst_mods / "packages")
-    if state_toml is not None:
-        (dst_mods / "state.toml").write_text(state_toml, encoding="utf-8")
-    if mod_overrides:
-        for (pkg_id, pkg_ver, rel_name), payload in mod_overrides.items():
-            ov_path = dst_mods / "packages" / pkg_id / pkg_ver / "overrides" / rel_name
-            ov_path.parent.mkdir(parents=True, exist_ok=True)
-            ov_path.write_bytes(payload)
-
-    cfg_path = session_dir / "config.ini"
-    cfg_text = (ROOT / "recomp/m1-config.ini").read_text(encoding="utf-8")
-    if widescreen_cfg:
-        cfg_text = cfg_text.replace("Widescreen=0", "Widescreen=1")
-    cfg_path.write_text(cfg_text, encoding="utf-8")
-
-    script_path = session_dir / "input.script"
-    script_path.write_text(script_text, encoding="utf-8")
-
-    env = {k: v for k, v in os.environ.items() if not k.startswith(("BM_", "SNESRECOMP_", "M1_"))}
-    env.update(
-        SDL_VIDEODRIVER="dummy",
-        SDL_AUDIODRIVER="dummy",
-        SNESRECOMP_REWIND="0",
-        SNESRECOMP_DUMP_DIR=str(session_dir),
-        SNESRECOMP_SEPARATE_ECHO="1",
-        SNESRECOMP_APU_MASTER_CLOCK="1",
-    )
-    if capture_pixels:
-        ws_dir = session_dir / "ws_dumps"
-        ws_dir.mkdir(parents=True, exist_ok=True)
-        env["BM_WS_DUMP_DIR"] = str(ws_dir)
-    native_sprite_gap.environment(TARGET, env)
-    if extra_env:
-        env.update(extra_env)
-
-    cmd = [
-        str(BINARY),
-        "--no-launcher",
-        "--config",
-        str(cfg_path),
-        "--script",
-        str(script_path),
-        "--rom",
-        str(ROM_PATH),
-    ]
-    receipt = {
-        "target": TARGET,
-        "sha256": {f.name: hashlib.sha256(f.read_bytes()).hexdigest()
-                   for f in (ROM_PATH, BINARY, script_path, cfg_path)},
-        "settings": extra_env or {},
-    }
-    (session_dir / "receipt.json").write_text(json.dumps(receipt, indent=2))
-    proc = subprocess.run(
-        cmd,
-        cwd=session_dir,
-        env=env,
-        capture_output=True,
-        text=True,
-        timeout=180,
-    )
-    (session_dir / "run.log").write_text(proc.stdout + "\n" + proc.stderr, encoding="utf-8")
-    log = proc.stdout + proc.stderr
-    if "exit: script quit" not in log or "until timed out" in log:
-        raise AssertionError(log[-1200:])
-    return proc, session_dir
-
-
 class ProductR52WidescreenAndModsTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
@@ -221,7 +126,7 @@ class ProductR52WidescreenAndModsTest(unittest.TestCase):
             raise unittest.SkipTest(f"Missing active binary at {BINARY}")
 
     def test_01_stock_default_is_256x224_zero_regression(self) -> None:
-        proc, sdir = _run_session(CAPTURE_ROOT / "stock_default", SHORT_TITLE_SCRIPT)
+        proc, sdir = run_session(CAPTURE_ROOT / "stock_default", SHORT_TITLE_SCRIPT)
         self.assertEqual(proc.returncode, 0, proc.stderr[-1000:])
         log = (sdir / "run.log").read_text(encoding="utf-8")
         self.assertIn("[native-mods] installed=2 active=0 widescreen=0", log)
@@ -231,7 +136,7 @@ class ProductR52WidescreenAndModsTest(unittest.TestCase):
         self.assertEqual(len(raw), 256 * 224 * 4)
 
     def test_02_widescreen_tour_env_and_visual_policies(self) -> None:
-        proc, sdir = _run_session(
+        proc, sdir = run_session(
             CAPTURE_ROOT / "widescreen_tour",
             WIDESCREEN_TOUR_SCRIPT,
             extra_env={"BM_WIDESCREEN": "1"},
@@ -289,7 +194,7 @@ class ProductR52WidescreenAndModsTest(unittest.TestCase):
             'id = "no_sprite_limits"\n'
             'enabled = true\n'
         )
-        proc, sdir = _run_session(
+        proc, sdir = run_session(
             CAPTURE_ROOT / "mod_display_active",
             SHORT_TITLE_SCRIPT,
             widescreen_cfg=False,
@@ -329,7 +234,7 @@ class ProductR52WidescreenAndModsTest(unittest.TestCase):
             'id = "pack_overrides"\n'
             'enabled = true\n'
         )
-        proc, sdir = _run_session(
+        proc, sdir = run_session(
             CAPTURE_ROOT / "mod_data_override",
             SHORT_TITLE_SCRIPT,
             state_toml=state_toml,
@@ -347,7 +252,7 @@ class ProductR52WidescreenAndModsTest(unittest.TestCase):
     def test_05_in_game_settings_and_console_hot_toggle_widescreen_and_mods(self) -> None:
         # 1. Test GAME SETTINGS modal hot-toggling widescreen ON and persisting config.ini.
         overlay_ppm = CAPTURE_ROOT / "settings_hot_toggle" / "settings-menu.ppm"
-        proc, sdir = _run_session(
+        proc, sdir = run_session(
             CAPTURE_ROOT / "settings_hot_toggle",
             SHORT_TITLE_SCRIPT,
             widescreen_cfg=False,
@@ -367,7 +272,7 @@ class ProductR52WidescreenAndModsTest(unittest.TestCase):
         self.assertEqual((w, h), (400, 224))
 
         # 2. Test ~ console `mods` and `widescreen on` commands.
-        proc2, sdir2 = _run_session(
+        proc2, sdir2 = run_session(
             CAPTURE_ROOT / "console_ws_mods",
             SHORT_TITLE_SCRIPT,
             widescreen_cfg=False,
@@ -388,7 +293,7 @@ class ProductR52WidescreenAndModsTest(unittest.TestCase):
         # 1. Default config persists DisplayAspect = 8:7 (1:1 square pixels) and
         #    hot-toggling `aspect 4:3` in GAME SETTINGS switches to CRT 7:6 pixels
         #    and adjusts widescreen width to 342x224 (342*7/6 / 224 ~= 16:9).
-        proc, sdir = _run_session(
+        proc, sdir = run_session(
             CAPTURE_ROOT / "settings_aspect_crt",
             SHORT_TITLE_SCRIPT,
             widescreen_cfg=False,
@@ -407,7 +312,7 @@ class ProductR52WidescreenAndModsTest(unittest.TestCase):
         self.assertEqual((w, h), (342, 224))
 
         # 2. Console `aspect square` switches back to 8:7 (1:1 square pixels) -> 400x224.
-        proc2, sdir2 = _run_session(
+        proc2, sdir2 = run_session(
             CAPTURE_ROOT / "console_aspect_square",
             SHORT_TITLE_SCRIPT,
             widescreen_cfg=False,
@@ -430,7 +335,7 @@ class ProductR52WidescreenAndModsTest(unittest.TestCase):
     def test_07_assisted_room_0ff_reaches_active_actors(self) -> None:
         script = play_native_cheats.build_script(room=0x0FF, fast=True)
         script += "\nturbo on\nuntil 0100 == 14 600\nwait 60\ndump first\nwait 60\ndump later\nquit\n"
-        proc, session = _run_session(CAPTURE_ROOT / "assisted_room_0ff", script, capture_pixels=False)
+        proc, session = run_session(CAPTURE_ROOT / "assisted_room_0ff", script, capture_pixels=False)
         self.assertEqual(proc.returncode, 0, proc.stderr[-1000:])
         positions = []
         for tag in ("first", "later"):

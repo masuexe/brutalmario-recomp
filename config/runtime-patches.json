@@ -154,6 +154,15 @@
       "patch_sha256": "0ee0f3787681d626c0a5fd0881a0f82d1407617124648ba91d62a4752e0f33dc",
       "result_sha256": "07335cc1994f8be523630744cbebc990546c1beb6412a11852563d589621bc19",
       "base_patch": "widescreen-and-mods-settings"
+    },
+    {
+      "id": "console-completion-queue",
+      "source": "runner/src/desktop/host_main.c",
+      "patch": "patches/runtime/0020-console-completion-queue.patch",
+      "source_sha256": "07335cc1994f8be523630744cbebc990546c1beb6412a11852563d589621bc19",
+      "patch_sha256": "6453fbfe22dec9806bfea3841eea9338734a6a85cd492de8a2319786dba6255b",
+      "result_sha256": "1f4cfa137f562bbb27734bdc50eb35e868ea632dc5911972c30f266e644df341",
+      "base_patch": "settings-pixel-aspect"
     }
   ]
 }

@@ -1,0 +1,40 @@
+--- a/runner/src/desktop/host_main.c
++++ b/runner/src/desktop/host_main.c
+@@ -1365,10 +1365,4 @@
+ }
+
+-static void CheatQueueBegin(void) {
+-  CheatEnsureScript();
+-  const int first = g_script_count;
+-  (void)first;
+-}
+-
+ static void CheatQueueFinish(int first) {
+   if (g_script_index >= first) {
+@@ -1380,6 +1374,6 @@
+ }
+
+-static void CheatQueueMap(int map, int x, int y) {
+-  const int first = g_script_count;
++// The batch may include completion writes before the map transition.
++static void CheatQueueMap(int first, int map, int x, int y) {
+   const uint8_t map_bytes[2] = {(uint8_t)map, (uint8_t)map};
+   const uint8_t coords[4] = {(uint8_t)x, (uint8_t)(x >> 8), (uint8_t)y, (uint8_t)(y >> 8)};
+@@ -1495,5 +1489,5 @@
+       snprintf(g_cheat_status, sizeof(g_cheat_status), "usage: map MAP X Y");
+     } else {
+-      CheatQueueMap((int)strtol(m, NULL, 0) & 0xFF,
++      CheatQueueMap(g_script_count, (int)strtol(m, NULL, 0) & 0xFF,
+                     (int)strtol(x, NULL, 0) & 0x1FF,
+                     (int)strtol(y, NULL, 0) & 0x1FF);
+@@ -1533,8 +1527,9 @@
+     };
+     static const uint8_t switches[4] = {1, 1, 1, 1};
++    const int first = g_script_count;
+     CheatQueuePoke(0x1ea2, flags, (int)sizeof(flags));
+     CheatQueuePoke(0x1f02, events, (int)sizeof(events));
+     CheatQueuePoke(0x1f27, switches, (int)sizeof(switches));
+-    CheatQueueMap(6, 0x128, 0x1E8);
++    CheatQueueMap(first, 6, 0x128, 0x1E8);
+     snprintf(g_cheat_status, sizeof(g_cheat_status), "completion queued");
+   } else if (strcmp(name, "lang") == 0) {
