@@ -1,6 +1,11 @@
 #!/usr/bin/env python3
 """Review gates for the Windows launcher that mirrors the Linux cheat switches."""
+from contextlib import redirect_stdout
+import io
+import json
 import sys
+import tempfile
+from unittest.mock import patch
 from pathlib import Path
 import unittest
 
@@ -10,30 +15,60 @@ import play_windows_target as windows
 
 
 class WindowsLauncherTests(unittest.TestCase):
-    def test_script_reuses_the_linux_cheat_encoding(self):
-        text = windows.build_script(map_pos=(6, 0x128, 0x1E8))
-        self.assertIn('poke 1f11 0606', text)
-        self.assertIn('poke 1f17 2801e8012801e801', text)
-        self.assertIn('poke 1f1f 12001e0012001e00', text)
-        self.assertIn('poke 0100 0b', text)
+    def test_historical_target_keeps_fixed_waits_by_default(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            script = Path(tmp) / 'practice.script'
+            argv = ['windows', '--room', '0x151', '--emit', str(script)]
+            with patch.object(sys, 'argv', argv), redirect_stdout(io.StringIO()):
+                windows.main()
+            self.assertEqual(script.read_text(), windows.build_script(room=0x151))
 
-    def test_script_room_teleport_encoding(self):
-        text = windows.build_script(room=0x151)
-        self.assertIn('poke 19b8 51', text)
-        self.assertIn('poke 19d8 05', text)
-        text = windows.build_script(room=0x0A6)
-        self.assertIn('poke 19b8 a6', text)
-        self.assertIn('poke 19d8 04', text)
+    def test_active_launch_checks_image_before_moving_save(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        target = windows.ACTIVE_PRODUCT
+        rom = root / 'local/restoration' / target / 'rom.sfc'
+        rom.parent.mkdir(parents=True)
+        rom.write_bytes(b'rom')
+        config = root / 'config/restorations' / (target + '.json')
+        config.parent.mkdir(parents=True)
+        config.write_text(json.dumps({'output': {'sha256': windows.sha256(rom.read_bytes())}}))
+        play = root / 'session'
+        save = play / 'saves/save.srm'
+        save.parent.mkdir(parents=True)
+        save.write_bytes(b'original')
+        source = root / 'host.exe'
+        source.write_bytes(b'other')
+        argv = ['windows', '--target', target, '--exe', str(source), '--play-dir', str(play),
+                '--complete-all', '--room', '0xff']
+        receipt = {'binary_sha256': windows.sha256(b'current')}
+        with patch.object(windows, 'ROOT', root), patch.object(sys, 'argv', argv), \
+             patch.object(windows.native_build, 'verify_binary', return_value=receipt) as verify, \
+             patch.object(windows, 'pack_environment', return_value={}), \
+             patch.object(windows, 'win', side_effect=str), redirect_stdout(io.StringIO()), \
+             patch.object(windows.subprocess, 'run') as child:
+            with self.assertRaisesRegex(SystemExit, 'differs'):
+                windows.main()
+            verify.assert_called_once_with(target, root / 'local/build-windows' / target /
+                                           (windows.RESTORATIONS[target]['binary'] + '.exe'), windows=True)
+            source.write_bytes(b'current')
+            argv.append('--dry-run')
+            self.assertEqual(windows.main(), 0)
+            child.assert_not_called()
+            self.assertEqual(save.read_bytes(), b'original')
+            argv.pop()
 
-    def test_script_persistent_cheats(self):
-        text = windows.build_script(invincible=True, air_swim=True)
-        self.assertIn('forcepoke 1490 40', text)
-        self.assertIn('forcepoke 85 01', text)
+            def check_launch(command, **kwargs):
+                exe = Path(command[0])
+                self.assertEqual(exe.parent, play)
+                self.assertEqual(exe.read_bytes(), source.read_bytes())
+                self.assertFalse(save.exists())
+                self.assertEqual(save.with_name('save.srm.before-cheat').read_bytes(), b'original')
+                return windows.subprocess.CompletedProcess(command, 0)
 
-    def test_script_lives_and_stars(self):
-        text = windows.build_script(lives=50, stars=99)
-        self.assertIn('poke 0dbe 32', text)
-        self.assertIn('poke 0f48 63', text)
+            child.side_effect = check_launch
+            self.assertEqual(windows.main(), 0)
+            child.assert_called_once()
+            self.assertFalse(list(play.glob('*.exe')))
 
     def test_music_slot_is_added_by_the_launcher(self):
         text = windows.add_music(windows.build_script(), 0xA5)
@@ -41,30 +76,19 @@ class WindowsLauncherTests(unittest.TestCase):
         self.assertIn('forcepoke 1dfb a5', text)
         self.assertTrue(text.endswith('turbo off\n'))
 
-    def test_script_fast_entry_polls_mode(self):
-        text = windows.build_script(room=0x190, fast=True)
-        self.assertIn('turbo on', text)
-        self.assertIn('until 0100 == 07', text)
-        self.assertIn('turbo off', text)
-
-    def test_script_ends_in_turbo_off(self):
-        for text in (windows.build_script(), windows.build_script(invincible=True)):
-            self.assertTrue(text.endswith('turbo off\n'))
-
     def test_digest_rewrite_requires_a_known_binary(self):
-        unknown = ROOT / 'tmp' / 'not-a-binary.bin'
-        unknown.parent.mkdir(parents=True, exist_ok=True)
+        unknown = Path(self.enterContext(tempfile.TemporaryDirectory())) / 'not-a-binary.bin'
         unknown.write_bytes(b'not an executable')
         with self.assertRaises(SystemExit):
             windows.rewrite_identity(unknown, windows.SHIPPED_ROM_SHA,
                                      '4ee6d47e0f3a6bfb5395d7531f683ab8aaedf6b29de15ab877341adbd0b71e8b',
-                                     ROOT / 'tmp' / 'unused.exe')
+                                     unknown.with_name('unused.exe'))
 
     def test_digest_rewrite_replaces_every_site(self):
         source = ROOT / 'local/release/product-r14-event30-v2/bin/BrutalMario.exe'
         if not source.is_file():
             self.skipTest('the shipped Windows bundle is absent')
-        target = ROOT / 'tmp' / 'rewrite-check.exe'
+        target = Path(self.enterContext(tempfile.TemporaryDirectory())) / 'rewrite-check.exe'
         identity = windows.rewrite_identity(
             source, windows.SHIPPED_ROM_SHA,
             '4ee6d47e0f3a6bfb5395d7531f683ab8aaedf6b29de15ab877341adbd0b71e8b', target)

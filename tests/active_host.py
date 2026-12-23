@@ -29,9 +29,12 @@ def run_session(
     state_toml: str | None = None,
     mod_overrides: dict[tuple[str, str, str], bytes] | None = None,
     capture_pixels: bool = True,
+    seed_save: Path | None = None,
 ) -> tuple[subprocess.CompletedProcess, Path]:
     session_dir.mkdir(parents=True)
     (session_dir / "saves").mkdir()
+    if seed_save is not None:
+        shutil.copyfile(seed_save, session_dir / "saves/save.srm")
 
     dst_mods = session_dir / "mods/preloaded"
     shutil.copytree(MODS_STAGE_SRC / "packages", dst_mods / "packages")
@@ -88,6 +91,8 @@ def run_session(
                    for f in (ROM_PATH, binary, script_path, cfg_path)},
         "settings": extra_env or {},
     }
+    if seed_save is not None:
+        receipt["sha256"]["save.srm"] = hashlib.sha256((session_dir / "saves/save.srm").read_bytes()).hexdigest()
     (session_dir / "receipt.json").write_text(json.dumps(receipt, indent=2))
     proc = subprocess.run(
         cmd,

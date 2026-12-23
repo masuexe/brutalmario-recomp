@@ -4,6 +4,8 @@
 
 `tools/play_native_cheats.py` starts the product build with practice cheats.
 Choose a room or map position and optionally hold invincibility or air swim.
+The [Windows practice launcher](windows-practice-cheats.md) uses the same
+script generator in `tools/practice_script.py` for the active product.
 
 ```sh
 python3 tools/play_native_cheats.py --menu
@@ -22,7 +24,10 @@ For the backquote menu in the game window, see the [built-in console](native-che
 | Option | Effect |
 | --- | --- |
 | `--room ROOM` | Enter any room id from `0x000` to `0x1FF` |
-| `--map M --x X --y Y` | Place the player on a map position |
+| `--fast` | Poll game state for room entry (the default) |
+| `--legacy-entry` | Use fixed waits for room entry |
+| `--existing-save` | Assume an overworld save when emitting a script for another session |
+| `--map M --x X --y Y` | Transfer to map 0–255 at X and Y in 0–511 |
 | `--invincible` | Hold star invincibility |
 | `--air-swim` | Treat every level as water |
 | `--lives N` | Set the life counter |
@@ -48,8 +53,11 @@ The tool builds a host script. The script writes these fields.
 | `$0DBE` | life count | Life counter |
 | `$0F48` | star count | One-time bonus star write |
 
-A room transfer enters the map 6 lower-left node first, then writes `$19B8`,
-`$19D8`, `$94` and `$71`. The screen changes after the fade.
+Room transfer enters the lower-left node on map 6 and sets the destination
+and transfer state. Only fixed-wait entry also sets the player position at
+`$94`. With `--room 0x0FF --complete-all`, the script writes the completion flags
+after entering the node and before loading the destination. Setting them on
+the overworld can prevent the Y press from entering the node.
 
 ## Historical headless checks
 
@@ -71,15 +79,23 @@ accept further commands after the startup script ends.
 
 ## Fast room entry
 
-Room selection uses turbo during startup and waits for each required game
-mode. A fresh file goes through the intro. An existing file loads the
-overworld directly. The all-levels option starts with a fresh file after
-backing up the previous one. The script checks the destination in
-`$10B/$10C` and disables turbo on arrival. An expired wait returns status 3.
-Use `--legacy-entry` for the older fixed waits.
+Both r52 launchers use turbo for room selection. If `saves/save.srm` exists
+in the session directory, fast entry assumes it opens on the overworld.
+A fresh session goes through the intro. `--complete-all` always selects a
+fresh session and backs up the previous save on launch. `--emit` only writes
+the requested script. Map-only transfers keep their fixed waits.
 
-The historical room 190 fixture reached its destination in 1,807 frames
-with fast entry and 2,789 frames with fixed waits.
+The room number in `$10B/$10C` can change during loading. Fast entry waits
+for the requested room and then game mode `$0100 = 0x14` before disabling
+turbo. An expired wait returns status 3. Individual rooms can still have
+their own entrance animations.
+
+Run `PYTHONPATH=tests python3 -B -m unittest -v test_play_native_cheats.PracticeEntryTests`
+on a prepared build. The tests compare both launchers' scripts, run them on
+Linux and inspect WRAM immediately at script end. The assisted room `0x0FF`
+checks cover a fresh session, a copy of its save and completion flags. They
+also check actor motion over the following 120 frames. The map check covers
+map 6 at (296, 488). These checks cover assisted entry only.
 
 ## Live cheat console
 

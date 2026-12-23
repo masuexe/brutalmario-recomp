@@ -8,7 +8,6 @@ import uuid
 import zlib
 
 from active_host import BINARY, ROOT, ROM_PATH, TARGET, run_session
-import play_native_cheats
 
 CAPTURE_ROOT = ROOT / "local/captures" / f"{TARGET}-widescreen-mods-verify-{uuid.uuid4().hex[:12]}"
 REPORTS_DIR = CAPTURE_ROOT / "reports"
@@ -330,24 +329,6 @@ class ProductR52WidescreenAndModsTest(unittest.TestCase):
         self.assertIn("DisplayAspect = 8:7", cfg_after2)
         w2, h2, _ = _find_presented_bmp(sdir2, "title")
         self.assertEqual((w2, h2), (400, 224))
-
-
-    def test_07_assisted_room_0ff_reaches_active_actors(self) -> None:
-        script = play_native_cheats.build_script(room=0x0FF, fast=True)
-        script += "\nturbo on\nuntil 0100 == 14 600\nwait 60\ndump first\nwait 60\ndump later\nquit\n"
-        proc, session = run_session(CAPTURE_ROOT / "assisted_room_0ff", script, capture_pixels=False)
-        self.assertEqual(proc.returncode, 0, proc.stderr[-1000:])
-        positions = []
-        for tag in ("first", "later"):
-            wram = (session / f"{tag}.wram.bin").read_bytes()
-            self.assertEqual(len(wram), 0x20000)
-            self.assertEqual(wram[0x100], 0x14)
-            self.assertEqual(int.from_bytes(wram[0x10B:0x10D], "little"), 0x0FF)
-            for slot in (8, 9):
-                self.assertEqual(wram[0x14C8 + slot], 8)
-                self.assertEqual(wram[0x1AB9E + slot], 0x2A)
-            positions.append(wram[0xD8 + 9] | (wram[0x14D4 + 9] << 8))
-        self.assertNotEqual(*positions)
 
 
 if __name__ == "__main__":
