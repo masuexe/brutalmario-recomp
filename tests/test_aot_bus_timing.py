@@ -98,11 +98,21 @@ def fixture_array(name, values, *, element_type='const uint8_t'):
     return f'static {element_type} {name}[] = {{{items}}};\n'
 
 
-def palette_loop_header(spec, base, count, code, table):
+def relocate_palette_reads(spec, base, count, relocated_base):
+    """Move the three LDA abs,X reads together, keeping each table's relative address."""
+    # The zero-terminated index table precedes two arrays of color bytes.
+    for offset in (0, count + 1, 2 * count + 1):
+        original = b'\xbd' + (base + offset).to_bytes(2, 'little')
+        relocated = b'\xbd' + (relocated_base + offset).to_bytes(2, 'little')
+        spec = spec.with_instruction_replaced(original, relocated)
+    return spec
+
+
+def palette_loop_header(spec, base, count, table):
     return (f'#define CODE_BANK {spec.bank}\n#define CODE_PC {spec.pc}\n'
             f'#define TABLE_BASE {base}\n#define INDEX_BASE {base}\n'
             f'#define COLOR_COUNT {count}\n' +
-            fixture_array('code', code) + fixture_array('table_bytes', table))
+            fixture_array('code', spec.code) + fixture_array('table_bytes', table))
 
 
 # Keep source offsets intact while ignoring C comments and quoted literals.
@@ -136,6 +146,24 @@ def extract_functions(source, signature, names):
 
 
 class FixtureRelocationTests(unittest.TestCase):
+    def test_palette_reads_follow_the_tables_even_when_instructions_move(self):
+        code = bytes.fromhex('ea bd 94 94 ea bd 35 95 ea bd e5 94 60')
+        spec = FIXTURES['palette80']._replace(code=code)
+        moved = relocate_palette_reads(spec, 0x9494, 80, 0xa0f0)
+        self.assertEqual(moved.code, bytes.fromhex('ea bd f0 a0 ea bd 91 a1 ea bd 41 a1 60'))
+        self.assertEqual(spec.code, code)
+
+    def test_palette_requires_each_indexed_read_exactly_once(self):
+        spec = FIXTURES['palette80']
+        for instruction in ('bd 94 94', 'bd 35 95', 'bd e5 94'):
+            read = bytes.fromhex(instruction)
+            missing = spec.with_instruction_replaced(read, b'\xad' + read[1:])
+            duplicate = spec._replace(code=spec.code + read)
+            for reason, invalid in (('missing', missing), ('ambiguous', duplicate)):
+                with self.subTest(instruction=instruction, reason=reason):
+                    with self.assertRaisesRegex(ValueError, f'{reason} instruction {instruction}'):
+                        relocate_palette_reads(invalid, 0x9494, 80, 0xa0f0)
+
     def test_width_patches_preserve_the_original_fixture_and_instruction_positions(self):
         spec = Fixture(0x13, 0xf1c2, bytes.fromhex('ea c2 20 38 e2 20 60'))
         narrow = spec.with_instruction_replaced(b'\xc2\x20', b'\x38\x38')
@@ -548,11 +576,10 @@ class AotBusTimingTests(unittest.TestCase):
         for fixture, base, count in (('palette80', 0x9494, 80), ('palette30', 0xef57, 30)):
             with self.subTest(fixture=fixture):
                 spec = self.checked_fixture(fixture)
-                code = spec.code
                 table = rom[spec.bank*32768+(base&32767):spec.offset]
                 self.assertEqual(table.index(0), count)
                 header = self.path / 'palette_loop_fixture.h'
-                header.write_text(palette_loop_header(spec, base, count, code, table))
+                header.write_text(palette_loop_header(spec, base, count, table))
                 result = self.palette_probe(fixture, loop=True)
                 self.assertIn(f'{count} colors;', result.stdout)
                 print(result.stdout, end='')
@@ -560,12 +587,11 @@ class AotBusTimingTests(unittest.TestCase):
                     # Synthetic relocation of the verified tables crosses an
                     # absolute-indexed read page without changing the ROM.
                     relocated_base = 0xa0f0
-                    relocated = bytearray(code)
-                    for at in (3, 11, 17):
-                        address = int.from_bytes(code[at:at+2], 'little')
-                        relocated[at:at+2] = (address - base + relocated_base).to_bytes(2, 'little')
-                    header.write_text(palette_loop_header(spec, relocated_base, count, relocated, table))
-                    result = self.palette_probe(fixture, loop=True, code_override=bytes(relocated))
+                    relocated = relocate_palette_reads(spec, base, count, relocated_base)
+                    header.write_text(palette_loop_header(relocated, relocated_base, count, table))
+                    result = self.palette_probe(fixture, loop=True, code_override=relocated.code)
+                    # The relocated sweep in docs/aot-palette.md includes extra page-cross cycles.
+                    self.assertIn('16031 exact-state/event cases; 80 colors;', result.stdout)
                     print('Relocated page-crossing fixture: ' + result.stdout, end='')
 
     def palette_probe(self, fixture='palette', loop=False, code_override=None):
