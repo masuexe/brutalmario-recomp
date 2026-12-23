@@ -309,6 +309,13 @@ class AotBusTimingTests(unittest.TestCase):
         return subprocess.run([sys.executable, '-c', script], cwd=ROOT, env=env,
                               capture_output=True, text=True)
 
+    def write_generated_source(self, path, generator, fixture, **options):
+        """Write a successful emission and return its text for derived sources."""
+        result = self.emit(generator, fixture, **options)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        path.write_text(result.stdout)
+        return result.stdout
+
     def call_chain_sources(self, entry, *callees, prefix=''):
         """Write one C file per function, declaring every M/X variant of each callee."""
         targets = [FIXTURES[fixture] for fixture, _ in callees]
@@ -317,10 +324,9 @@ class AotBusTimingTests(unittest.TestCase):
             for target in targets for m in range(2) for x in range(2))
         sources = []
         for fixture, name in (entry, *callees):
-            result = self.emit(self.generator, fixture, func_name=name, declarations=declarations)
-            self.assertEqual(result.returncode, 0, result.stderr)
             source = self.path / f'{prefix}{name}.c'
-            source.write_text(result.stdout)
+            self.write_generated_source(source, self.generator, fixture,
+                                        func_name=name, declarations=declarations)
             sources.append(source)
         return sources
 
@@ -347,17 +353,13 @@ class AotBusTimingTests(unittest.TestCase):
         """Generate one C source for a timing harness shared by one or more fixtures."""
         if fixture is None:
             fixture = name
-        result = self.emit(self.generator, fixture, code=code)
-        self.assertEqual(result.returncode, 0, result.stderr)
         source = self.path / f'{name}.c'
-        source.write_text(result.stdout)
+        self.write_generated_source(source, self.generator, fixture, code=code)
         self.check_timing(name, harness, source, defines=defines)
 
     def build_run(self, generator, fixture='pointer'):
-        result = self.emit(generator, fixture)
-        self.assertEqual(result.returncode, 0, result.stderr)
         generated = self.path / 'generated.c'
-        generated.write_text(result.stdout)
+        self.write_generated_source(generated, generator, fixture)
         if fixture in ('pointer', 'indexed'):
             harness = 'aot_indexed_timing_test.c' if fixture == 'indexed' else 'aot_bus_timing_test.c'
             defines = ()
@@ -634,17 +636,15 @@ class AotBusTimingTests(unittest.TestCase):
                     print('Relocated page-crossing fixture: ' + result.stdout, end='')
 
     def palette_probe(self, fixture='palette', loop=False, code_override=None):
-        result = self.emit(self.generator, fixture, code=code_override)
-        self.assertEqual(result.returncode, 0, result.stderr)
         generated = self.path / 'palette.c'
-        generated.write_text(result.stdout)
+        source = self.write_generated_source(generated, self.generator, fixture, code=code_override)
         sources = [generated]
         if loop:
             harness = 'aot_palette_loop_test.c'
         else:
             harness = 'aot_mmio_event_test.c'
             legacy = self.path / 'legacy-palette.c'
-            legacy.write_text(result.stdout.replace('Probe_M1X1', 'LegacyProbe_M1X1').replace(
+            legacy.write_text(source.replace('Probe_M1X1', 'LegacyProbe_M1X1').replace(
                 'M1AotPaletteWrite8', 'LegacyPaletteWrite8').replace(
                 'M1AotPaletteWriteSupported', 'LegacyPaletteWriteSupported'))
             sources.append(legacy)
