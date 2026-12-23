@@ -368,6 +368,12 @@ class AotBusTimingTests(unittest.TestCase):
             defines = (f'{fixture.upper()}_FIXTURE',)
         return self.compile_and_run('probe', harness, generated, defines=defines, fixture_headers=False)
 
+    def check_probe(self, fixture, *, verify_rom=False):
+        if verify_rom:
+            self.checked_fixture(fixture)
+        result = self.build_run(self.generator, fixture)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
     def test_changed_or_truncated_rom_instructions_are_rejected(self):
         for data in (CODE[:-1], CODE[:-1] + bytes([CODE[-1] ^ 1])):
             with self.subTest(size=len(data)), patch.object(type(self), 'rom', bytes(0x3983) + data):
@@ -375,8 +381,7 @@ class AotBusTimingTests(unittest.TestCase):
                     self.checked_fixture('pointer')
 
     def test_register_memory_clock_and_deadline_equivalence(self):
-        result = self.build_run(self.generator)
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.check_probe('pointer')
 
     def test_old_generator_reproduces_ten_clock_error(self):
         result = self.build_run(ENGINE)
@@ -389,19 +394,16 @@ class AotBusTimingTests(unittest.TestCase):
         self.assertIn('requires a supported native width/opcode combination', result.stderr)
 
     def test_indexed_reads_branches_and_deadlines(self):
-        self.checked_fixture('indexed')
-        result = self.build_run(self.generator, 'indexed')
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.check_probe('indexed', verify_rom=True)
 
     def test_long_indexed_wram_clear_and_deadlines(self):
-        self.check_wram_fixture('clear')
+        self.check_probe('clear', verify_rom=True)
 
     def test_direct_page_wram_copy_and_deadlines(self):
-        self.check_wram_fixture('copy')
+        self.check_probe('copy', verify_rom=True)
 
     def test_mmio_store_yields_before_effects(self):
-        result = self.build_run(self.generator, fixture='copy_mmio')
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.check_probe('copy_mmio')
 
     def test_sprite_loop_nested_calls_stack_and_deadlines(self):
         self.sprite_probe(False)
@@ -667,8 +669,3 @@ class AotBusTimingTests(unittest.TestCase):
         pending = bridge.with_suffix('.tmp')
         pending.write_text(functions + finish)
         pending.replace(bridge)
-
-    def check_wram_fixture(self, fixture):
-        self.checked_fixture(fixture)
-        result = self.build_run(self.generator, fixture=fixture)
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
