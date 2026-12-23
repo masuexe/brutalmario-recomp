@@ -124,16 +124,24 @@ _C_NON_CODE = re.compile(r"""
 """, re.VERBOSE | re.DOTALL)
 
 
+def _mask_non_code(source):
+    return _C_NON_CODE.sub(lambda match: ' ' * len(match[0]), source)
+
+
+def _unique_match(code, pattern, label):
+    matches = list(re.finditer(pattern, code, re.MULTILINE))
+    if len(matches) != 1:
+        raise ValueError(f'{label}: expected one match, found {len(matches)}')
+    return matches[0]
+
+
 def extract_functions(source, signature, names):
     """Copy the requested definitions from the pinned C sources in probe order."""
-    code = _C_NON_CODE.sub(lambda match: ' ' * len(match[0]), source)
+    code = _mask_non_code(source)
     parts = []
     for name in names:
         pattern = rf'^[ \t]*({signature}\s+{re.escape(name)})\s*' r'\([^;{}]*\)\s*\{'
-        matches = list(re.finditer(pattern, code, re.MULTILINE))
-        if len(matches) != 1:
-            raise ValueError(f'{name}: expected one definition, found {len(matches)}')
-        match = matches[0]
+        match = _unique_match(code, pattern, name)
         depth = 1
         for i in range(match.end(), len(code)):
             depth += (code[i] == '{') - (code[i] == '}')
@@ -143,6 +151,19 @@ def extract_functions(source, signature, names):
         else:
             raise ValueError(f'{name}: unterminated function body')
     return ''.join(parts)
+
+
+def extract_opcode_clocks(source):
+    """Copy the bridge's post-op clock updates up to cartridge/APU scheduling."""
+    code = _mask_non_code(source)
+    start = _unique_match(code, r'^[ \t]*unsigned\s+_internal\s*=\s*'
+                          r'\(unsigned\)\s*_cyc\s*>\s*s_interp_bus_cycles\b',
+                          'post-op clock start').start()
+    # The pinned updates are straight-line code. Never borrow a later block's guard.
+    block = re.split(r'[{}]', code[start:], maxsplit=1)[0]
+    end = _unique_match(block, r'^[ \t]*if\s*\(\s*g_snes\s*&&\s*g_snes\s*->\s*cart\s*\)',
+                        'post-op cartridge guard').start()
+    return source[start:start + end]
 
 
 class FixtureRelocationTests(unittest.TestCase):
@@ -194,6 +215,24 @@ class FixtureRelocationTests(unittest.TestCase):
 
 
 class FunctionExtractionTests(unittest.TestCase):
+    clock_start = 'unsigned _internal = (unsigned)_cyc > s_interp_bus_cycles ? 1 : 0;\n'
+    cart_guard = 'if (g_snes && g_snes->cart)\n'
+
+    def test_opcode_clocks_preserve_indentation_and_stop_before_scheduling(self):
+        earlier = f'{self.cart_guard}    earlier();\n/*\n{self.clock_start}*/\n'
+        clocks = (f'\t{self.clock_start}'
+                  '  /* } */ snes_refresh_charge();\n'
+                  '  if (g_snes) snes_sync_master_clock(g_snes, cpu->master_cycles);\n')
+        scheduling = '  if(g_snes && g_snes->cart)\n    cart_sync();\napu_sync();\n'
+        self.assertEqual(extract_opcode_clocks(earlier + clocks + scheduling), clocks)
+
+    def test_opcode_clocks_require_unique_boundaries_in_the_same_block(self):
+        start, guard = self.clock_start, self.cart_guard
+        for source in (guard, start * 2 + guard, start, start + guard * 2,
+                       start + '}\n' + guard, start + '/*\n' + guard + '*/\n'):
+            with self.subTest(source=source), self.assertRaisesRegex(ValueError, 'post-op'):
+                extract_opcode_clocks(source)
+
     def test_ignores_non_code_and_prototypes_and_preserves_order(self):
         first = r'''static int first(void) {
     // } and a continued comment \
@@ -621,12 +660,8 @@ class AotBusTimingTests(unittest.TestCase):
         functions = extract_functions(source, r'static\s+\w+', (
             'bridge_region_speed', 'bridge_timing_bus', 'bridge_is_apu_port',
             'bridge_apu_port_diag_enabled', 'bridge_bus_write'))
-        # Reuse the bridge's actual post-op clock accounting as well as its
-        # callbacks. Leave cartridge/APU scheduling outside this PPU bus probe.
-        start = source.index('            unsigned _internal = (unsigned)_cyc > s_interp_bus_cycles')
-        end = source.index('            if (g_snes && g_snes->cart)', start)
         finish = ('static void bridge_finish_opcode(CpuState *cpu, int _cyc) {\n' +
-                  source[start:end] + '}\n')
+                  extract_opcode_clocks(source) + '}\n')
         # Only a complete include can be reused by later probes.
         pending = bridge.with_suffix('.tmp')
         pending.write_text(functions + finish)
