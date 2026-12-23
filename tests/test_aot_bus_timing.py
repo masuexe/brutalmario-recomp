@@ -105,6 +105,10 @@ PROBE_HARNESSES = {
 }
 
 
+def fixture_address_defines(spec):
+    return f'#define CODE_BANK {spec.bank:#x}\n#define CODE_PC {spec.pc:#x}\n'
+
+
 def fixture_array(name, values, *, element_type='const uint8_t'):
     items = ','.join(map(str, values))
     return f'static {element_type} {name}[] = {{{items}}};\n'
@@ -451,7 +455,7 @@ class AotBusTimingTests(unittest.TestCase):
         self.assertEqual(caller.offset + len(caller.code), leaf.offset)
         code = caller.code + leaf.code
         (self.path / 'records_fixture.h').write_text(
-            f'#define CODE_BANK {caller.bank:#x}\n#define CODE_PC {caller.pc:#x}\n' +
+            fixture_address_defines(caller) +
             fixture_array('code', code) +
             fixture_array('mask_bytes', rom[0xaa197:0xaa19f]))
         sources = self.call_chain_sources(
@@ -481,7 +485,7 @@ class AotBusTimingTests(unittest.TestCase):
             guard = 0 if compare_address == 0x7efffe else 0xa14d
             relocation = f'#define RELOCATED_FIXTURE 1\n#define COMPARE_GUARD {guard}\n'
         (self.path / 'buffer_flags_fixture.h').write_text(
-            f'#define CODE_BANK {spec.bank:#x}\n#define CODE_PC {spec.pc:#x}\n' + relocation +
+            fixture_address_defines(spec) + relocation +
             fixture_array('code', code) +
             fixture_array('table_bytes', rom[0x21078:0x21086]) +
             fixture_array('mask_bytes', rom[0xaa106:0xaa110]))
@@ -500,7 +504,7 @@ class AotBusTimingTests(unittest.TestCase):
         spec = self.checked_fixture('buffer_read')
         code = spec.relocate_operand('bf 00 c8 7e', table_base)
         (self.path / 'buffer_read_fixture.h').write_text(
-            f'#define CODE_BANK {spec.bank:#x}\n#define CODE_PC {spec.pc:#x}\n'
+            fixture_address_defines(spec) +
             f'#define TABLE_BASE {table_base}\n' +
             ('#define RELOCATED_FIXTURE 1\n' if code != spec.code else '') +
             fixture_array('code', code))
@@ -518,7 +522,7 @@ class AotBusTimingTests(unittest.TestCase):
         spec = self.checked_fixture('buffer_index')
         code = spec.relocate_operand('bd 11 1f', operand)
         (self.path / 'buffer_index_fixture.h').write_text(
-            f'#define CODE_BANK {spec.bank:#x}\n#define CODE_PC {spec.pc:#x}\n'
+            fixture_address_defines(spec) +
             f'#define TABLE_OPERAND {operand}\n' +
             ('#define BANK_WRAP_FIXTURE 1\n' if operand == 0xffff else '') +
             fixture_array('code', code))
