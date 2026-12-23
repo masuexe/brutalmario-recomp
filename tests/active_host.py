@@ -31,6 +31,8 @@ def run_session(
     capture_pixels: bool = True,
     seed_save: Path | None = None,
     platform: str = "linux",
+    config_text: str | None = None,
+    timeout: int = 180,
 ) -> tuple[subprocess.CompletedProcess, Path]:
     session_dir.mkdir(parents=True)
     (session_dir / "saves").mkdir()
@@ -48,10 +50,11 @@ def run_session(
             ov_path.write_bytes(payload)
 
     cfg_path = session_dir / "config.ini"
-    cfg_text = (ROOT / "recomp/m1-config.ini").read_text(encoding="utf-8")
+    if config_text is None:
+        config_text = (ROOT / "recomp/m1-config.ini").read_text(encoding="utf-8")
     if widescreen_cfg:
-        cfg_text = cfg_text.replace("Widescreen=0", "Widescreen=1")
-    cfg_path.write_text(cfg_text, encoding="utf-8")
+        config_text = config_text.replace("Widescreen=0", "Widescreen=1")
+    cfg_path.write_text(config_text, encoding="utf-8")
 
     script_path = session_dir / "input.script"
     script_path.write_text(script_text, encoding="utf-8")
@@ -86,7 +89,7 @@ def run_session(
     (session_dir / "receipt.json").write_text(json.dumps(receipt, indent=2))
     try:
         proc = subprocess.run(cmd, cwd=session_dir, env=env, stdin=subprocess.DEVNULL,
-                              capture_output=True, text=True, timeout=180)
+                              capture_output=True, text=True, timeout=timeout)
     finally:
         binary.unlink()
     (session_dir / "run.log").write_text(proc.stdout + "\n" + proc.stderr, encoding="utf-8")
@@ -94,3 +97,30 @@ def run_session(
     if "exit: script quit" not in log or "until timed out" in log:
         raise AssertionError(log[-1200:])
     return proc, session_dir
+
+
+def run_with_release_config(
+    session_dir: Path,
+    script_text: str,
+    *,
+    seed_save: Path | None = None,
+    apu_dump: Path | None = None,
+    language: str | None = "en",
+    timeout: int = 90,
+) -> str:
+    """Run a Linux release probe and return the recorded input digest."""
+    from package_public_beta import format_config_ini
+    from sprite_replay import outputs
+
+    settings = {"BM_LANG": language} if language is not None else {}
+    if apu_dump is not None:
+        settings["M1_APU_DUMP"] = str(apu_dump)
+    proc, session = run_session(
+        session_dir, script_text, config_text=format_config_ini("linux"), extra_env=settings,
+        seed_save=seed_save, capture_pixels=False, timeout=timeout,
+    )
+    if proc.returncode:
+        raise AssertionError(f"{session}: host exited with {proc.returncode}\n{proc.stderr[-1000:]}")
+    script = (session / "input.script").read_bytes()
+    outputs(session, script)
+    return hashlib.sha256(script).hexdigest()

@@ -32,8 +32,12 @@ The active suite checks the built Linux host and uses temporary save
 profiles. It covers title and map language, room 116 graphics, new games,
 save reloads, submap music uploads, display modes, mods, assisted room 0FF
 entry and the delta round trip. It also checks the all-levels cheat and the
-Special Zone warp on temporary profiles. Listening quality and unassisted
-completion remain separate checks.
+Special Zone warp on temporary profiles. The language, room 116, save and
+submap music tests use the Linux release configuration. Each session runs
+a private copy of the active host alongside its own key bindings, saves
+and input receipt.
+Music checks cover the track request and the bytes uploaded to audio RAM.
+Listening quality and unassisted completion remain separate checks.
 
 ## Preparing products r41 through r52
 

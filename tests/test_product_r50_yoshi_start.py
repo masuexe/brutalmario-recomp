@@ -2,60 +2,20 @@
 """Check the r50 recipe and active product New-Save Yoshi's House InitialSaveData and 1-1 teleport removal."""
 import hashlib
 import json
-import os
 from pathlib import Path
-import shutil
 import struct
-import subprocess
-import sys
 import unittest
 import uuid
 
-ROOT = Path(__file__).resolve().parents[1]
-if str(ROOT / "tools") not in sys.path:
-    sys.path.insert(0, str(ROOT / "tools"))
-
+from active_host import BINARY, ROOT, ROM_PATH, TARGET, run_with_release_config
 import build_smw_delta
-import native_sprite_gap
-from restoration_targets import ACTIVE_PRODUCT, RESTORATIONS
-import package_public_beta as ppb
-
+from practice_script import BOOT_TO_FILE_SELECT, FAST_STARTUP, SKIP_INTRO_SCRIPT
 
 R49_SHA = "bbd52ff43fe86e872ee2c55da7adf40ca0eb52e117d529bc5449f3aae5b1bc52"
 DEMO7_SHA = "f462ddd7c30a641e57b586ebae003adc5eb3a5f19579d2348022b2be8934eae4"
 EXPECTED_R50_ROM_SHA = "81ef0720233c18a2fa687f3d0d69768ce7c94904e21f00cceaed5379e88909a4"
 
-TARGET = ACTIVE_PRODUCT
-BINARY = ROOT / "local/build" / TARGET / RESTORATIONS[TARGET]["binary"]
-ROM_PATH = ROOT / "local/restoration" / TARGET / "rom.sfc"
 CAPTURE_ROOT = ROOT / "local/captures" / f"{TARGET}-yoshi-start-verify-{uuid.uuid4().hex[:12]}"
-
-SKIP_INTRO_SCRIPT = (
-    "until16 010b == 01c5 900\n"
-    "until 0100 == 14 600\n"
-    "wait 60\n"
-    "press a 2\n"
-    "until16 010b == 014b 900\n"
-    "until 0100 == 14 600\n"
-    "wait 60\n"
-    "press b 2\n"
-    "until16 010b == 014c 900\n"
-    "until 0100 == 14 600\n"
-    "wait 60\n"
-    "press a 2\n"
-    "until16 010b == 014d 900\n"
-    "until 0100 == 14 600\n"
-    "wait 60\n"
-    "press b 2\n"
-)
-
-BOOT_TO_FILE_SELECT = (
-    "until 0100 == 07 4000\n"
-    "wait 10\n"
-    "press start 2\n"
-    "until 0100 == 08 900\n"
-    "wait 180\n"
-)
 
 
 def _sha256(data: bytes) -> str:
@@ -86,58 +46,15 @@ def _hud_banner_words(vram: bytes) -> tuple[int, ...]:
     return struct.unpack_from("<19H", vram, 0x508B * 2)
 
 
-def _run_session(session_dir: Path, script_text: str, seed_srm: Path | None = None) -> dict:
-    """Execute one isolated OS process of the r50 binary inside `session_dir`."""
-    session_dir.mkdir(parents=True)
-    saves_dir = session_dir / "saves"
-    saves_dir.mkdir()
-    if seed_srm is not None:
-        shutil.copy2(seed_srm, saves_dir / "save.srm")
-
-    cfg_path = session_dir / "config.ini"
-    cfg_path.write_text(ppb.format_config_ini("linux"), encoding="utf-8")
-
-    script_path = session_dir / "route.script"
-    script_path.write_text(script_text, encoding="utf-8")
-
-    env = {k: v for k, v in os.environ.items() if not k.startswith(("BM_", "SNESRECOMP_", "M1_"))}
-    env.update(
-        SDL_VIDEODRIVER="dummy",
-        SDL_AUDIODRIVER="dummy",
-        SNESRECOMP_REWIND="0",
-        BM_LANG="en",
-        SNESRECOMP_DUMP_DIR=str(session_dir),
-    )
-    native_sprite_gap.environment(TARGET, env)
-
-    res = subprocess.run(
-        [
-            str(BINARY),
-            "--no-launcher",
-            "--config",
-            str(cfg_path),
-            "--rom",
-            str(ROM_PATH),
-            "--script",
-            str(script_path),
-        ],
-        cwd=session_dir,
-        env=env,
-        capture_output=True,
-        text=True,
-        timeout=90,
-    )
-    (session_dir / "run.log").write_text(res.stdout + res.stderr, encoding="utf-8")
-    if res.returncode != 0:
-        raise AssertionError(
-            f"session {session_dir.name} failed (rc={res.returncode}):\n{res.stderr}\n{res.stdout}"
-        )
-    if "exit: script quit" not in res.stderr:
-        raise AssertionError(f"session {session_dir.name} missing script quit exit marker")
+def _save_session(session_dir: Path, script_text: str, seed_save: Path | None = None) -> dict:
+    script_sha = run_with_release_config(session_dir, script_text, seed_save=seed_save)
+    sram = (session_dir / "saves/save.srm").read_bytes()
+    if len(sram) != 32768:
+        raise AssertionError(f"{session_dir}: unexpected save length {len(sram)}")
     return {
         "session": session_dir.name,
-        "script_sha256": _sha256(script_path.read_bytes()),
-        "sram_sha256": _sha256((saves_dir / "save.srm").read_bytes()) if (saves_dir / "save.srm").is_file() else None,
+        "script_sha256": script_sha,
+        "sram_sha256": _sha256(sram),
     }
 
 
@@ -212,13 +129,9 @@ class ActiveSaveTests(unittest.TestCase):
 
         # Session 1: Scenarios (b) + (c) — fresh saves/, File A New Save -> Yoshi's House -> walk to 1-1 -> enter 0x105.
         s1_dir = CAPTURE_ROOT / "session1_new_save_and_1_1"
-        s1_meta = _run_session(
+        s1_meta = _save_session(
             s1_dir,
-            "turbo on\n"
-            + BOOT_TO_FILE_SELECT
-            + "press start 2\n"
-            + SKIP_INTRO_SCRIPT
-            + "until 0100 == 0e 2400\n"
+            FAST_STARTUP
             + "dump b_ow0\n"
             + "wait 60\n"
             + "dump b_ow60\n"
@@ -237,7 +150,7 @@ class ActiveSaveTests(unittest.TestCase):
 
         # Session 2: Scenario (d) Case A — fresh OS process loading File A saved at 1-1 (72, 408).
         s2_dir = CAPTURE_ROOT / "session2_reload_from_1_1"
-        s2_meta = _run_session(
+        s2_meta = _save_session(
             s2_dir,
             "turbo on\n"
             + BOOT_TO_FILE_SELECT
@@ -260,13 +173,13 @@ class ActiveSaveTests(unittest.TestCase):
             + "dump da_enter_yoshi\n"
             + "wait 60\n"
             + "quit\n",
-            seed_srm=s1_srm,
+            seed_save=s1_srm,
         )
         s2_srm = s2_dir / "saves/save.srm"
 
         # Session 3: Scenario (d) Case B — fresh OS process loading File A saved at Yoshi's House (104, 408).
         s3_dir = CAPTURE_ROOT / "session3_reload_from_yoshi"
-        s3_meta = _run_session(
+        s3_meta = _save_session(
             s3_dir,
             "turbo on\n"
             + BOOT_TO_FILE_SELECT
@@ -280,12 +193,12 @@ class ActiveSaveTests(unittest.TestCase):
             + "wait 120\n"
             + "dump db_11_120\n"
             + "quit\n",
-            seed_srm=s2_srm,
+            seed_save=s2_srm,
         )
 
         # Session 4: Scenario (e) — same session after File A at (72, 408), soft reset -> New Save File B.
         s4_dir = CAPTURE_ROOT / "session4_file_b_same_session"
-        s4_meta = _run_session(
+        s4_meta = _save_session(
             s4_dir,
             "turbo on\n"
             + BOOT_TO_FILE_SELECT
@@ -304,7 +217,7 @@ class ActiveSaveTests(unittest.TestCase):
             + "wait 60\n"
             + "dump e_fileb_ow60\n"
             + "quit\n",
-            seed_srm=s1_srm,
+            seed_save=s1_srm,
         )
 
         receipt = {

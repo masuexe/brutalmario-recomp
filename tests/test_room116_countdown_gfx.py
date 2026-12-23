@@ -2,68 +2,25 @@
 """Tests for demo11-native-product-r48 Room 0x116 countdown sprite GFX restoration."""
 import hashlib
 import json
-import os
 from pathlib import Path
 import struct
-import subprocess
-import sys
 import tempfile
 import unittest
 
-ROOT = Path(__file__).resolve().parents[1]
-if str(ROOT / "tools") not in sys.path:
-    sys.path.insert(0, str(ROOT / "tools"))
-
+from active_host import BINARY, ROOT, ROM_PATH, run_with_release_config
 import build_smw_delta
-import package_public_beta as ppb
-import native_sprite_gap
-from restoration_targets import ACTIVE_PRODUCT, RESTORATIONS
+from practice_script import FAST_STARTUP
 from restore_star_world_1 import graphics_pointer, lorom, lz2
 
 R47_SHA = "2123f5e3415364d3a5def92b8ac3ab1f581ec68f0cf6469ffda12f4a9da80b0a"
 R48_SHA = "bbd52ff43fe86e872ee2c55da7adf40ca0eb52e117d529bc5449f3aae5b1bc52"
 
-FAST_BOOT_TO_OVERWORLD = (
-    "turbo on\n"
-    "until 0100 == 07 4000\n"
-    "wait 10\n"
-    "press start 2\n"
-    "until 0100 == 08 900\n"
-    "wait 180\n"
-    "press start 2\n"
-    "until16 010b == 01c5 900\n"
-    "until 0100 == 14 600\n"
-    "wait 60\n"
-    "press a 2\n"
-    "until16 010b == 014b 900\n"
-    "until 0100 == 14 600\n"
-    "wait 60\n"
-    "press b 2\n"
-    "until16 010b == 014c 900\n"
-    "until 0100 == 14 600\n"
-    "wait 60\n"
-    "press a 2\n"
-    "until16 010b == 014d 900\n"
-    "until 0100 == 14 600\n"
-    "wait 60\n"
-    "press b 2\n"
-    "until 0100 == 0e 2400\n"
-)
 
-
-def _run_room_capture(binary: Path, rom: Path, room: int, *, set_complete_flag: bool) -> dict[str, dict[str, bytes]]:
-    """Boot the active binary, optionally set $1EA2..$1F01 = $9F, warp to `room`, and dump f1/f2."""
-    env = os.environ.copy()
-    env.update(SDL_VIDEODRIVER="dummy", SDL_AUDIODRIVER="dummy", SNESRECOMP_REWIND="0")
-    native_sprite_gap.environment(ACTIVE_PRODUCT, env)
-
+def _run_room_capture(room: int, *, set_complete_flag: bool) -> dict[str, dict[str, bytes]]:
+    """Transfer to the requested room and sample the graphics 60 frames apart."""
     with tempfile.TemporaryDirectory(prefix=f"bm-r48-room{room:03x}-") as tmp:
-        tp = Path(tmp)
-        (tp / "saves").mkdir()
-        cfg = tp / "config.ini"
-        cfg.write_text(ppb.format_config_ini("linux"), encoding="utf-8")
-
-        parts = [FAST_BOOT_TO_OVERWORLD]
+        tp = Path(tmp) / "session"
+        parts = [FAST_STARTUP]
         if set_complete_flag:
             parts.append("poke 1ea2 " + ("9f" * 0x60) + "\n")
         parts.extend([
@@ -87,30 +44,7 @@ def _run_room_capture(binary: Path, rom: Path, room: int, *, set_complete_flag: 
             "dump f2\n",
             "quit\n",
         ])
-        sc = tp / "room.script"
-        sc.write_text("".join(parts), encoding="utf-8")
-
-        run_env = dict(env)
-        run_env["SNESRECOMP_DUMP_DIR"] = str(tp)
-        res = subprocess.run(
-            [
-                str(binary),
-                "--no-launcher",
-                "--config",
-                str(cfg),
-                "--rom",
-                str(rom),
-                "--script",
-                str(sc),
-            ],
-            cwd=tp,
-            env=run_env,
-            capture_output=True,
-            text=True,
-            timeout=60,
-        )
-        if res.returncode != 0:
-            raise AssertionError(f"room 0x{room:03X} run failed: {res.stderr}\n{res.stdout}")
+        run_with_release_config(tp, "".join(parts), language=None, timeout=60)
 
         dumps: dict[str, dict[str, bytes]] = {}
         for tag in ("f1", "f2"):
@@ -203,10 +137,9 @@ class Room116CountdownGfxTests(unittest.TestCase):
 
 class ActiveRoom116Tests(unittest.TestCase):
     def test_static_room_audit_room116_and_512_room_matrix(self):
-        rom_path = ROOT / "local/restoration" / ACTIVE_PRODUCT / "rom.sfc"
-        if not rom_path.is_file():
+        if not ROM_PATH.is_file():
             self.skipTest("active product ROM not present")
-        rom = rom_path.read_bytes()
+        rom = ROM_PATH.read_bytes()
 
         # Verify all 16 vanilla sprite sets at $00:A8C3 have SP2 (+1) == 0x01.
         a8c3 = lorom(0x00A8C3)
@@ -256,12 +189,10 @@ class ActiveRoom116Tests(unittest.TestCase):
         self.assertEqual(len(set(non01_map) & indexed_rooms), 43)
 
     def test_headless_room116_preserves_exgfx12a_and_positive_controls_load_gfx31(self):
-        binary = ROOT / "local/build" / ACTIVE_PRODUCT / RESTORATIONS[ACTIVE_PRODUCT]["binary"]
-        rom_path = ROOT / "local/restoration" / ACTIVE_PRODUCT / "rom.sfc"
-        if not binary.is_file() or not rom_path.is_file():
+        if not BINARY.is_file() or not ROM_PATH.is_file():
             self.skipTest("active product native build not present")
 
-        rom = rom_path.read_bytes()
+        rom = ROM_PATH.read_bytes()
         exp_12a, _ = lz2(rom, graphics_pointer(rom, 0x12A), limit=0x10000)
         exp_031, _ = lz2(rom, graphics_pointer(rom, 0x31), limit=0x10000)
         exp_29f, _ = lz2(rom, graphics_pointer(rom, 0x29F), limit=0x10000)
@@ -271,7 +202,7 @@ class ActiveRoom116Tests(unittest.TestCase):
 
         # 1. Room 0x116 both without ($1F01 = 0x1F) and with ($1F01 = 0x9F) complete cheat.
         for set_complete, expected_1f01 in ((False, 0x1F), (True, 0x9F)):
-            dumps = _run_room_capture(binary, rom_path, 0x116, set_complete_flag=set_complete)
+            dumps = _run_room_capture(0x116, set_complete_flag=set_complete)
             f1, f2 = dumps["f1"], dumps["f2"]
 
             self.assertEqual(f1["wram.bin"][0x010B] | (f1["wram.bin"][0x010C] << 8), 0x116)
@@ -318,7 +249,7 @@ class ActiveRoom116Tests(unittest.TestCase):
         #    - Room 0x104 (Yoshi's House, vanilla path, Super Bypass inactive)
         #    - Room 0x101 (Super GFX Bypass with SP2 == 0x0001)
         for room in (0x104, 0x101):
-            dumps = _run_room_capture(binary, rom_path, room, set_complete_flag=True)
+            dumps = _run_room_capture(room, set_complete_flag=True)
             f1 = dumps["f1"]
             self.assertEqual(f1["wram.bin"][0x010B] | (f1["wram.bin"][0x010C] << 8), room)
             self.assertEqual(f1["wram.bin"][0x1F01], 0x9F)
@@ -326,7 +257,7 @@ class ActiveRoom116Tests(unittest.TestCase):
 
         # 3. Extra Super-Bypass preservation check: Room 0x105 (SP2 = 0x029F != 0x0001)
         #    with $1F01 = 0x9F must preserve ExGFX 0x29F instead of overwriting with GFX 0x31.
-        dumps_105 = _run_room_capture(binary, rom_path, 0x105, set_complete_flag=True)
+        dumps_105 = _run_room_capture(0x105, set_complete_flag=True)
         f1_105 = dumps_105["f1"]
         self.assertEqual(f1_105["wram.bin"][0x010B] | (f1_105["wram.bin"][0x010C] << 8), 0x105)
         self.assertEqual(f1_105["wram.bin"][0x1F01], 0x9F)
