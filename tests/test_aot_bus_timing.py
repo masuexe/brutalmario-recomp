@@ -93,6 +93,15 @@ FIXTURES = {
 }
 
 
+PROBE_HARNESSES = {
+    'pointer': ('aot_bus_timing_test.c', ()),
+    'indexed': ('aot_indexed_timing_test.c', ()),
+    'clear': ('aot_wram_timing_test.c', ('CLEAR_FIXTURE',)),
+    'copy': ('aot_wram_timing_test.c', ('COPY_FIXTURE',)),
+    'copy_mmio': ('aot_wram_timing_test.c', ('COPY_MMIO_FIXTURE',)),
+}
+
+
 def fixture_array(name, values, *, element_type='const uint8_t'):
     items = ','.join(map(str, values))
     return f'static {element_type} {name}[] = {{{items}}};\n'
@@ -358,14 +367,11 @@ class AotBusTimingTests(unittest.TestCase):
         self.check_timing(name, harness, source, defines=defines)
 
     def build_run(self, generator, fixture='pointer'):
+        if fixture not in PROBE_HARNESSES:
+            raise ValueError(f'unsupported probe fixture: {fixture!r}')
+        harness, defines = PROBE_HARNESSES[fixture]
         generated = self.path / 'generated.c'
         self.write_generated_source(generated, generator, fixture)
-        if fixture in ('pointer', 'indexed'):
-            harness = 'aot_indexed_timing_test.c' if fixture == 'indexed' else 'aot_bus_timing_test.c'
-            defines = ()
-        else:
-            harness = 'aot_wram_timing_test.c'
-            defines = (f'{fixture.upper()}_FIXTURE',)
         return self.compile_and_run('probe', harness, generated, defines=defines, fixture_headers=False)
 
     def check_probe(self, fixture, *, verify_rom=False):
@@ -373,6 +379,13 @@ class AotBusTimingTests(unittest.TestCase):
             self.checked_fixture(fixture)
         result = self.build_run(self.generator, fixture)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_probe_rejects_unsupported_fixtures_before_emission(self):
+        with patch.object(self, 'emit') as emit:
+            for fixture in ('palette', 'unknown'):
+                with self.subTest(fixture=fixture), self.assertRaisesRegex(ValueError, fixture):
+                    self.build_run(self.generator, fixture)
+            emit.assert_not_called()
 
     def test_changed_or_truncated_rom_instructions_are_rejected(self):
         for data in (CODE[:-1], CODE[:-1] + bytes([CODE[-1] ^ 1])):
