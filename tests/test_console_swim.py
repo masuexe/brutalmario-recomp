@@ -6,7 +6,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
-from test_console_teleport import build_probe, ROOT, ENGINE
+from test_console_teleport import patched_host, host_patches, ROOT, ENGINE
 
 ROM = ROOT / 'local/restoration/demo11-native-product-r14/rom.sfc'
 
@@ -18,8 +18,7 @@ class ConsoleSwimTests(unittest.TestCase):
         self.assertEqual(hashlib.sha256(ROM.read_bytes()).hexdigest(), expected)
         with tempfile.TemporaryDirectory() as directory:
             work = Path(directory)
-            build_probe(work)
-            text = (work / 'runner/src/desktop/host_main.c').read_text()
+            text = patched_host(work, host_patches()).read_text()
             fragment = text[text.index('static void CheatExecute('):text.index('void NORETURN Die(')]
             (work / 'swim.inc').write_text(fragment)
             (work / 'swim.c').write_text(PREFIX + '\n#include "swim.inc"\n' + BODY)
