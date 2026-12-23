@@ -237,13 +237,20 @@ qualified integration is demonstrated.
 ## Reproduction
 
 ```
-python3 tools/audit_sprite_type3.py
+PYTHONPATH=tests python3 -m unittest -v test_sprite_type3
+python3 tools/audit_sprite_type3.py --output local/check-sprite-type3.json
 ```
 
-The report is `local/reports/native-sprite-type3.json`, SHA-256
-`7e35f68ac13d5d65552b8b8843cb2521adb950569c05e837ce2cdb9ca3faa950`. The tests
-are `tests/test_sprite_type3.py` and pass 8/8. The full suite passes 272/272
-tests. The log is `local/reports/unit-tests-type3c.log`. The captures are
+The tests recompute the historical inventory using the 7hero and boss
+donors and the `demo11-native-sprite9e` recipient. Each ROM must match the
+size and SHA-256 in its build manifest. The tests compare a saved report
+when present and never write one. These static checks do not qualify
+gameplay in r52.
+
+The archived report is `local/reports/native-sprite-type3.json`, SHA-256
+`7e35f68ac13d5d65552b8b8843cb2521adb950569c05e837ce2cdb9ca3faa950`.
+
+The captures are
 `red-c0c2-room16b-donor-v1`, `red-c0c2-room170-donor-v1`,
 `type3-room16b-native-v1` and `type3-room170-native-v1`.
 
