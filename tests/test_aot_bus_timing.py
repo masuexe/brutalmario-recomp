@@ -47,6 +47,18 @@ class Fixture(NamedTuple):
     def offset(self):
         return self.bank * 32768 + (self.pc & 0x7fff)
 
+    def relocate_operand(self, instruction, address):
+        """Patch only the 16- or 24-bit address of a unique instruction byte sequence."""
+        pattern = bytes.fromhex(instruction)
+        if len(pattern) not in (3, 4):
+            raise ValueError(f'expected opcode and 16- or 24-bit address: {instruction}')
+        start = self.code.find(pattern)
+        if start < 0 or start != self.code.rfind(pattern):
+            reason = 'missing' if start < 0 else 'ambiguous'
+            raise ValueError(f'fixture ${self.bank:02X}:{self.pc:04X}: {reason} instruction {instruction}')
+        operand = address.to_bytes(len(pattern) - 1, 'little')
+        return self.code[:start + 1] + operand + self.code[start + len(pattern):]
+
 
 # The same entry point may host different synthetic instruction sequences.
 FIXTURES = {
@@ -115,6 +127,23 @@ def extract_functions(source, signature, names):
         else:
             raise ValueError(f'{name}: unterminated function body')
     return ''.join(parts)
+
+
+class FixtureRelocationTests(unittest.TestCase):
+    def test_changes_only_the_address_in_little_endian_order(self):
+        spec = Fixture(0x15, 0xa000, bytes.fromhex('bd 11 1f bf 00 c8 7e 60'))
+        self.assertEqual(spec.relocate_operand('bd 11 1f', 0x1234),
+                         bytes.fromhex('bd 34 12 bf 00 c8 7e 60'))
+        self.assertEqual(spec.relocate_operand('bf 00 c8 7e', 0x7efffe),
+                         bytes.fromhex('bd 11 1f bf fe ff 7e 60'))
+        self.assertEqual(spec.relocate_operand('bf 00 c8 7e', 0x7ec800), spec.code)
+
+    def test_rejects_missing_or_ambiguous_matches_even_for_unchanged_addresses(self):
+        for code, reason in (('bf 00 c8 7f', 'missing'), ('bf 00 c8 7e bf 00 c8 7e', 'ambiguous')):
+            spec = Fixture(0x15, 0xa000, bytes.fromhex(code))
+            message = f'15:A000: {reason} instruction bf 00 c8 7e'
+            with self.subTest(code=code), self.assertRaisesRegex(ValueError, message):
+                spec.relocate_operand('bf 00 c8 7e', 0x7ec800)
 
 
 class FunctionExtractionTests(unittest.TestCase):
@@ -341,8 +370,7 @@ class AotBusTimingTests(unittest.TestCase):
         code = spec.code
         relocation = ''
         if compare_address is not None:
-            code = code.replace(bytes.fromhex('cf 82 90 04'),
-                                bytes([0xcf]) + compare_address.to_bytes(3, 'little'))
+            code = spec.relocate_operand('cf 82 90 04', compare_address)
             guard = 0 if compare_address == 0x7efffe else 0xa14d
             relocation = f'#define RELOCATED_FIXTURE 1\n#define COMPARE_GUARD {guard}\n'
         (self.path / 'buffer_flags_fixture.h').write_text(
@@ -363,8 +391,7 @@ class AotBusTimingTests(unittest.TestCase):
 
     def buffer_read_probe(self, variant, table_base):
         spec = self.checked_fixture('buffer_read')
-        code = spec.code.replace(bytes.fromhex('bf 00 c8 7e'),
-                                 bytes([0xbf]) + table_base.to_bytes(3, 'little'))
+        code = spec.relocate_operand('bf 00 c8 7e', table_base)
         (self.path / 'buffer_read_fixture.h').write_text(
             f'#define CODE_BANK {spec.bank:#x}\n#define CODE_PC {spec.pc:#x}\n'
             f'#define TABLE_BASE {table_base}\n' +
@@ -380,12 +407,11 @@ class AotBusTimingTests(unittest.TestCase):
 
     def buffer_index_probe(self, bank_wrap):
         spec = self.checked_fixture('buffer_index')
-        code = spec.code
-        if bank_wrap:
-            code = code.replace(bytes.fromhex('bd 11 1f'), bytes.fromhex('bd ff ff'))
+        operand = 0xffff if bank_wrap else 0x1f11
+        code = spec.relocate_operand('bd 11 1f', operand) if bank_wrap else spec.code
         (self.path / 'buffer_index_fixture.h').write_text(
             f'#define CODE_BANK {spec.bank:#x}\n#define CODE_PC {spec.pc:#x}\n'
-            f'#define TABLE_OPERAND {0xffff if bank_wrap else 0x1f11}\n' +
+            f'#define TABLE_OPERAND {operand}\n' +
             ('#define BANK_WRAP_FIXTURE 1\n' if bank_wrap else '') +
             fixture_array('code', code))
         self.check_leaf_timing('buffer_index', 'aot_buffer_index_timing_test.c', code=code)
