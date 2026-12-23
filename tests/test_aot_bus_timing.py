@@ -75,6 +75,59 @@ FIXTURES = {
 }
 
 
+# Keep source offsets intact while ignoring C comments and quoted literals.
+_C_NON_CODE = re.compile(r"""
+    //(?:\\\n|[^\n])*
+  | /\*.*?(?:\*/|\Z)
+  | "(?:\\.|[^"\\])*(?:"|\Z)
+  | '(?:\\.|[^'\\])*(?:'|\Z)
+""", re.VERBOSE | re.DOTALL)
+
+
+def extract_functions(source, signature, names):
+    """Copy the requested definitions from the pinned C sources in probe order."""
+    code = _C_NON_CODE.sub(lambda match: ' ' * len(match[0]), source)
+    parts = []
+    for name in names:
+        pattern = rf'^[ \t]*({signature}\s+{re.escape(name)})\s*' r'\([^;{}]*\)\s*\{'
+        matches = list(re.finditer(pattern, code, re.MULTILINE))
+        if len(matches) != 1:
+            raise ValueError(f'{name}: expected one definition, found {len(matches)}')
+        match = matches[0]
+        depth = 1
+        for i in range(match.end(), len(code)):
+            depth += (code[i] == '{') - (code[i] == '}')
+            if depth == 0:
+                parts.append(source[match.start(1):i + 1] + '\n')
+                break
+        else:
+            raise ValueError(f'{name}: unterminated function body')
+    return ''.join(parts)
+
+
+class FunctionExtractionTests(unittest.TestCase):
+    def test_ignores_non_code_and_prototypes_and_preserves_order(self):
+        first = r'''static int first(void) {
+    // } and a continued comment \
+    }
+    if (ok) { puts("escaped quote \" and }"); }
+    return '}' + '\''; /* { */
+}
+'''
+        second = 'static void second(int x) /* } */\n{ if (x) { run(); } }\n'
+        source = ('/*\nstatic int first(void) { return 0; }\n*/\n'
+                  'static int first(void);\n' + first + second)
+        self.assertEqual(extract_functions(source, r'static\s+\w+', ('second', 'first')),
+                         second + first)
+
+    def test_rejects_missing_ambiguous_or_incomplete_definitions(self):
+        definition = 'void probe(void) {}\n'
+        for source in ('void probe(void);\nvoid other(void) {}', definition * 2,
+                       'void probe(void) { /* } */', 'void probe(void) { puts("}'):
+            with self.subTest(source=source), self.assertRaisesRegex(ValueError, 'probe'):
+                extract_functions(source, 'void', ('probe',))
+
+
 @unittest.skipUnless(shutil.which('cc') and (ENGINE / 'recompiler/v2/emit_function.py').is_file(),
                      'requires the pinned engine and a C compiler')
 class AotBusTimingTests(unittest.TestCase):
@@ -89,17 +142,11 @@ class AotBusTimingTests(unittest.TestCase):
         cls.generator = prepare('demo-1-1')
         cls.include = ENGINE / 'runner/src'
         source = (cls.include / 'cpu_state.c').read_text()
-        parts = ['#include "cpu_state.h"\n#include <stdio.h>\n#include <stdlib.h>\n']
-        for name in ('cpu_region_speed', 'cpu_read8_paced', 'cpu_read16_paced',
-                     'cpu_write8_paced', 'cpu_write16_paced'):
-            start = re.search(r'^(?:uint\w*|void)\s+' + name + r'\(', source, re.M).start()
-            brace = source.index('{', start)
-            end, depth = brace + 1, 1
-            while depth:
-                depth += (source[end] == '{') - (source[end] == '}')
-                end += 1
-            parts.append(source[start:end] + '\n')
-        (cls.path / 'paced.c').write_text(''.join(parts))
+        header = '#include "cpu_state.h"\n#include <stdio.h>\n#include <stdlib.h>\n'
+        functions = extract_functions(source, r'(?:uint\w*|void)', (
+            'cpu_region_speed', 'cpu_read8_paced', 'cpu_read16_paced',
+            'cpu_write8_paced', 'cpu_write16_paced'))
+        (cls.path / 'paced.c').write_text(header + functions)
 
     @classmethod
     def checked_fixture(cls, name):
@@ -481,23 +528,16 @@ class AotBusTimingTests(unittest.TestCase):
             'M1AotPaletteWrite8', 'LegacyPaletteWrite8').replace(
             'M1AotPaletteWriteSupported', 'M1AotBusWriteSupported'))
         source = (self.include / 'snes/interp_bridge.c').read_text()
-        bodies = []
-        for name in ('bridge_region_speed', 'bridge_timing_bus', 'bridge_is_apu_port',
-                     'bridge_apu_port_diag_enabled', 'bridge_bus_write'):
-            start = re.search(r'^static\s+\w+\s+' + name + r'\(', source, re.M).start()
-            brace = source.index('{', start)
-            end, depth = brace + 1, 1
-            while depth:
-                depth += (source[end] == '{') - (source[end] == '}')
-                end += 1
-            bodies.append(source[start:end] + '\n')
+        functions = extract_functions(source, r'static\s+\w+', (
+            'bridge_region_speed', 'bridge_timing_bus', 'bridge_is_apu_port',
+            'bridge_apu_port_diag_enabled', 'bridge_bus_write'))
         # Reuse the bridge's actual post-op clock accounting as well as its
         # callbacks. Leave cartridge/APU scheduling outside this PPU bus probe.
         start = source.index('            unsigned _internal = (unsigned)_cyc > s_interp_bus_cycles')
         end = source.index('            if (g_snes && g_snes->cart)', start)
-        bodies.append('static void bridge_finish_opcode(CpuState *cpu, int _cyc) {\n' +
-                      source[start:end] + '}\n')
-        (self.path / 'bridge_write.inc').write_text(''.join(bodies))
+        finish = ('static void bridge_finish_opcode(CpuState *cpu, int _cyc) {\n' +
+                  source[start:end] + '}\n')
+        (self.path / 'bridge_write.inc').write_text(functions + finish)
         # Compile the unmodified production guard under a second name, then
         # bypass it only in this disposable probe's controlled PPU bus.
         wrapper = self.path / 'production_timing.c'
