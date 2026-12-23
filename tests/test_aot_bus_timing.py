@@ -608,6 +608,15 @@ class AotBusTimingTests(unittest.TestCase):
                 'M1AotPaletteWrite8', 'LegacyPaletteWrite8').replace(
                 'M1AotPaletteWriteSupported', 'LegacyPaletteWriteSupported'))
             sources.append(legacy)
+        self.prepare_palette_bridge()
+        result = self.compile_and_run('palette-events', harness, *sources)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        return result
+
+    def prepare_palette_bridge(self):
+        bridge = self.path / 'bridge_write.inc'
+        if bridge.is_file():
+            return
         source = (self.include / 'snes/interp_bridge.c').read_text()
         functions = extract_functions(source, r'static\s+\w+', (
             'bridge_region_speed', 'bridge_timing_bus', 'bridge_is_apu_port',
@@ -618,10 +627,10 @@ class AotBusTimingTests(unittest.TestCase):
         end = source.index('            if (g_snes && g_snes->cart)', start)
         finish = ('static void bridge_finish_opcode(CpuState *cpu, int _cyc) {\n' +
                   source[start:end] + '}\n')
-        (self.path / 'bridge_write.inc').write_text(functions + finish)
-        result = self.compile_and_run('palette-events', harness, *sources)
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        return result
+        # Only a complete include can be reused by later probes.
+        pending = bridge.with_suffix('.tmp')
+        pending.write_text(functions + finish)
+        pending.replace(bridge)
 
     def check_wram_fixture(self, fixture):
         self.checked_fixture(fixture)
