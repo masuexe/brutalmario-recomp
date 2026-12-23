@@ -459,7 +459,7 @@ class AotBusTimingTests(unittest.TestCase):
         self.check_timing('records', 'aot_records_timing_test.c', *sources)
 
     def test_buffer_flags_lookup_predicate_masks_and_deadlines(self):
-        self.buffer_flags_probe(None)
+        self.buffer_flags_probe(0x049082)
 
     def test_buffer_flags_long_compare_hardware_guard(self):
         self.buffer_flags_probe(0x001fff)
@@ -471,12 +471,13 @@ class AotBusTimingTests(unittest.TestCase):
         self.buffer_flags_probe(0x7efffe)
 
     def buffer_flags_probe(self, compare_address):
+        if compare_address not in (0x049082, 0x001fff, 0x7effff, 0x7efffe):
+            raise ValueError(f'unsupported buffer flags compare address: {compare_address!r}')
         rom = self.require_rom('lookup tables')
         spec = self.checked_fixture('buffer_flags')
-        code = spec.code
+        code = spec.relocate_operand('cf 82 90 04', compare_address)
         relocation = ''
-        if compare_address is not None:
-            code = spec.relocate_operand('cf 82 90 04', compare_address)
+        if code != spec.code:
             guard = 0 if compare_address == 0x7efffe else 0xa14d
             relocation = f'#define RELOCATED_FIXTURE 1\n#define COMPARE_GUARD {guard}\n'
         (self.path / 'buffer_flags_fixture.h').write_text(
