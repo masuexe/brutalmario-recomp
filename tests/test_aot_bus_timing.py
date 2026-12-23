@@ -291,7 +291,7 @@ class AotBusTimingTests(unittest.TestCase):
             self.skipTest(f'requires the verified local ROM for {purpose}')
         return self.rom
 
-    def emit(self, generator, fixture, *, code=None):
+    def emit(self, generator, fixture, *, code=None, func_name='Probe'):
         spec = FIXTURES[fixture]
         if code is None:
             code = spec.code
@@ -301,7 +301,7 @@ class AotBusTimingTests(unittest.TestCase):
                   f'rom=bytearray(0x100000);rom[{offset}:{offset}+{len(code)}]={code!r}\n'
                   'set_rom_image_size(len(rom))\n'
                   'print(\'#include "cpu_state.h"\\n#include "common_cpu_infra.h"\\n'
-                  f'#include "cpu_trace.h"\\n\'+emit_function(bytes(rom),{spec.bank},{spec.pc},{spec.m},{spec.x},func_name="Probe"))\n')
+                  f'#include "cpu_trace.h"\\n\'+emit_function(bytes(rom),{spec.bank},{spec.pc},{spec.m},{spec.x},func_name={func_name!r}))\n')
         env = os.environ.copy()
         env['PYTHONPATH'] = str(generator / 'recompiler')
         return subprocess.run([sys.executable, '-c', script], cwd=ROOT, env=env,
@@ -315,11 +315,10 @@ class AotBusTimingTests(unittest.TestCase):
             for target in targets for m in range(2) for x in range(2))
         sources = []
         for fixture, name in (entry, *callees):
-            result = self.emit(self.generator, fixture)
+            result = self.emit(self.generator, fixture, func_name=name)
             self.assertEqual(result.returncode, 0, result.stderr)
             source = self.path / f'{prefix}{name}.c'
-            source.write_text('#include "cpu_state.h"\n' + declarations +
-                              result.stdout.replace('Probe_', name + '_'))
+            source.write_text('#include "cpu_state.h"\n' + declarations + result.stdout)
             sources.append(source)
         return sources
 
