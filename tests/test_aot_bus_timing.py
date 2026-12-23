@@ -501,6 +501,8 @@ class AotBusTimingTests(unittest.TestCase):
         self.buffer_read_probe(0x7efffe)
 
     def buffer_read_probe(self, table_base):
+        if not isinstance(table_base, int) or table_base not in (0x7ec800, 0x001ffe, 0x7efffe):
+            raise ValueError(f'unsupported buffer read table base: {table_base!r}')
         spec = self.checked_fixture('buffer_read')
         code = spec.relocate_operand('bf 00 c8 7e', table_base)
         (self.path / 'buffer_read_fixture.h').write_text(
