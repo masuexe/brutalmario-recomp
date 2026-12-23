@@ -1,4 +1,4 @@
-"""Common checks for standalone sprite targets built on sprite 9E."""
+"""Common checks for historical sprite targets built on sprite 9E."""
 import json
 from pathlib import Path
 import sys
@@ -6,9 +6,38 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
+import native_sprite_gap
 import prepare_sprite_module as sprite
-import replay_sprite_slots as replay
 from prepare_rom import verify
+from restore_star_world_1 import sha
+
+
+class SpriteInstallChecks:
+    """Compare each historical installation with a ROM derived from the 9E base."""
+
+    def check_patch(self, expected, recipe, offset, after):
+        before = self.base[offset:offset + len(after)]
+        change, = recipe['unapplied_rom_patches']
+        self.assertEqual((change['offset'], change['before'], change['after']),
+                         (offset, before.hex(), after.hex()), recipe['id'])
+        expected[offset:offset + len(after)] = after
+
+    def check_installation(self, cfg, expected):
+        target = cfg['id']
+        verify(expected, cfg['output'], target + ' reconstructed ROM')
+
+        directory = ROOT / 'local/restoration' / target
+        if not directory.exists():
+            self.skipTest('requires the historical install of ' + target)
+        installed = (directory / 'rom.sfc').read_bytes()
+        self.assertTrue(installed == expected, f'{target} installed ROM differs ({sha(installed)})')
+        receipt = json.loads((directory / 'input-manifest.json').read_text())
+        self.assertEqual(receipt['config'], cfg)
+        packs = native_sprite_gap.packs(target)
+        self.assertEqual(receipt['content']['packs'], packs)
+        for pack in packs:
+            path = directory / pack['pack_file']
+            verify(path.read_bytes(), pack, str(path))
 
 
 class SpriteGapChecks:
@@ -25,6 +54,8 @@ class SpriteGapChecks:
         cls.target = target.read_bytes()
 
     def report(self):
+        import replay_sprite_slots as replay
+
         path = ROOT / f"local/reports/native-sprite{self.slot}-final.json"
         if not replay.REPLAY.exists():
             self.skipTest("run tools/replay_sprite_slots.py local/sprite-slot-replay")

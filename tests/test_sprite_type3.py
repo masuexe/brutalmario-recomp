@@ -15,11 +15,12 @@ import native_sprite_gap
 from audit_star_boss_donors import sprite_table
 from prepare_rom import verify
 from restore_star_world_1 import lorom, sha
+from sprite_gap_fixtures import SpriteInstallChecks
 
 
 @unittest.skipUnless(all(gaps.rom_path(name).is_file() for name in (*type3.DONORS, gaps.RECIPIENT)),
                      'requires pinned local donor and recipient assets')
-class SpriteType3Tests(unittest.TestCase):
+class SpriteType3Tests(SpriteInstallChecks, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.report = type3.audit()
@@ -116,13 +117,6 @@ class SpriteType3Tests(unittest.TestCase):
         self.assertEqual(recipe['code']['native_address'], 'CE8000')
         verify(expected, recipe['code'], 'relocated constructor')
 
-    def check_patch(self, expected, recipe, offset, after):
-        before = self.base[offset:offset + len(after)]
-        change, = recipe['unapplied_rom_patches']
-        self.assertEqual((change['offset'], change['before'], change['after']),
-                         (offset, before.hex(), after.hex()), recipe['id'])
-        expected[offset:offset + len(after)] = after
-
     def check_install(self, target, *, constructor):
         cfg, pairs = native_sprite_gap.settings(target)
         self.assertEqual(cfg['base_restoration'], gaps.RECIPIENT)
@@ -155,20 +149,7 @@ class SpriteType3Tests(unittest.TestCase):
             self.assertEqual(code['native_address'], f'{address:06X}')
             self.assertEqual(bytes.fromhex(code['raw_payload']), self.seven[start:end])
             verify(self.seven[start:end], code, recipe['id'])
-        verify(expected, cfg['output'], target + ' reconstructed ROM')
-
-        directory = ROOT / 'local/restoration' / target
-        if not directory.exists():
-            self.skipTest('requires the historical install of ' + target)
-        installed = (directory / 'rom.sfc').read_bytes()
-        self.assertTrue(installed == expected, f'{target} installed ROM differs ({sha(installed)})')
-        receipt = json.loads((directory / 'input-manifest.json').read_text())
-        self.assertEqual(receipt['config'], cfg)
-        packs = native_sprite_gap.packs(target)
-        self.assertEqual(receipt['content']['packs'], packs)
-        for pack in packs:
-            path = directory / pack['pack_file']
-            verify(path.read_bytes(), pack, str(path))
+        self.check_installation(cfg, expected)
 
     def test_first_install_with_constructor_redirect(self):
         self.check_install('demo11-native-type3', constructor=True)

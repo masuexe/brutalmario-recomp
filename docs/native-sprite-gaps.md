@@ -80,15 +80,18 @@ block.
 
 ## Installation status
 
-All 40 type-1 slots now hold a recipe. A recipe pins the donor record, the
-protected block, the native address and the install offset.
+The 40 historical type-1 gaps are split across six installations.
 
-| Group | Slots |
-| --- | ---: |
-| Installed in one target | 35 |
-| Installed in an earlier single-slot target | 5 |
-| Type-3, still open | 3 (`C0`, `C1`, `C2`) |
-| No donor record | 11 |
+| Target | Slots | Source |
+| --- | --- | --- |
+| `demo11-native-sprite-full` | 35 | 33 from `cheap-demo`, 2 from `mazo` |
+| Single-slot builds | `25`, `2A`, `33`, `94`, `95` | `7hero` |
+
+Each recipe uses the newest type-1 record among the three donors in this
+inventory. Donor placements and recipient placements are checked separately.
+For example, the donor places `93` in `001` and the recipient places it in
+`181`. Slot `3F` occurs in both `05D` and `15E` in the donor and only in
+`05D` in the recipient.
 
 The 35-record target is `demo11-native-sprite-full`. Its ROM is
 `78c4647d9d47026d7fd3316c2efda31bb3ec71d7d21e951274b9acb658414cc0`, with 37
@@ -136,7 +139,9 @@ An actor compare needs a live room on both hosts.
 
 ## Room 0A6 and slot 80
 
-Room `0A6` places twelve sprite entries, and every entry uses slot `80`. The
+The recipient and all three donors have identical sprite lists for room
+`0A6`. All twelve entries use slot `80`. The slot falls outside the 40 gaps
+because the recipient already holds a non-placeholder record. The
 recipient record is `012800003f039944e92822002a220000`, whose init field is
 `0x2228E9` and main field is `0x222A00`. No code lives at either address, so the
 record cannot run.
@@ -148,7 +153,7 @@ The `cheap_demo` image holds the same slot with the record
 `7hero` and `boss` images hold only the placeholder.
 
 The recipe `config/native-content/sprite80-module.json` moves the `cheap_demo`
-block to bank `A0` and keeps its low 16 bits. One inner `JSR` target moves with
+block to bank `A0` in `demo11-native-sprite80` and keeps its low 16 bits. One inner `JSR` target moves with
 the block: a code patch changes `2A29` to `2AA9`.
 
 A test target places one slot `80` entry at the start of room `155`. The module
@@ -160,6 +165,7 @@ dies.
 Room `0A6` itself creates no actor with the pipe fixture on either host, so the
 fixture cannot qualify that room. The product target holds the record and the
 module, and a capture of room `0A6` on it holds no `BRK`.
+
 ## Remaining causes
 
 Two rooms match in every frame before the donor creates a second actor. Those
@@ -192,7 +198,15 @@ python3 tools/audit_sprite_gaps.py --output local/check-sprite-gaps.json
 The tests recompute the historical inventory using the 7hero, cheap-demo and mazo
 donors and the `demo11-native-sprite9e` recipient. Each ROM must match the
 size and SHA-256 in its build manifest. The tests compare a saved report
-when present and never write one. These static checks do not qualify
+when present and never write one.
+
+The tests reconstruct each of the seven historical images in memory from
+the recipient and relocated donor records. They compare the entire installed
+ROM, its configuration, pack descriptors and each listed pack. A missing
+target directory skips only that installation. An incomplete one fails.
+With the local SnesRecomp decoder installed, a separate test rebuilds all
+41 code packs and checks their sizes and SHA-256 digests. These checks
+cover static installation only. They do not qualify actor execution or
 gameplay in r52.
 
 The archived report is `local/reports/native-sprite-gaps.json`, SHA-256
