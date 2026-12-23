@@ -13,6 +13,7 @@ CASES = (
     "test_active_preparation",
     "test_active_language",
     "test_cheat_console",
+    "test_play_native_cheats.PracticeEntryTests",
     "test_play_native_cheats.LiveConsoleTests",
     "test_completion_cheat.ActiveCompletionCheatTests",
     "test_room116_countdown_gfx.ActiveRoom116Tests",

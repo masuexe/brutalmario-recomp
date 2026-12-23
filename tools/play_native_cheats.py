@@ -17,166 +17,8 @@ from launch_native import environment
 from live_input import append as append_live_input
 from native_session import backup_save, check_build, prepare_session
 from restoration_targets import add_product_target
-
-# Wait for the title, open the file, skip the 4-scene intro, and reach the map.
-STARTUP = '''wait 600
-press start 2
-wait 180
-press start 2
-wait 240
-press a 2
-wait 180
-press b 2
-wait 180
-press a 2
-wait 180
-press b 2
-wait 240
-'''
-
-# Fast-entry startup: poll game mode instead of fixed waits, skip the 4-scene intro.
-FAST_STARTUP = '''turbo on
-until 0100 == 07 4000
-wait 10
-press start 2
-until 0100 == 08 900
-wait 180
-press start 2
-until16 010b == 01c5 900
-until 0100 == 14 600
-wait 60
-press a 2
-until16 010b == 014b 900
-until 0100 == 14 600
-wait 60
-press b 2
-until16 010b == 014c 900
-until 0100 == 14 600
-wait 60
-press a 2
-until16 010b == 014d 900
-until 0100 == 14 600
-wait 60
-press b 2
-until 0100 == 0e 2400
-'''
-
-# Existing-save startup: a saved file loads straight to the overworld (no intro).
-FAST_STARTUP_SAVED = '''turbo on
-until 0100 == 07 4000
-press start 2
-until 0100 == 08 900
-press start 2
-until 0100 == 0e 3000
-'''
-
-# Completion writes, copied from the accepted all-levels cheat.
-COMPLETION = '''poke 1ea2 9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f
-poke 1f02 ffffffffffffffffffffffffffffff
-poke 1f27 01010101
-poke 1f2e 60
-poke 1f2f ffffffffffffffffffffffff
-poke 1182c 000000000000000000000000000000000000000000000000
-'''
-
-
-def coordinate(text):
-    try:
-        return int(text[1:], 16) if text.startswith('$') else int(text, 0)
-    except ValueError:
-        raise argparse.ArgumentTypeError('use decimal or 0x-prefixed hex')
-
-
-def validate_room(room):
-    if not 0 <= room <= 0x1FF:
-        raise ValueError('room id must be 0x000 to 0x1FF')
-    return room
-
-
-def validate_map(x, y):
-    if not (0 <= x <= 0x1FF and 0 <= y <= 0x1FF):
-        raise ValueError('map X and Y must be 0 to 0x1FF')
-    return x, y
-
-
-def map_teleport(map_id, x, y):
-    coordinates = (x.to_bytes(2, 'little') + y.to_bytes(2, 'little')) * 2
-    tiles = ((x >> 4).to_bytes(2, 'little') + (y >> 4).to_bytes(2, 'little')) * 2
-    return (
-        '\n# Practice map transfer: map %d, X=%d, Y=%d.\n' % (map_id, x, y) +
-        'poke 1f11 %s\n' % (bytes([map_id, map_id]).hex()) +
-        'poke 1f17 %s\n' % coordinates.hex() +
-        'poke 1f1f %s\n' % tiles.hex() +
-        'poke 0100 0b\nwait 240\n')
-
-
-def room_teleport(room):
-    # Enter the map 6 lower-left node, then apply the room transition.
-    # $19B8 holds the room low byte. $19D8 holds 4 plus the room high byte.
-    return (
-        '\n# Practice room transfer: room 0x%03X.\n' % room +
-        'poke 1f11 0606\n'
-        'poke 1f17 2801e8012801e801\n'
-        'poke 1f1f 12001e0012001e00\n'
-        'poke 0100 0b\nwait 240\n'
-        'poke d7e2 6a\npress y 2\nwait 240\n'
-        'poke 94 80004001\n'
-        'poke 19b8 %02x\n' % (room & 0xFF) +
-        'poke 19d8 %02x\n' % (4 + (room >> 8)) +
-        'poke 88 0000\n'
-        'poke 71 06\nwait 180\n')
-
-
-def fast_room_teleport(room):
-    # Same targets as room_teleport but poll each transition instead of fixed waits.
-    return (
-        '\n# Fast room transfer: room 0x%03X.\n' % room +
-        'poke 1f11 0606\n'
-        'poke 1f17 2801e8012801e801\n'
-        'poke 1f1f 12001e0012001e00\n'
-        'poke 0100 0b\n'
-        'until 0100 == 0e 1600\n'
-        'poke d7e2 6a\n'
-        'press y 2\n'
-        'until 0100 == 14 1200\n'
-        'poke 19b8 %02x\n' % (room & 0xFF) +
-        'poke 19d8 %02x\n' % (4 + (room >> 8)) +
-        'poke 88 0000\n'
-        'poke 71 06\n'
-        'until16 10b == %x 1600\n' % room)
-
-
-def build_script(*, map_pos=None, room=None, air_swim=False, invincible=False,
-                 complete_all=False, lives=None, stars=None, fast=False, existing_save=False):
-    if fast and room is not None:
-        startup = FAST_STARTUP_SAVED if existing_save else FAST_STARTUP
-    else:
-        startup = STARTUP
-    lines = [startup]
-    if lives is not None:
-        lines.append('\n# Practice only: set the life counter.\npoke 0dbe %02x\n' % lives)
-    if complete_all:
-        lines.append(COMPLETION)
-        lines.append('# Reload through the normal fade so the flags apply.\n')
-        lines.append(map_teleport(6, 0x128, 0x1E8))
-    if map_pos is not None:
-        lines.append(map_teleport(*map_pos))
-    if room is not None:
-        lines.append(fast_room_teleport(room) if (fast and room is not None) else room_teleport(room))
-    if stars is not None:
-        # One-shot write. A force write would pin the counter and the stock
-        # 100-star test could never fire.
-        lines.append('\n# Practice only: seed the bonus star counter once.\n'
-                     'poke 0f48 %02x\n' % (stars & 0xFF))
-    if air_swim:
-        lines.append('\n# Practice only: treat every level as water.\nforcepoke 85 01\n')
-    if invincible:
-        lines.append('\n# Practice only: hold the star invincibility timer.\nforcepoke 1490 40\n')
-    if not (map_pos or room is not None or air_swim or invincible or complete_all
-            or lives is not None or stars is not None):
-        lines.append('\n# No cheat selected. The game starts at the title screen.\n')
-    lines.append('turbo off\n')
-    return ''.join(lines)
+from practice_script import (add_practice_arguments, build_script, coordinate,
+                             room_teleport, session_script, validate_map, validate_room)
 
 
 def run_menu(args):
@@ -337,32 +179,11 @@ def main():
     add_product_target(parser)
     parser.add_argument('--lang', choices=['en', 'ja', 'auto'],
                         help='override runtime language via BM_LANG (en, ja, or auto)')
-    parser.add_argument('--map', type=coordinate, metavar='MAP',
-                        help='map id for a position teleport, for example 6')
-    parser.add_argument('--x', type=coordinate, help='map X for --map')
-    parser.add_argument('--y', type=coordinate, help='map Y for --map')
-    parser.add_argument('--room', type=coordinate, metavar='ROOM',
-                        help='enter any room id from 0x000 to 0x1FF')
-    parser.add_argument('--air-swim', action='store_true',
-                        help='treat every level as water')
-    parser.add_argument('--invincible', action='store_true',
-                        help='hold star invincibility')
-    parser.add_argument('--complete-all', action='store_true',
-                        help='open every saved level slot, event and switch')
-    parser.add_argument('--lives', type=coordinate, metavar='N',
-                        help='set the life counter')
-    parser.add_argument('--stars', type=coordinate, metavar='N',
-                        help='seed the bonus star counter once; use 99, not 100')
+    add_practice_arguments(parser)
     parser.add_argument('--menu', action='store_true',
                         help='ask for the destination and the toggles interactively')
-    parser.add_argument('--fast', action='store_true',
-                        help='poll game mode and skip the intro (room entry is fast by default)')
-    parser.add_argument('--legacy-entry', action='store_true',
-                        help='use the original fixed-wait room entry')
     parser.add_argument('--console', action='store_true',
                         help='live cheat console: invincible, swim, lives, stars, music, teleport')
-    parser.add_argument('--emit', type=Path,
-                        help='write the host script to a path and exit')
     parser.add_argument('--play-dir', type=Path,
                         help='session directory for saves; default local/play/<target>')
     args = parser.parse_args()
@@ -370,36 +191,8 @@ def main():
     if args.menu:
         run_menu(args)
 
-    map_pos = None
-    if args.map is not None or args.x is not None or args.y is not None:
-        if args.map is None or args.x is None or args.y is None:
-            raise SystemExit('--map needs --x and --y')
-        x, y = validate_map(args.x, args.y)
-        map_pos = (args.map, x, y)
-    room = None
-    if args.room is not None:
-        try:
-            room = validate_room(args.room)
-        except ValueError as error:
-            raise SystemExit(str(error))
-
-    lives = None
-    if args.lives is not None:
-        lives = args.lives & 0xFF
-    stars = None
-    if args.stars is not None:
-        stars = args.stars & 0xFF
-    fast = room is not None and not args.legacy_entry
-    if args.fast:
-        fast = True
     play_dir = (args.play_dir or ROOT / 'local/play' / args.target).resolve()
-    save_exists = (play_dir / 'saves' / 'save.srm').is_file()
-    script_text = build_script(map_pos=map_pos, room=room,
-                               air_swim=args.air_swim,
-                               invincible=args.invincible,
-                               complete_all=args.complete_all, lives=lives, stars=stars,
-                               fast=fast,
-                               existing_save=save_exists and not args.complete_all)
+    script_text = session_script(args, play_dir)
     if args.emit:
         args.emit.write_text(script_text)
         print('wrote', args.emit)
@@ -418,8 +211,8 @@ def main():
     print('launch:', ' '.join(command))
     print('packs:', sum(1 for key in env if key.startswith('BM_')))
     print('session directory:', play_dir)
-    if room is not None:
-        print('room 0x%03X requested; the screen changes after the fade.' % room)
+    if args.room is not None:
+        print('room 0x%03X requested. The screen changes after the fade.' % args.room)
     if args.complete_all:
         backup_save(play_dir)
     if args.console:

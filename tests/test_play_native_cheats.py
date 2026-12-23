@@ -19,6 +19,7 @@ from capture_fixtures import capture_dir
 from live_input import append
 from sprite_replay import check_timing, native_host, outputs
 import play_native_cheats as cheats
+import play_windows_target as windows
 import runtime_patches
 from host_test_support import build_host_test
 
@@ -37,13 +38,6 @@ class CheatScriptTests(unittest.TestCase):
         text = cheats.build_script(room=0x000)
         self.assertIn("poke 19b8 00", text)
         self.assertIn("poke 19d8 04", text)
-
-    def test_map_teleport_encoding(self):
-        text = cheats.build_script(map_pos=(6, 0x128, 0x1E8))
-        self.assertIn("poke 1f11 0606", text)
-        self.assertIn("poke 1f17 2801e8012801e801", text)
-        self.assertIn("poke 1f1f 12001e0012001e00", text)
-        self.assertIn("poke 0100 0b", text)
 
     def test_persistent_cheats(self):
         text = cheats.build_script(invincible=True, air_swim=True)
@@ -92,26 +86,87 @@ class CheatScriptTests(unittest.TestCase):
                          "04596b14d62ff14d41a73ed9c0f845b872ffc888ce195bb68e410bf46acfa9e2")
         self.assertEqual(wram[0x85], 1)
 
-    def test_fast_room_entry_uses_polling_and_turbo(self):
-        text = cheats.build_script(room=0x190, fast=True)
-        self.assertIn("turbo on", text)
-        self.assertIn("until 0100 == 07", text)
-        self.assertIn("until 0100 == 0e", text)
-        self.assertIn("until16 10b == 190", text)
-        self.assertIn("poke 19b8 90", text)
-        self.assertIn("poke 19d8 05", text)
-        self.assertIn("turbo off", text)
 
-    def test_legacy_room_entry_stays_fixed_wait(self):
-        text = cheats.build_script(room=0x190)
-        self.assertIn("wait 600", text)
-        self.assertNotIn("until16", text)
+class PracticeEntryTests(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
 
-    def test_fast_entry_with_existing_save_skips_intro_wait(self):
-        text = cheats.build_script(room=0x190, fast=True, existing_save=True)
-        self.assertIn("until 0100 == 0e 3000", text)
-        self.assertNotIn("wait 780", text)
-        self.assertIn("until16 10b == 190", text)
+    def emit(self, *options, play_dir=None):
+        scripts = []
+        for launcher in (cheats, windows):
+            path = self.root / (launcher.__name__ + '.script')
+            path.unlink(missing_ok=True)
+            argv = [launcher.__name__, '--target', TARGET, '--play-dir', str(play_dir or self.root),
+                    *options, '--emit', str(path)]
+            with patch.object(sys, 'argv', argv), redirect_stdout(io.StringIO()):
+                launcher.main()
+            scripts.append(path.read_text())
+        self.assertEqual(*scripts)
+        return scripts[0]
+
+    def test_room_options_and_save_selection(self):
+        room = ('--room', '$0FF')
+        fresh = self.emit(*room)
+        self.assertEqual(fresh, self.emit(*room, '--fast'))
+        legacy = self.emit(*room, '--legacy-entry')
+        self.assertTrue(legacy.startswith('wait 600\n'))
+        self.assertNotIn('until', legacy)
+        self.assertNotIn('poke 94 ', fresh)
+        saved = self.emit(*room, '--existing-save')
+        self.assertNotEqual(saved, fresh)
+        complete = self.emit(*room, '--complete-all')
+        save = self.root / 'saves/save.srm'
+        save.parent.mkdir()
+        save.write_bytes(b'preserve')
+        self.assertEqual(self.emit(*room), saved)
+        self.assertEqual(self.emit(*room, '--complete-all', '--existing-save'), complete)
+        stars = self.emit(*room, '--stars', '99')
+        self.assertEqual(stars.splitlines()[-2:], ['poke 0f48 63', 'turbo off'])
+        self.assertEqual(list(save.parent.iterdir()), [save])
+        self.assertEqual(save.read_bytes(), b'preserve')
+
+    @unittest.skipUnless(BINARY.is_file(), 'requires the active host')
+    def test_assisted_room_0ff_at_script_end_and_after_reload(self):
+        root = ROOT / 'local/captures' / f'{TARGET}-practice-{uuid.uuid4().hex[:12]}'
+        fresh = root / 'fresh'
+        for name, frame, options in [('fresh', 2034, []), ('saved', 982, []),
+                                     ('complete', 2046, ['--complete-all'])]:
+            seed = fresh / 'saves/save.srm' if name == 'saved' else None
+            script = self.emit('--room', '0x0ff', *options, play_dir=fresh)
+            script += 'dump arrival\nturbo on\nwait 60\ndump first\nwait 60\ndump later\nquit\n'
+            proc, session = run_session(root / name, script, capture_pixels=False, seed_save=seed)
+            self.assertEqual(proc.returncode, 0, proc.stderr[-1000:])
+            outputs(session, script.encode())
+            check_timing(session, {'arrival': frame, 'first': frame + 60, 'later': frame + 120})
+            positions = []
+            for tag in ('arrival', 'first', 'later'):
+                wram = (session / f'{tag}.wram.bin').read_bytes()
+                self.assertEqual((wram[0x100], wram[0x71]), (0x14, 0))
+                self.assertEqual(int.from_bytes(wram[0x10B:0x10D], 'little'), 0x0FF)
+                if name == 'complete':
+                    self.assertEqual(wram[0x1EA2:0x1F02], b'\x9f' * 96)
+                    self.assertEqual(wram[0x1F02:0x1F11], b'\xff' * 15)
+                    self.assertEqual(wram[0x1F27:0x1F2B], b'\x01' * 4)
+                for slot in (8, 9):
+                    self.assertEqual(wram[0x14C8 + slot], 8)
+                    self.assertEqual(wram[0x1AB9E + slot], 0x2A)
+                positions.append(wram[0xD8 + 9] | (wram[0x14D4 + 9] << 8))
+            self.assertNotEqual(positions[1], positions[2])
+
+    @unittest.skipUnless(BINARY.is_file(), 'requires the active host')
+    def test_map_transfer_at_script_end(self):
+        path = ROOT / 'local/captures' / f'{TARGET}-map-{uuid.uuid4().hex[:12]}'
+        script = 'turbo on\n' + self.emit('--map', '6', '--x', '0x128', '--y', '0x1e8')
+        script += 'dump arrival\nquit\n'
+        proc, session = run_session(path, script, capture_pixels=False)
+        self.assertEqual(proc.returncode, 0, proc.stderr[-1000:])
+        outputs(session, script.encode())
+        check_timing(session, {'arrival': 2066})
+        wram = (session / 'arrival.wram.bin').read_bytes()
+        self.assertEqual(wram[0x100], 0x0E)
+        self.assertEqual(wram[0x1F11:0x1F13], bytes([6, 6]))
+        self.assertEqual(wram[0x1F17:0x1F1F], bytes.fromhex('2801e801') * 2)
+        self.assertEqual(wram[0x1F1F:0x1F27], bytes.fromhex('12001e00') * 2)
 
 
 class LiveConsoleTests(unittest.TestCase):
