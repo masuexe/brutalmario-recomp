@@ -22,9 +22,11 @@ CODE = bytes.fromhex('a7 8a a6 8a e8 d0 05 a2 00 80 e6 8c 86 8a 60')
 PALETTE_CODE = bytes.fromhex('a9 23 8d 21 21 a9 34 8d 22 21 a9 12 8d 22 21 60')
 SPRITE_Y_CODE = bytes.fromhex('5a 20 a7 f1 7a a2 19 a5 00 18 7d dd f0 85 0e a5 01 7d f5 f0 d0 39 a5 02 18 7d 0d f1 85 0f a5 03 69 00 d0 2b a5 0e c9 f0 b0 25 99 00 03 a5 0f 99 01 03 bd c5 f0 99 02 03 bd 25 f1 09 30 99 03 03 5a 98 4a 4a a8 a9 02 99 60 04 7a c8 c8 c8 c8 ca 10 b5 ae de 0d 60')
 SPRITE_CODE = bytes.fromhex('20 a7 f1 a0 00 a2 1f a5 00 18 7d ef ef 85 0e a5 01 7d 0f f0 d0 39 a5 02 18 7d 2f f0 85 0f a5 03 69 00 d0 2b a5 0e c9 f0 b0 25 99 00 03 a5 0f 99 01 03 bd cf ef 99 02 03 bd 4f f0 09 30 99 03 03 5a 98 4a 4a a8 a9 02 99 60 04 7a c8 c8 c8 c8 ca 10 b5 ae de 0d 60')
-CALLER15_CODE = bytes.fromhex('8a 18 69 10 aa a0 02 20 32 a0 ae de 0d a0 00 bd 65 0e eb bd 35 0e c2 20 38 f9 1a 00 99 00 00 e2 20 60')
-CALLER_CODE = bytes.fromhex('8a 18 69 10 aa a0 02 20 c2 f1 ae de 0d a5 02 38 fd 55 0e 85 02 b0 02 c6 03 a0 00 bd 65 0e eb bd 35 0e c2 20 38 f9 1a 00 99 00 00 e2 20 60')
+
 COORDINATE_CODE = bytes.fromhex('bd 65 0e eb bd 35 0e c2 20 38 f9 1a 00 99 00 00 e2 20 60')
+CALLER15_CODE = bytes.fromhex('8a 18 69 10 aa a0 02 20 32 a0 ae de 0d a0 00') + COORDINATE_CODE
+CALLER_CODE = bytes.fromhex(
+    '8a 18 69 10 aa a0 02 20 c2 f1 ae de 0d a5 02 38 fd 55 0e 85 02 b0 02 c6 03 a0 00') + COORDINATE_CODE
 
 RECORDS_CALLER_CODE = bytes.fromhex('ad b7 06 29 07 a8 ad b7 06 4a 4a 4a aa bf 20 18 7f 39 97 a1 f0 04 20 5b a2 60 af dd ff 7f c9 22 d0 01 60 a9 22 8f dd ff 7f c2 30 af 7b 83 7f aa 18 69 06 00 8f 7b 83 7f a9 50 7c 9f 7d 83 7f a9 00 01 9f 7f 83 7f a9 fe 38 9f 81 83 7f af 7b 83 7f aa 18 69 06 00 8f 7b 83 7f a9 50 7d 9f 7d 83 7f a9 00 01 9f 7f 83 7f a9 fe 38 9f 81 83 7f af 7b 83 7f aa 18 69 06 00 8f 7b 83 7f a9 50 9c 9f 7d 83 7f a9 00 01 9f 7f 83 7f a9 fe 38 9f 81 83 7f af 7b 83 7f aa 18 69 06 00 8f 7b 83 7f a9 50 9d 9f 7d 83 7f a9 00 01 9f 7f 83 7f a9 fe 38 9f 81 83 7f e2 30 a9 ff 9f 83 83 7f 60')
 RECORDS_LEAF_CODE = bytes.fromhex('af dd ff 7f c9 33 d0 01 60 a9 33 8f dd ff 7f c2 30 af 7b 83 7f aa 18 69 06 00 8f 7b 83 7f a9 50 7c 9f 7d 83 7f a9 00 01 9f 7f 83 7f a9 38 38 9f 81 83 7f af 7b 83 7f aa 18 69 06 00 8f 7b 83 7f a9 50 7d 9f 7d 83 7f a9 00 01 9f 7f 83 7f a9 39 38 9f 81 83 7f af 7b 83 7f aa 18 69 06 00 8f 7b 83 7f a9 50 9c 9f 7d 83 7f a9 00 01 9f 7f 83 7f a9 48 38 9f 81 83 7f af 7b 83 7f aa 18 69 06 00 8f 7b 83 7f a9 50 9d 9f 7d 83 7f a9 00 01 9f 7f 83 7f a9 49 38 9f 81 83 7f e2 30 a9 ff 9f 83 83 7f 60')
