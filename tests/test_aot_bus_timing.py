@@ -284,8 +284,7 @@ class AotBusTimingTests(unittest.TestCase):
             sources.append(source)
         return sources
 
-    def compile_and_run(self, name, harness, *sources, defines=(), fixture_headers=True,
-                        timing=ROOT / 'recomp/aot_timing.c'):
+    def compile_and_run(self, name, harness, *sources, defines=(), fixture_headers=True):
         """Always check compilation. The old generator probe expects a runtime failure."""
         binary = self.path / name
         command = ['cc', *(f'-D{define}=1' for define in defines), '-std=c11', '-O2',
@@ -294,7 +293,7 @@ class AotBusTimingTests(unittest.TestCase):
         if fixture_headers:
             command.append(f'-I{self.path}')
         command.extend([ROOT / 'tests' / harness, *sources, self.path / 'paced.c',
-                        timing, self.include / 'snes/interp816.c', '-o', binary])
+                        ROOT / 'recomp/aot_timing.c', self.include / 'snes/interp816.c', '-o', binary])
         build = subprocess.run(list(map(str, command)), capture_output=True, text=True)
         self.assertEqual(build.returncode, 0, build.stdout + build.stderr)
         return subprocess.run([str(binary)], capture_output=True, text=True)
@@ -607,7 +606,7 @@ class AotBusTimingTests(unittest.TestCase):
             legacy = self.path / 'legacy-palette.c'
             legacy.write_text(result.stdout.replace('Probe_M1X1', 'LegacyProbe_M1X1').replace(
                 'M1AotPaletteWrite8', 'LegacyPaletteWrite8').replace(
-                'M1AotPaletteWriteSupported', 'M1AotBusWriteSupported'))
+                'M1AotPaletteWriteSupported', 'LegacyPaletteWriteSupported'))
             sources.append(legacy)
         source = (self.include / 'snes/interp_bridge.c').read_text()
         functions = extract_functions(source, r'static\s+\w+', (
@@ -620,12 +619,7 @@ class AotBusTimingTests(unittest.TestCase):
         finish = ('static void bridge_finish_opcode(CpuState *cpu, int _cyc) {\n' +
                   source[start:end] + '}\n')
         (self.path / 'bridge_write.inc').write_text(functions + finish)
-        # Compile the unmodified production guard under a second name, then
-        # bypass it only in this disposable probe's controlled PPU bus.
-        wrapper = self.path / 'production_timing.c'
-        wrapper.write_text('#define M1AotBusWriteSupported M1ProductionBusWriteSupported\n'
-                           f'#include "{ROOT / "recomp/aot_timing.c"}"\n')
-        result = self.compile_and_run('palette-events', harness, *sources, timing=wrapper)
+        result = self.compile_and_run('palette-events', harness, *sources)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         return result
 
