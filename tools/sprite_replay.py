@@ -64,7 +64,8 @@ def native_host(target):
     require(receipt['rom_sha256'] == cfg['output']['sha256'], f'{target} build ROM differs')
     require(sha(binary.read_bytes()) == receipt['binary_sha256'], f'{target} host binary differs')
     provider = native_runtime.provider(target)
-    require(provider in (native_runtime.native_sprite, native_runtime.native_sprite_gap),
+    require(provider in (native_runtime.native_sprite, native_runtime.native_sprite_gap,
+                         native_runtime.native_mazo),
             f'{target} is not a native sprite target')
     content = receipt['native_content']
     if provider is native_runtime.native_sprite:
