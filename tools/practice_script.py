@@ -19,14 +19,14 @@ wait 240
 '''
 
 # Fast-entry startup: poll game mode instead of fixed waits, skip the 4-scene intro.
-FAST_STARTUP = '''turbo on
-until 0100 == 07 4000
+BOOT_TO_FILE_SELECT = '''until 0100 == 07 4000
 wait 10
 press start 2
 until 0100 == 08 900
 wait 180
-press start 2
-until16 010b == 01c5 900
+'''
+
+SKIP_INTRO_SCRIPT = '''until16 010b == 01c5 900
 until 0100 == 14 600
 wait 60
 press a 2
@@ -42,8 +42,12 @@ until16 010b == 014d 900
 until 0100 == 14 600
 wait 60
 press b 2
-until 0100 == 0e 2400
 '''
+
+FAST_STARTUP = (
+    'turbo on\n' + BOOT_TO_FILE_SELECT + 'press start 2\n'
+    + SKIP_INTRO_SCRIPT + 'until 0100 == 0e 2400\n'
+)
 
 # Existing-save startup: a saved file loads straight to the overworld (no intro).
 FAST_STARTUP_SAVED = '''turbo on
