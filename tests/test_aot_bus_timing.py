@@ -506,19 +506,20 @@ class AotBusTimingTests(unittest.TestCase):
         self.check_leaf_timing('buffer_read', 'aot_buffer_read_timing_test.c', code=code)
 
     def test_buffer_index_words_flags_and_deadlines(self):
-        self.buffer_index_probe(False)
+        self.buffer_index_probe(0x1f11)
 
     def test_buffer_index_bank_endpoint_yields_before_word_read(self):
-        self.buffer_index_probe(True)
+        self.buffer_index_probe(0xffff)
 
-    def buffer_index_probe(self, bank_wrap):
+    def buffer_index_probe(self, operand):
+        if operand not in (0x1f11, 0xffff):
+            raise ValueError(f'unsupported buffer index operand: {operand!r}')
         spec = self.checked_fixture('buffer_index')
-        operand = 0xffff if bank_wrap else 0x1f11
-        code = spec.relocate_operand('bd 11 1f', operand) if bank_wrap else spec.code
+        code = spec.relocate_operand('bd 11 1f', operand)
         (self.path / 'buffer_index_fixture.h').write_text(
             f'#define CODE_BANK {spec.bank:#x}\n#define CODE_PC {spec.pc:#x}\n'
             f'#define TABLE_OPERAND {operand}\n' +
-            ('#define BANK_WRAP_FIXTURE 1\n' if bank_wrap else '') +
+            ('#define BANK_WRAP_FIXTURE 1\n' if operand == 0xffff else '') +
             fixture_array('code', code))
         self.check_leaf_timing('buffer_index', 'aot_buffer_index_timing_test.c', code=code)
 
