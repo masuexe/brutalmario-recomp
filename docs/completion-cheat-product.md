@@ -1,163 +1,83 @@
-# All-levels cheat for the native product target
+# All-levels and Special Zone practice starts
 
-## Result
-
-The product target has a completed-progress cheat. The cheat opens every saved
-level slot, every overworld event and every switch. The map then reloads, and the
-player takes control with all warp stars open.
-
-Run this command.
+Run one of these commands from the repository root with a prepared native build.
 
 ```sh
 python3 tools/play_native_target.py --complete-all
-```
-
-## How the cheat works
-
-The launcher starts the game in a session directory and applies a script. The
-script waits for the overworld map, writes the progress fields, and then requests
-a map reload through loader mode `$0B`. The script then exits, so the player
-controls the game.
-
-The session directory is `local/play/<target>`. If an earlier save exists, the
-launcher moves it to `save.srm.before-cheat` and starts a fresh save.
-
-## Written fields
-
-These values come from the earlier demoOnly1 practice cheat and from the same
-engine. The capture in the verification section confirms them on the product target.
-
-| WRAM range | Bytes | Purpose |
-| --- | --- | --- |
-| `$1EA2` to `$1F01` | 96 bytes of `$9F` | Mark each saved level slot clear, keep the direction bits, clear the deny and midway bits |
-| `$1F02` to `$1F10` | 15 bytes of `$FF` | Activate every overworld event |
-| `$1F27` to `$1F2A` | Four bytes of `$01` | Activate the four switch palaces |
-| `$1F2E` | `$60` | Set the synthetic completion counter |
-| `$1F2F` to `$1F3A` | 12 bytes of `$FF` | Mark every saved coin bit |
-| `$7F:182C` to `$1843` | 24 zero bytes | Clear the two custom midway masks |
-
-The script uses WRAM offset `$1182C` for the last range, because both script
-readers address that page from WRAM.
-
-## Cheat build identity
-
-The cheat is a script on the product build. It is not a separate image. The
-launcher starts the same ROM and the same binary as a normal start. It writes the
-progress fields after the map appears.
-
-| Item | Value |
-| --- | --- |
-| ROM | `b8dca891b068763cdf91278a5d64bc75934754f11c7212cb3ad9f2cfed6279b5` |
-| Packs | 43 |
-| Sprite records | 36 type-1 records and 3 type-3 records |
-
-Every content fix in the product build therefore also applies to the cheat
-session.
-One example is the slot `80` record for room `0A6`. See
-[the gap inventory](native-sprite-gaps.md).
-
-The script ends after the map reload and does not quit, because the player takes
-control at that point. A headless capture of the script therefore never stops on
-its own.
-## Verification
-
-The script is `recomp/inputs/cheat-complete-all.script`. The capture is
-`local/captures/cheat-verify2`.
-
-| Test | Result |
-| --- | --- |
-| `$1EA2` after the reload | `$9F` |
-| `$1F02` after the reload | `$FF` |
-| `$1F27` after the reload | `$01` |
-| `$1F2E` after the reload | `$60` |
-| Game mode after the reload | `$0E`, the overworld |
-| `BRK` entries in the run log | 0 |
-
-The plain capture `local/captures/cheat-baseline` runs the same inputs without
-the writes. The two map frames differ by 23964 pixels, so the map redraws from the new
-flags. The images are `local/captures/cheat-baseline/plain_map.png` and
-`local/captures/cheat-verify2/cheat_map.png`.
-
-A second script enters the level below the player. The game reaches mode `$14`
-with three actors, so level entry still works after the cheat.
-
-## The Special Zone map
-
-The Special Zone is overworld map `5`. The player reaches it at
-`$0118/$0128`.
-
-| Node | Map position | Result of a press on A |
-| --- | --- | --- |
-| Center big star | `$0178/$01A8` | Enters the Giant Starman boss course `$00A` |
-| Lower-inner node | `$0178/$01C8` | Warps to map `3`, which is World 8 |
-
-On the demoOnly1 donor image the center node warps to map `5` at
-`$0118/$0128`. The product build enters the boss course instead, so the center
-warp is an open gap in this build.
-
-Run this command to reach the Special Zone map with control.
-
-```sh
 python3 tools/play_native_target.py --special-zone
 ```
 
-The launcher applies the completion flags and moves the player to map `5` at
-`$0118/$0128`. The script then stops, so the player keeps control.
+Both commands start a fresh game, apply completion flags and return control on
+the overworld. The second also moves the player to map 5 at `$0118/$0128`.
+Use `--play-dir PATH` to choose a separate practice profile.
 
-A run on the built target gives these results. The player moves from
-`$0118` to `$0138`, and a press on A enters a course in mode `$14`. The map
-therefore works as a normal map with playable courses.
+## Saves
 
+The default profile is `local/play/<target>`. Before either practice start,
+the launcher moves an existing `saves/save.srm` to `saves/save.srm.before-cheat`.
+It appends `.1`, `.2` and so on when a backup already exists. Starting with a
+saved file would skip the intro that the scripts expect. A normal launch
+leaves the active save in place. Backups are not restored automatically.
 
-### Which image lacks the center warp
+The scripts change running WRAM. They do not write SRAM directly. The tests
+use disposable profiles and do not qualify saving the synthetic progress or
+earning an exit through gameplay.
 
-I ran the same script on three images.
+## Build selection
 
-| Image | Press on A at the center node |
-| --- | --- |
-| demoOnly1 | Warps to map `5` |
-| demo-1-1, the build base | Enters the boss course |
-| This product build | Enters the boss course |
+Normal play and both practice modes use the same executable, ROM and mounted
+packs **within each target**. The default r52 scripts wait for the four intro
+rooms starting at `1C5`. The unnumbered historical product skips that sequence.
+Waiting for `1C5` there timed out at frame 1211 before any completion write.
 
-The gap is older than this build. The demo-1-1 base image also enters the boss
-course, so this build copies its base and adds no defect.
+For `--target demo11-native-product` the launcher writes a temporary script in
+the capture directory. It uses the original intro inputs and resumes the shared
+script at the overworld wait. Explicit `--script` inputs are passed through.
+Other historical revisions are outside this check.
 
-The lower-inner warp works on every image. The warp code is therefore present.
-Only the center node differs.
+| Linux target | Packs | ROM SHA-256 | Executable SHA-256 |
+| --- | ---: | --- | --- |
+| `demo11-native-product` | 45 | `a1c9d7c8f09399b60193302e33bb1c8111ac0fe8e5b1cb5684fb6f277fddbf91` | `5f90840b66cadcef11657d1fe3a26a026bc5980e98d0c538bba6d8c6e9d3231e` |
+| `demo11-native-product-r52` | 71 | `be82cf49edd22a975fbce35ac7d570260494fc7812715fd2862f497504ce5948` | `b505a656482d3442b941069677ae65fb297419bf79df2ba84e0278d450a2bff4` |
 
-Clearing the center level-map byte to match demoOnly1 does not add the warp. The
-difference is in the base image, not in one level assignment. A fix is a restoration
-task with no measured size, so this build keeps the direct shortcut.
-## Why the startup script can fail
+The earlier `cheat-baseline` and `cheat-verify2` receipts identify a third ROM
+(`52a4f80db23cadccfcc6cf9693a8e0b054556ae636bae3f0f58f0fb0ecde84c3`,
+42 packs). Neither stored input matches its receipt hash. The old pixel
+comparison cannot qualify either build above.
 
-The startup input script assumes a new save file. If a save file exists at
-start, the boot flow differs, the script does not reach the overworld and the
-completion flags never apply.
+## Progress fields
 
-The launcher now moves any save file aside in both cheat modes. Each cheat run
-therefore starts from a new save and applies the flags.
+Both scripts wait for overworld mode `$0E`, write these fields, clear
+`$0109` and request a map reload through mode `$0B`.
 
-## Why the warp can stop working
+| WRAM offset | Bytes | Purpose |
+| --- | --- | --- |
+| `$1EA2` | 96 × `$9F` | Saved level flags |
+| `$1F02` | 15 × `$FF` | Overworld events |
+| `$1F27` | 4 × `$01` | Switch palaces |
+| `$1F2E` | `$60` | Synthetic completion counter |
+| `$1F2F` | 12 × `$FF` | Dragon Coin flags |
+| `$1182C` | 24 × `$00` | Custom midway masks at `$7F:182C` |
 
-The startup input script assumes a new save file. If a save file exists at
-start, the boot flow differs, the script does not reach the overworld and the
-completion flags never apply. The lower-inner node then stays a normal course.
+## Verification
 
-The launcher now moves any save file aside in both cheat modes. Each cheat run
-therefore starts from a new save and applies the flags.
+```sh
+python3 -m unittest discover -s tests -p test_completion_cheat.py -v
+```
 
-## Tests
+The tests inspect the launch command and pack paths, then run a copied host
+with the chosen script in a temporary profile. Extra input after the script
+dumps the map, presses A and waits for gameplay mode `$14`. The Special Zone
+probe first moves right from `$0118` to `$0138`. Frame numbers come from
+the host log.
 
-The tests are `tests/test_completion_cheat.py` and pass 7/7. The full suite
-passes 289/289 tests. The log is `local/reports/unit-tests-specialzone.log`.
+| Target | Option | Map frame | First sampled gameplay frame | Room |
+| --- | --- | ---: | ---: | --- |
+| Historical product | `--complete-all` | 2424 | 2630 | `105` |
+| Historical product | `--special-zone` | 2794 | 3111 | `116` |
+| r52 | `--complete-all` | 1918 | 2052 | `104` |
+| r52, English and Japanese | `--special-zone` | 2288 | 2597 | `116` |
 
-## Limits
-
-The cheat writes the running save state in WRAM. It does not rewrite SRAM
-directly. An in-game save writes the current flags to SRAM. This document does not
-measure that path.
-
-The cheat starts a fresh save each time. Progress inside a cheat session does not
-replace the earlier save of the player.
-
-The cheat does not claim a course pass, a clear or an exit count.
+These results cover assisted entry. The Special Zone shortcut bypasses the
+center star at `$0178/$01A8` and the lower node at `$0178/$01C8`. It does
+not verify the warp behavior of either node.
