@@ -8,6 +8,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
 import capture_fixtures
 import qualify_phase_alignment
+import qualify_sprite_full_gap as full
 import qualify_sprite_gap
 import sprite_gap_checks as gap
 
@@ -55,6 +56,66 @@ class SpriteGapTests(unittest.TestCase):
         (self.native / 'r1.wram.bin').write_bytes(self.body[:-1])
         with self.assertRaisesRegex(ValueError, 'WRAM size'):
             gap.wram('native', 'r1', optional=True)
+
+    def stalled_pair(self):
+        self.enterContext(patch.object(full, 'STALLED_ROOMS', {'085': ('donor', 'native')}))
+        self.body[0x10B] = 0x85
+        for directory, mode, later in ((self.donor, 0x14, 14574), (self.native, 0x12, 3978)):
+            self.body[0x100] = mode
+            for tag, counter in (('r1', 3978), ('r2', later)):
+                self.body[0x13:0x15] = counter.to_bytes(2, 'little')
+                (directory / f'{tag}.wram.bin').write_bytes(self.body)
+            (directory / 'run.log').write_text(
+                'script f=3783 dump r1 ok\nscript f=3883 dump r2 ok\nscript f=3883 quit\n')
+
+    def test_stall_needs_both_dumps_from_each_host(self):
+        self.stalled_pair()
+        entry = full.stalled_report(capture_fixtures.capture_dir)['085']
+        self.assertTrue(entry['native_frozen'])
+        self.assertEqual(entry['donor'], dict(mode=0x14, frame=3978, frame_later=14574, frozen=False))
+        for directory in (self.native, self.donor):
+            for tag in ('r1', 'r2'):
+                path = directory / f'{tag}.wram.bin'
+                original = path.read_bytes()
+                path.unlink()
+                with self.subTest(path=path), self.assertRaises(FileNotFoundError):
+                    full.stalled_report(capture_fixtures.capture_dir)
+                path.write_bytes(original)
+
+    def test_stall_needs_distinct_frames_in_the_same_room(self):
+        self.stalled_pair()
+        log = self.native / 'run.log'
+        original = log.read_text()
+        for bad in (original.replace('3883', '3783'), original.replace('r2 ok', 'r2 partial'),
+                    original.replace('quit', 'timeout')):
+            log.write_text(bad)
+            with self.assertRaisesRegex(ValueError, 'frames'):
+                full.stalled_report(capture_fixtures.capture_dir)
+        log.write_text(original)
+        self.body[0x10C] = 1
+        (self.native / 'r2.wram.bin').write_bytes(self.body)
+        with self.assertRaisesRegex(ValueError, 'room 085'):
+            full.stalled_report(capture_fixtures.capture_dir)
+
+    def test_mode_change_is_not_a_stall_even_if_counter_matches(self):
+        self.stalled_pair()
+        self.body[0x100] = 0x14
+        (self.native / 'r2.wram.bin').write_bytes(self.body)
+        self.assertFalse(full.stalled_report(capture_fixtures.capture_dir)['085']['native_frozen'])
+
+    def test_full_entry_does_not_shrink_to_the_remaining_match(self):
+        self.body[0x100] = 0x14
+        for directory in (self.native, self.donor):
+            (directory / 'r1.wram.bin').write_bytes(self.body)
+        with self.assertRaisesRegex(ValueError, '142.*r2'):
+            full.entry_room('142', self.donor, self.native, ('r1', 'r2'))
+
+    def test_phase_comparison_rejects_a_gap_before_alignment(self):
+        for directory in (self.native, self.donor):
+            for tag in ('h160', 'h162'):
+                (directory / f'{tag}.wram.bin').write_bytes(self.body)
+        with self.assertRaisesRegex(FileNotFoundError, 'h161'):
+            full.oneframe_phase(self.donor, self.native, 160, 3, 'h')
 
     def test_filtering_a_slot_and_requiring_it_exclusively(self):
         self.body[0x1AB10] = 8
