@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
 import capture_fixtures
-import qualify_phase_alignment
+import qualify_phase_alignment as phase
 import qualify_sprite_full_gap as full
 import qualify_sprite_gap
 import sprite_gap_checks as gap
@@ -33,7 +33,7 @@ class SpriteGapTests(unittest.TestCase):
     def test_raw_phase_and_entry_rows_use_different_custom_rules(self):
         (self.native / 'g200.wram.bin').write_bytes(self.body)
         (self.native / 'r1.wram.bin').write_bytes(self.body)
-        self.assertEqual(qualify_phase_alignment.series('native'),
+        self.assertEqual(phase.series('native'),
                          {200: (0, ((0, 36, 0x12, 258, 772),))})
         self.assertEqual(qualify_sprite_gap.entry_rows('native'),
                          [dict(slot=0, sprite=36, x=258, custom=None)])
@@ -47,6 +47,60 @@ class SpriteGapTests(unittest.TestCase):
         self.assertEqual(gap.best_alignment(donor, native, offsets, prefer_nearest=True), (0, 1, 1))
         with self.assertRaisesRegex(ValueError, 'no overlapping'):
             gap.best_alignment(donor, {7: ()}, offsets, prefer_nearest=True)
+
+    def phase_pair(self, frames):
+        self.enterContext(patch.object(phase, 'CAPTURES', {'156': ('donor', 'native')}))
+        self.body[0x10B:0x10D] = bytes.fromhex('5601')
+        for frame in frames:
+            self.body[0xE4] = frame & 0xff
+            for directory in (self.donor, self.native):
+                (directory / f'g{frame}.wram.bin').write_bytes(self.body)
+
+    def test_loading_only_cannot_prove_phase_parity(self):
+        self.phase_pair([200])
+        self.assertEqual(list(phase.series('donor')), [200])
+        with self.assertRaisesRegex(ValueError, '156.*g202'):
+            phase.measure_all()
+
+    def test_missing_phase_sample_cannot_hide_a_mismatch(self):
+        self.phase_pair(range(200, 320, 2))
+        self.assertTrue(phase.measure('156')['phase_exact'])
+        path = self.native / 'g302.wram.bin'
+        path.write_bytes(self.body)
+        result = phase.measure('156')
+        self.assertFalse(result['phase_exact'])
+        self.assertEqual(result['mismatch_frames'], [302])
+        path.unlink()
+        with self.assertRaisesRegex(ValueError, '156.*g302'):
+            phase.measure('156')
+
+    def test_positive_offset_cannot_shorten_the_steady_window(self):
+        self.phase_pair(range(200, 320, 2))
+        for frame in range(202, 320, 2):
+            (self.native / f'g{frame}.wram.bin').write_bytes(
+                (self.donor / f'g{frame - 2}.wram.bin').read_bytes())
+        with self.assertRaisesRegex(ValueError, 'steady'):
+            phase.measure('156')
+
+    def test_full_but_wrong_room_series_is_rejected(self):
+        self.phase_pair(range(200, 320, 2))
+        self.body[0x10C] = 0
+        (self.donor / 'g318.wram.bin').write_bytes(self.body)
+        with self.assertRaisesRegex(ValueError, '156.*g318'):
+            phase.measure('156')
+
+    def test_phase_log_requires_two_frame_steps_and_clean_quit(self):
+        tags = [f'g{frame}' for frame in phase.FRAMES]
+        log = ''.join(f'script f={frame} dump g{frame} ok\n' for frame in phase.FRAMES)
+        log += 'script f=318 quit\n'
+        path = self.native / 'run.log'
+        path.write_text(log)
+        phase.check_timing(self.native, tags)
+        for bad in (log.replace('f=302', 'f=300'), log.replace('g302 ok', 'g302 partial'),
+                    log.replace('quit', 'timeout')):
+            path.write_text(bad)
+            with self.assertRaisesRegex(ValueError, 'phase dump'):
+                phase.check_timing(self.native, tags)
 
     def test_optional_dumps_distinguish_missing_from_damaged(self):
         rows = gap.room_samples('donor', 'native', ['r1'])

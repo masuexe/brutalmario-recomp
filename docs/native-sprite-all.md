@@ -59,9 +59,12 @@ The run reports no `BRK` and 13 module views: `A4`, `A5`, `AA` to `AF`, `B0` to
 
 ## Load phase
 
-A target loads a room before the donor. This section measures that offset with a
-two-frame dump step over 120 frames. The tool reads the two-frame captures and
-compares the row series. The steady state starts at frame 280.
+The forced pipe scripts sample the game mode and actor rows every two
+frames. Each host must supply all 60 samples in the requested room, from
+`g200` through `g318`. The tool aligns the two series and compares all 20
+donor samples from `g280` through `g318` with their native counterparts.
+Missing samples or an offset that leaves part of this window uncovered
+stop qualification. The labels are script tags, not emulator frame numbers.
 
 | Room | Offset | Steady frames | Mismatched frames | Result |
 | --- | ---: | ---: | ---: | --- |
@@ -70,10 +73,13 @@ compares the row series. The steady state starts at frame 280.
 | `159` | -26 | 20 | 0 | phase-exact |
 | `15B` | -24 | 20 | 0 | phase-exact |
 
-The offset is therefore a load-phase difference, not a module difference. The
-single frame in room `157` holds a 48-pixel Y gap in slot 9, and the frames on
-each side of it agree.
-
+The 2026-12-22 replay reproduced the four offsets and the single difference.
+At donor `g302` and native `g284` in room `157`, the mode is `0x12` on
+the donor and `0x13` on native. The actor rows match. Slot 9 moves from
+Y 288 to 336 on both hosts between the previous sample and this pair.
+The preceding and following pairs match in both mode and actor rows.
+All four comparison windows cover loading modes `0x12` and `0x13`.
+These checks do not establish parity during active play.
 
 ## Reproduction
 
@@ -89,9 +95,22 @@ The qualification tool is `tools/qualify_sprite_all_gap.py`. Its report is
 `local/reports/native-sprite-all-final.json`, SHA-256
 `4452932d1d055fb82cfa4524f26a657a783b45219e37c56d30dd144503f69c60`.
 
-The tool `tools/qualify_phase_alignment.py` measures an offset for any room.
-Its report is `local/reports/native-sprite-phase.json`, SHA-256
+For an independent phase replay, use the installed eleven-record target,
+the `cheap-demo` donor and Snes9x with `snes9x_echo_buffer_hack=enabled`.
+The first command needs a fresh directory. The second checks the host
+identities, scripts, dump timing, WRAM and report without starting the hosts.
+
+```
+python3 tools/qualify_phase_alignment.py --replay local/sprite-phase-replay
+python3 tools/qualify_phase_alignment.py --check local/sprite-phase-replay
+```
+
+With archived inputs, running the tool without either option reproduces
+`local/reports/native-sprite-phase.json`, SHA-256
 `c5a16ab42fa980b8c4f7dbc107a9927f1fed5ea8091d40315e26e8d29f97ff67`.
+Selected rooms get a separate report by default. The replay matched all
+496 archived WRAM hashes across eight captures, including map and castle
+checkpoints.
 
 ## Limits
 
@@ -99,5 +118,5 @@ This document claims the static review, the built target and entry parity for
 four rooms. It does not claim the other four rooms, movement, a course pass or
 a clear. The sprite graphics review stays open.
 
-The tests are `tests/test_sprite_all.py` and pass 6/6. The full suite passes
-256/256 tests. The log is `local/reports/unit-tests-phase2.log`.
+The phase test in `tests/test_sprite_all.py` recomputes the replay and
+compares it with both historical reports when available.

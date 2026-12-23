@@ -8,6 +8,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools'))
 import native_sprite_gap as gap
+import qualify_phase_alignment as alignment
 from prepare_rom import verify
 
 
@@ -61,19 +62,29 @@ class AllGapTargetTests(unittest.TestCase):
         self.assertEqual(report["rooms"]["155"]["exact"], 4)
         self.assertGreaterEqual(len(report["module_views"]), 13)
 
-
-    @unittest.skipUnless((ROOT / "local/reports/native-sprite-all-final.json").exists(),
-                         "requires the eleven-record qualification report")
+    @unittest.skipUnless(alignment.REPLAY.exists(),
+                         "run tools/qualify_phase_alignment.py --replay local/sprite-phase-replay")
     def test_phase_offsets_are_measured(self):
-        report = json.loads((ROOT / "local/reports/native-sprite-all-final.json").read_text())
-        phase = report["phase"]
-        self.assertEqual(sorted(phase), ["156", "157", "159", "15B"])
-        for room in ("156", "159", "15B"):
-            self.assertTrue(phase[room]["phase_exact"], room)
-            self.assertLess(phase[room]["offset"], 0, room)
-            self.assertEqual(phase[room]["steady_frames"], 20, room)
-        self.assertEqual(phase["157"]["steady_mismatches"], 1)
-        self.assertEqual(phase["157"]["mismatch_frames"], [302])
+        report = alignment.check(alignment.REPLAY)
+        self.assertEqual(len(report["receipt_sha256"]), 8)
+        phase = report["rooms"]
+        expected = {"156": -22, "157": -18, "159": -26, "15B": -24}
+        self.assertEqual(set(phase), set(expected))
+        for room, offset in expected.items():
+            entry = phase[room]
+            self.assertEqual(entry["offset"], offset, room)
+            self.assertEqual(entry["steady_frames"], 20, room)
+            self.assertEqual(entry["phase_exact"], room != "157", room)
+            self.assertEqual(entry["mismatch_frames"], [302] if room == "157" else [], room)
+        donor, native = alignment.CAPTURES["157"]
+        donor_mode, donor_rows = alignment.series(alignment.REPLAY / donor)[302]
+        native_mode, native_rows = alignment.series(alignment.REPLAY / native)[302 + phase["157"]["offset"]]
+        self.assertEqual((donor_mode, native_mode), (0x12, 0x13))
+        self.assertEqual(donor_rows, native_rows)
+        for name, field in (("phase", "rooms"), ("all-final", "phase")):
+            path = ROOT / "local/reports" / f"native-sprite-{name}.json"
+            if path.exists():
+                self.assertEqual(phase, json.loads(path.read_text())[field])
 
 
 if __name__ == "__main__":
