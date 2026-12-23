@@ -68,6 +68,8 @@ class Fixture(NamedTuple):
         return self.with_instruction_replaced(pattern, pattern[:1] + operand).code
 
 
+FRAME_PHASE_TABLE_OFFSET = 0x15 * 32768 + 0x2045
+
 COPY_FIXTURE = Fixture(0x0d, 0xa6ba, bytes.fromhex(
     'a5 04 85 6b 85 6e a5 05 85 6c 85 6f ad 28 19 8d a1 1b 60'))
 
@@ -577,10 +579,26 @@ class AotBusTimingTests(unittest.TestCase):
     def test_frame_phase_indexed_adc_flags_and_deadlines(self):
         self.helper_probe('frame_phase', max_dp=0x13)
 
+    def test_frame_phase_rejects_truncated_table_before_writing(self):
+        spec = FIXTURES['frame_phase']
+        for size in (23, 255):
+            rom = bytearray(FRAME_PHASE_TABLE_OFFSET + size)
+            rom[spec.offset:spec.offset + len(spec.code)] = spec.code
+            with (
+                self.subTest(size=size),
+                patch.object(type(self), 'rom', rom),
+                patch.object(Path, 'write_text', side_effect=AssertionError('unexpected fixture write')),
+                patch.object(self, 'emit', side_effect=AssertionError('unexpected code generation')),
+                self.assertRaisesRegex(ValueError, f'expected 256 bytes, got {size}'),
+            ):
+                self.helper_probe('frame_phase', max_dp=0x13)
+
     def helper_probe(self, fixture, max_dp):
         spec = self.checked_fixture(fixture)
         if self.rom is not None:
-            table = self.rom[0x15*32768+0x2045:0x15*32768+0x2145]
+            table = self.rom[FRAME_PHASE_TABLE_OFFSET:FRAME_PHASE_TABLE_OFFSET + 256]
+            if fixture == 'frame_phase' and len(table) != 256:
+                raise ValueError(f'demo-1-1.sfc frame phase table at $15:A045: expected 256 bytes, got {len(table)}')
         elif fixture == 'frame_phase':
             self.skipTest('requires the verified local ROM for the indexed table span')
         else:
