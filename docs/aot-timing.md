@@ -10,9 +10,13 @@ not a general declaration of cycle-exact AOT execution.
 
 The pinned ROM leaf at `$00B983–$00B991`, entered in native M1/X0, reads one
 byte through a long direct-page pointer, advances that pointer and returns.
-A synthetic 15-byte fixture contains the same eight instructions; the test
-also checks those bytes against the prepared target ROM when present. It
-runs real generated C and the pinned `interp816` core against a controlled
+A synthetic 15-byte fixture contains the same eight instructions. When
+`local/roms/demo-1-1.sfc` is present, the timing tests read it once and
+check these bytes at file offset `0x3983` before preparing the generator.
+This check also runs under `python3 -O`. Without the ROM, synthetic tests
+still run and tests that need ROM tables skip.
+
+The timing test runs real generated C and the pinned `interp816` core against a controlled
 memory bus. It uses the actual `cpu_region_speed` and paced-accessor function
 bodies from the pinned runtime, not a replacement timing classifier.
 

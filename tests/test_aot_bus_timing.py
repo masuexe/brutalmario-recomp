@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 ENGINE = ROOT / 'local/upstream/snesrecomp'
@@ -55,7 +56,11 @@ WRAM_FIXTURES = {
 class AotBusTimingTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        path = ROOT / 'local/roms/demo-1-1.sfc'
+        cls.rom = path.read_bytes() if path.is_file() else None
+        cls.check_code(0, 0xb983, CODE)
         cls.directory = tempfile.TemporaryDirectory(prefix='aot-bus-')
+        cls.addClassCleanup(cls.directory.cleanup)
         cls.path = Path(cls.directory.name)
         cls.generator = prepare('demo-1-1')
         cls.include = ENGINE / 'runner/src'
@@ -71,13 +76,20 @@ class AotBusTimingTests(unittest.TestCase):
                 end += 1
             parts.append(source[start:end] + '\n')
         (cls.path / 'paced.c').write_text(''.join(parts))
-        rom = ROOT / 'local/roms/demo-1-1.sfc'
-        if rom.is_file():
-            assert rom.read_bytes()[0x3983:0x3983+len(CODE)] == CODE
 
     @classmethod
-    def tearDownClass(cls):
-        cls.directory.cleanup()
+    def check_code(cls, bank, pc, expected):
+        """Compare synthetic instructions with the local LoROM when present."""
+        if cls.rom is None:
+            return
+        offset = bank * 32768 + (pc & 0x7fff)
+        if cls.rom[offset:offset + len(expected)] != expected:
+            raise ValueError(f'demo-1-1.sfc code mismatch at ${bank:02X}:{pc:04X} (offset {offset:#x})')
+
+    def require_rom(self, purpose):
+        if self.rom is None:
+            self.skipTest(f'requires the verified local ROM for {purpose}')
+        return self.rom
 
     def emit(self, generator, code=CODE, indexed=False, fixture=None, fixture_code=None):
         bank, pc, m, x = (4, 0xf87c, 1, 1) if indexed else (0, 0xb983, 1, 0)
@@ -147,6 +159,12 @@ class AotBusTimingTests(unittest.TestCase):
         self.assertEqual(build.returncode, 0, build.stdout + build.stderr)
         return subprocess.run([str(binary)], capture_output=True, text=True)
 
+    def test_changed_or_truncated_rom_instructions_are_rejected(self):
+        for data in (CODE[:-1], CODE[:-1] + bytes([CODE[-1] ^ 1])):
+            with self.subTest(size=len(data)), patch.object(type(self), 'rom', bytes(0x3983) + data):
+                with self.assertRaisesRegex(ValueError, '00:B983 .*0x3983'):
+                    self.check_code(0, 0xb983, CODE)
+
     def test_register_memory_clock_and_deadline_equivalence(self):
         result = self.build_run(self.generator)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -162,9 +180,7 @@ class AotBusTimingTests(unittest.TestCase):
         self.assertIn('requires a supported native width/opcode combination', result.stderr)
 
     def test_indexed_reads_branches_and_deadlines(self):
-        rom = ROOT / 'local/roms/demo-1-1.sfc'
-        if rom.is_file():
-            self.assertEqual(rom.read_bytes()[0x2787c:0x2787c+len(INDEXED_CODE)], INDEXED_CODE)
+        self.check_code(4, 0xf87c, INDEXED_CODE)
         result = self.build_run(self.generator, indexed=True)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
@@ -185,16 +201,13 @@ class AotBusTimingTests(unittest.TestCase):
         self.sprite_probe(True)
 
     def sprite_probe(self, saved_y):
-        rom_path = ROOT / 'local/roms/demo-1-1.sfc'
-        if not rom_path.is_file():
-            self.skipTest('requires the verified local ROM for sprite tables')
-        rom = rom_path.read_bytes()
+        rom = self.require_rom('sprite tables')
         offset = 0x13 * 32768
         pc = 0xf13d if saved_y else 0xf06f
         table_base = 0xf0c5 if saved_y else 0xefcf
         code = rom[offset+(pc&32767):offset+0x71d5]
         expected = SPRITE_Y_CODE if saved_y else SPRITE_CODE
-        self.assertEqual(code[:len(expected)], expected)
+        self.check_code(0x13, pc, expected)
         table = rom[offset+(table_base&32767):offset+(pc&32767)]
         (self.path / 'sprite_fixture.h').write_text(
             f'#define CODE_PC {pc}\n#define TABLE_BASE {table_base}\n'
@@ -225,11 +238,9 @@ class AotBusTimingTests(unittest.TestCase):
         print(result.stdout, end='')
 
     def test_records_word_stores_decimal_pointers_nested_calls_and_deadlines(self):
-        rom_path = ROOT / 'local/roms/demo-1-1.sfc'
-        if not rom_path.is_file():
-            self.skipTest('requires the verified local ROM for record masks')
-        rom=rom_path.read_bytes(); code=RECORDS_CALLER_CODE+RECORDS_LEAF_CODE
-        self.assertEqual(rom[0xaa19f:0xaa19f+len(code)], code)
+        rom = self.require_rom('record masks')
+        code = RECORDS_CALLER_CODE + RECORDS_LEAF_CODE
+        self.check_code(0x15, 0xa19f, code)
         (self.path/'records_fixture.h').write_text(
             '#define CODE_BANK 0x15\n#define CODE_PC 0xa19f\n' +
             'static const uint8_t code[] = {' + ','.join(map(str, code)) + '};\n' +
@@ -270,11 +281,8 @@ class AotBusTimingTests(unittest.TestCase):
         self.buffer_flags_probe(0x7efffe)
 
     def buffer_flags_probe(self, compare_address):
-        rom_path = ROOT / 'local/roms/demo-1-1.sfc'
-        if not rom_path.is_file():
-            self.skipTest('requires the verified local ROM for lookup tables')
-        rom = rom_path.read_bytes(); offset = 0x15*32768+0x2110
-        self.assertEqual(rom[offset:offset+len(BUFFER_FLAGS_CODE)], BUFFER_FLAGS_CODE)
+        rom = self.require_rom('lookup tables')
+        self.check_code(0x15, 0xa110, BUFFER_FLAGS_CODE)
         code = BUFFER_FLAGS_CODE
         if compare_address is not None:
             code = code.replace(bytes.fromhex('cf 82 90 04'),
@@ -311,10 +319,7 @@ class AotBusTimingTests(unittest.TestCase):
         self.buffer_read_probe('bank_end', 0x7efffe)
 
     def buffer_read_probe(self, variant, table_base):
-        rom_path = ROOT / 'local/roms/demo-1-1.sfc'
-        if rom_path.is_file():
-            offset = 0x15*32768+0x20e3
-            self.assertEqual(rom_path.read_bytes()[offset:offset+len(BUFFER_READ_CODE)], BUFFER_READ_CODE)
+        self.check_code(0x15, 0xa0e3, BUFFER_READ_CODE)
         code = BUFFER_READ_CODE.replace(bytes.fromhex('bf 00 c8 7e'),
                                         bytes([0xbf])+table_base.to_bytes(3, 'little'))
         (self.path/'buffer_read_fixture.h').write_text(
@@ -345,10 +350,7 @@ class AotBusTimingTests(unittest.TestCase):
         self.buffer_index_probe(True)
 
     def buffer_index_probe(self, bank_wrap):
-        rom_path = ROOT / 'local/roms/demo-1-1.sfc'
-        if rom_path.is_file():
-            offset = 0x15*32768+0x22fd
-            self.assertEqual(rom_path.read_bytes()[offset:offset+len(BUFFER_INDEX_CODE)], BUFFER_INDEX_CODE)
+        self.check_code(0x15, 0xa2fd, BUFFER_INDEX_CODE)
         code = BUFFER_INDEX_CODE
         if bank_wrap:
             code = code.replace(bytes.fromhex('bd 11 1f'), bytes.fromhex('bd ff ff'))
@@ -384,15 +386,13 @@ class AotBusTimingTests(unittest.TestCase):
 
     def helper_probe(self, fixture):
         bank, pc, code, max_dp = HELPER_FIXTURES[fixture]
-        rom_path = ROOT / 'local/roms/demo-1-1.sfc'
-        table = bytes((i*17+3)&255 for i in range(256))
-        if rom_path.is_file():
-            rom = rom_path.read_bytes()
-            offset = bank*32768+(pc&32767)
-            self.assertEqual(rom[offset:offset+len(code)], code)
-            table = rom[0x15*32768+0x2045:0x15*32768+0x2145]
+        self.check_code(bank, pc, code)
+        if self.rom is not None:
+            table = self.rom[0x15*32768+0x2045:0x15*32768+0x2145]
         elif fixture == 'frame_phase':
             self.skipTest('requires the verified local ROM for the indexed table span')
+        else:
+            table = bytes((i*17+3)&255 for i in range(256))
         header = (f'#define CODE_BANK {bank}\n#define CODE_PC {pc}\n'
                   f'#define LAST_DP {0x1fff-max_dp}\n'
                   f'#define HELPER_{fixture.upper()} 1\n'
@@ -421,11 +421,10 @@ class AotBusTimingTests(unittest.TestCase):
         self.caller_probe()
 
     def caller_probe(self, bank15=False):
-        rom = ROOT / 'local/roms/demo-1-1.sfc'
-        if rom.is_file():
-            offset = 0x15 * 32768 + 0x2023 if bank15 else 0x13 * 32768 + 0x71a7
-            code = CALLER15_CODE if bank15 else CALLER_CODE
-            self.assertEqual(rom.read_bytes()[offset:offset+len(code)], code)
+        if bank15:
+            self.check_code(0x15, 0xa023, CALLER15_CODE)
+        else:
+            self.check_code(0x13, 0xf1a7, CALLER_CODE)
         sources = []
         target = 'bank_15_A032' if bank15 else 'bank_13_F1C2'
         declarations = ''.join(f'RecompReturn {target}_M{m}X{x}(CpuState *);\n'
@@ -461,17 +460,11 @@ class AotBusTimingTests(unittest.TestCase):
         self.assertIn('require a qualified callee', result.stderr)
 
     def test_coordinate_word_arithmetic_widths_flags_and_deadlines(self):
-        rom = ROOT / 'local/roms/demo-1-1.sfc'
-        if rom.is_file():
-            offset = 0x13 * 32768 + (0xf1c2 & 32767)
-            self.assertEqual(rom.read_bytes()[offset:offset+len(COORDINATE_CODE)], COORDINATE_CODE)
+        self.check_code(0x13, 0xf1c2, COORDINATE_CODE)
         self.coordinate_probe()
 
     def test_bank15_coordinate_word_arithmetic_widths_flags_and_deadlines(self):
-        rom = ROOT / 'local/roms/demo-1-1.sfc'
-        if rom.is_file():
-            offset = 0x15 * 32768 + 0x2032
-            self.assertEqual(rom.read_bytes()[offset:offset+len(COORDINATE_CODE)], COORDINATE_CODE)
+        self.check_code(0x15, 0xa032, COORDINATE_CODE)
         self.coordinate_probe(bank15=True)
 
     def test_bank15_coordinate_word_endpoints_and_unsafe_contexts_yield(self):
@@ -539,14 +532,10 @@ class AotBusTimingTests(unittest.TestCase):
         print(result.stdout, end='')
 
     def test_real_palette_loops_and_complete_deadline_sweeps(self):
-        rom_path = ROOT / 'local/roms/demo-1-1.sfc'
-        if not rom_path.is_file():
-            self.skipTest('requires the verified local ROM for the two palette tables')
-        rom = rom_path.read_bytes()
+        rom = self.require_rom('the two palette tables')
         for fixture, (bank, pc, code, base, end, count) in PALETTE_LOOPS.items():
             with self.subTest(fixture=fixture):
-                offset = bank * 32768 + (pc & 32767)
-                self.assertEqual(rom[offset:offset+len(code)], code)
+                self.check_code(bank, pc, code)
                 table = rom[bank*32768+(base&32767):bank*32768+(end&32767)]
                 self.assertEqual(table.index(0), count)
                 header = (f'#define CODE_BANK {bank}\n#define CODE_PC {pc}\n'
@@ -621,9 +610,6 @@ class AotBusTimingTests(unittest.TestCase):
 
     def check_wram_fixture(self, fixture):
         bank, pc, code = WRAM_FIXTURES[fixture]
-        rom = ROOT / 'local/roms/demo-1-1.sfc'
-        if rom.is_file():
-            offset=bank*32768+(pc&32767)
-            self.assertEqual(rom.read_bytes()[offset:offset+len(code)],code)
+        self.check_code(bank, pc, code)
         result = self.build_run(self.generator, fixture=fixture)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)

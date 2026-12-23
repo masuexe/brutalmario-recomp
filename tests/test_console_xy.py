@@ -4,7 +4,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
-from test_console_teleport import build_probe, ENGINE
+from test_console_teleport import patched_host, host_patches, ENGINE
 from test_console_swim import PREFIX
 
 
@@ -13,8 +13,7 @@ class ConsoleXYTests(unittest.TestCase):
     def test_coordinates_and_gameplay_gate(self):
         with tempfile.TemporaryDirectory() as directory:
             work = Path(directory)
-            build_probe(work)
-            text = (work / 'runner/src/desktop/host_main.c').read_text()
+            text = patched_host(work, host_patches()).read_text()
             fragment = text[text.index('static void CheatExecute('):text.index('void NORETURN Die(')]
             (work / 'xy.inc').write_text(fragment)
             (work / 'xy.c').write_text(PREFIX.replace(', rom[0x400000]', '') + '\n#include "xy.inc"\n' + BODY)

@@ -19,8 +19,10 @@ unknown override bytes still fail. A test checks the upgrade and repeat path.
 
 ## Evidence
 
-`tests/test_console_teleport.py` applies the pinned runtime patches in a fresh
-directory, compiles the actual `CheatQueueRoom` function, and checks transfers
+`tests/test_console_teleport.py` applies the host patches in a fresh directory.
+Each step checks the source, patch and result against the manifest's SHA-256
+digests, including under `python3 -O`. The swim and coordinate tests share
+this check. The teleport test compiles `CheatQueueRoom` and checks transfers
 00F, 10F, 000, 100, 1FF, 00F in succession. Both high-bit values are checked, and all
 neighboring table records retain sentinel bytes. The compiled queue also emits
 script sequences, checked against the tracked fixtures:
