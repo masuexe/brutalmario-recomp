@@ -185,13 +185,18 @@ program.
 ## Reproduction
 
 ```
-python3 tools/audit_sprite_gaps.py
+PYTHONPATH=tests python3 -m unittest -v test_sprite_gaps
+python3 tools/audit_sprite_gaps.py --output local/check-sprite-gaps.json
 ```
 
-The report is `local/reports/native-sprite-gaps.json`, SHA-256
-`954c6828d4d71f7415c3e8760c3068b37ff5fbacb69104d1842a5f8bb0e20f55`. The tests
-are `tests/test_sprite_gaps.py` and pass 6/6. The full suite passes 269/269
-tests. The log is `local/reports/unit-tests-status.log`.
+The tests recompute the historical inventory using the 7hero, cheap-demo and mazo
+donors and the `demo11-native-sprite9e` recipient. Each ROM must match the
+size and SHA-256 in its build manifest. The tests compare a saved report
+when present and never write one. These static checks do not qualify
+gameplay in r52.
+
+The archived report is `local/reports/native-sprite-gaps.json`, SHA-256
+`954c6828d4d71f7415c3e8760c3068b37ff5fbacb69104d1842a5f8bb0e20f55`.
 
 ## Product merge (2026-11-05)
 

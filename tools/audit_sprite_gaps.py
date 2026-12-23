@@ -11,6 +11,7 @@ import argparse
 import json
 from pathlib import Path
 
+from audit_room_lists import list_bytes
 from audit_star_boss_donors import sprite_table
 from prepare_rom import verify
 from restore_star_world_1 import lorom, sha
@@ -21,43 +22,49 @@ DONORS = ('7hero', 'cheap-demo', 'mazo')
 RECIPIENT = 'demo11-native-sprite9e'
 
 
-def read(path):
-    return json.loads(Path(path).read_text())
+def rom_path(name):
+    directory = 'restoration' if name == RECIPIENT else 'content-versions'
+    return ROOT / 'local' / directory / name / 'rom.sfc'
+
+
+def verified_rom(name):
+    config = ROOT / 'config'
+    manifest = (config / 'restorations' / f'{name}.json' if name == RECIPIENT
+                else config / f'{name}-donor.json')
+    body = rom_path(name).read_bytes()
+    verify(body, json.loads(manifest.read_text())['output'], name)
+    return body
+
+
+def custom_entries(rom, room):
+    """Keep repeated placements in list order for the historical LoROM audits."""
+    data = list_bytes(rom, room)
+    if data[-1] != 0xFF:
+        raise ValueError(f'room {room:03X} sprite list lacks a terminator')
+    for cursor in range(1, len(data) - 1, 3):
+        if data[cursor] & 8:
+            yield data[cursor:cursor + 3]
 
 
 def slots_of(rom):
     result = {}
     for room in range(0x200):
-        pointer = (int.from_bytes(rom[lorom(0x05EC00+room*2):lorom(0x05EC00+room*2)+2], 'little') |
-                   rom[lorom(0x0EF100)+room] << 16)
-        try:
-            offset = lorom(pointer)
-            cursor = offset+1
-            while rom[cursor] != 0xFF:
-                entry = rom[cursor:cursor+3]
-                if entry[0] & 8:
-                    result.setdefault(entry[2], set()).add(room)
-                cursor += 3
-        except (ValueError, IndexError):
-            continue
+        for entry in custom_entries(rom, room):
+            result.setdefault(entry[2], set()).add(room)
     return result
 
 
 def record(rom, table, slot):
-    return rom[lorom(table)+slot*16:lorom(table)+slot*16+16]
+    start = lorom(table) + slot * 16
+    return rom[start:start + 16]
 
 
 def inventory():
-    versions = {v['id']: v for v in read(ROOT/'config/content-versions.json')['versions']}
-    base = (ROOT/'local/restoration'/RECIPIENT/'rom.sfc').read_bytes()
-    pin = read(ROOT/'config/restorations'/(RECIPIENT+'.json'))
-    verify(base, pin['output'], 'recipient')
+    base = verified_rom(RECIPIENT)
     base_table = sprite_table(base)[2]
     donors = {}
     for name in DONORS:
-        body = (ROOT/'local/content-versions'/name/'rom.sfc').read_bytes()
-        if name in versions:
-            verify(body, versions[name]['output'], name)
+        body = verified_rom(name)
         donors[name] = {'rom': body, 'table': sprite_table(body)[2]}
     used = slots_of(base)
     rows, gaps = [], []
