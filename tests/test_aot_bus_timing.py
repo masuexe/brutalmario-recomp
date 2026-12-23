@@ -436,13 +436,35 @@ class AotBusTimingTests(unittest.TestCase):
     def test_sprite_saved_y_loop_and_wrapping_destinations(self):
         self.sprite_probe(True)
 
+    def test_sprite_probes_reject_changed_callees_before_writing(self):
+        caller = FIXTURES['caller']
+        rom = bytearray(caller.offset + len(caller.code))
+        for spec in (FIXTURES['sprite'], FIXTURES['sprite_y'], caller):
+            rom[spec.offset:spec.offset + len(spec.code)] = spec.code
+        for saved_y in (False, True):
+            for name in ('caller', 'coordinate'):
+                target = FIXTURES[name]
+                changed = rom.copy()
+                changed[target.offset] ^= 1
+                with (
+                    self.subTest(saved_y=saved_y, callee=name),
+                    patch.object(type(self), 'rom', changed),
+                    patch.object(Path, 'write_text', side_effect=AssertionError('unexpected fixture write')),
+                    patch.object(self, 'emit', side_effect=AssertionError('unexpected code generation')),
+                    self.assertRaisesRegex(ValueError, rf'code mismatch at \${target.bank:02X}:{target.pc:04X}'),
+                ):
+                    self.sprite_probe(saved_y)
+
     def sprite_probe(self, saved_y):
         rom = self.require_rom('sprite tables')
         sprite = 'sprite_y' if saved_y else 'sprite'
         spec = self.checked_fixture(sprite)
+        # The caller ends with the coordinate routine. Check it first for a precise mismatch address.
+        self.checked_fixture('coordinate')
+        caller = self.checked_fixture('caller')
         offset = spec.bank * 32768
         table_base = 0xf0c5 if saved_y else 0xefcf
-        code = rom[spec.offset:offset+0x71d5]
+        code = rom[spec.offset:caller.offset + len(caller.code)]
         table = rom[offset+(table_base&32767):spec.offset]
         (self.path / 'sprite_fixture.h').write_text(
             f'#define CODE_PC {spec.pc}\n#define TABLE_BASE {table_base}\n'

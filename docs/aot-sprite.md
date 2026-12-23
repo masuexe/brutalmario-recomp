@@ -41,12 +41,16 @@ hits its deadline. No pinned upstream source or runtime patch changed.
 
 ## Differential qualification
 
-The new harness links all three generated functions and the pinned interpreter.
-It verifies the actual 85-byte function against the user's local ROM, and
-loads the indexed tables and intervening caller/helper bytes from that ROM
-into temporary fixtures. No ROM is bundled in the project or modified.
+The harness links all three generated functions and the pinned interpreter.
+For this 86-byte loop and the [saved-Y loop](aot-sprite-y.md), the test
+driver verifies all three functions against the local ROM before writing
+the fixture or generating C. The coordinate helper at $13F1C2 doubles as
+the final instructions of the caller at $13F1A7. Checking the helper
+before the caller pinpoints mismatches in that shared range. The driver
+copies the indexed tables and code through $13F1D4 into temporary fixtures.
+No ROM is bundled or modified.
 
-It passes **138,536 cases**:
+The loop that resets Y passes **138,536 cases**:
 
 - 4,800 complete executions cover slow/fast mirrored code, eight data-bank
   contexts including the actual table bank, index edges, direct-page offsets
