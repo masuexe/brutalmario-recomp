@@ -139,25 +139,38 @@ class AotBusTimingTests(unittest.TestCase):
         return subprocess.run([sys.executable, '-c', script], cwd=ROOT, env=env,
                               capture_output=True, text=True)
 
+    def compile_and_run(self, name, harness, *sources, defines=(), fixture_headers=True,
+                        timing=ROOT / 'recomp/aot_timing.c'):
+        """Always check compilation. The old generator probe expects a runtime failure."""
+        binary = self.path / name
+        command = ['cc', *(f'-D{define}=1' for define in defines), '-std=c11', '-O2',
+                   '-DSNESRECOMP_TRACE=0', '-DSNESRECOMP_REVERSE_DEBUG=0',
+                   f'-I{self.include}', '-I' + str(self.include / 'snes')]
+        if fixture_headers:
+            command.append(f'-I{self.path}')
+        command.extend([ROOT / 'tests' / harness, *sources, self.path / 'paced.c',
+                        timing, self.include / 'snes/interp816.c', '-o', binary])
+        build = subprocess.run(list(map(str, command)), capture_output=True, text=True)
+        self.assertEqual(build.returncode, 0, build.stdout + build.stderr)
+        return subprocess.run([str(binary)], capture_output=True, text=True)
+
+    def check_timing(self, name, harness, *sources, **options):
+        result = self.compile_and_run(name, harness, *sources, **options)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        print(result.stdout, end='')
+
     def build_run(self, generator, indexed=False, fixture=None):
         result = self.emit(generator, INDEXED_CODE if indexed else CODE, indexed, fixture)
         self.assertEqual(result.returncode, 0, result.stderr)
         generated = self.path / 'generated.c'
         generated.write_text(result.stdout)
-        binary = self.path / 'probe'
-        command = ['cc', '-std=c11', '-O2', '-DSNESRECOMP_TRACE=0',
-                   '-DSNESRECOMP_REVERSE_DEBUG=0', '-I' + str(self.include),
-                   '-I' + str(self.include / 'snes'),
-                   ROOT / ('tests/aot_wram_timing_test.c' if fixture else
-                           'tests/aot_indexed_timing_test.c' if indexed else 'tests/aot_bus_timing_test.c'), generated,
-                   self.path / 'paced.c', ROOT / 'recomp/aot_timing.c',
-                   self.include / 'snes/interp816.c', '-o', binary]
         if fixture:
-            command.insert(1, '-DCLEAR_FIXTURE=1' if fixture=='clear' else
-                           '-DCOPY_MMIO_FIXTURE=1' if fixture=='copy_mmio' else '-DCOPY_FIXTURE=1')
-        build = subprocess.run([str(x) for x in command], capture_output=True, text=True)
-        self.assertEqual(build.returncode, 0, build.stdout + build.stderr)
-        return subprocess.run([str(binary)], capture_output=True, text=True)
+            harness = 'aot_wram_timing_test.c'
+            defines = (f'{fixture.upper()}_FIXTURE',)
+        else:
+            harness = 'aot_indexed_timing_test.c' if indexed else 'aot_bus_timing_test.c'
+            defines = ()
+        return self.compile_and_run('probe', harness, generated, defines=defines, fixture_headers=False)
 
     def test_changed_or_truncated_rom_instructions_are_rejected(self):
         for data in (CODE[:-1], CODE[:-1] + bytes([CODE[-1] ^ 1])):
@@ -224,18 +237,7 @@ class AotBusTimingTests(unittest.TestCase):
             source.write_text('#include "cpu_state.h"\n' + declarations +
                               result.stdout.replace('Probe_', name + '_'))
             sources.append(source)
-        binary = self.path / 'sprite'
-        command = ['cc', '-std=c11', '-O2', '-DSNESRECOMP_TRACE=0',
-                   '-DSNESRECOMP_REVERSE_DEBUG=0', '-I' + str(self.include),
-                   '-I' + str(self.include / 'snes'), '-I' + str(self.path),
-                   ROOT / 'tests/aot_sprite_timing_test.c', *sources,
-                   self.path / 'paced.c', ROOT / 'recomp/aot_timing.c',
-                   self.include / 'snes/interp816.c', '-o', binary]
-        build = subprocess.run(list(map(str, command)), capture_output=True, text=True)
-        self.assertEqual(build.returncode, 0, build.stdout + build.stderr)
-        result = subprocess.run([str(binary)], capture_output=True, text=True)
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        print(result.stdout, end='')
+        self.check_timing('sprite', 'aot_sprite_timing_test.c', *sources)
 
     def test_records_word_stores_decimal_pointers_nested_calls_and_deadlines(self):
         rom = self.require_rom('record masks')
@@ -255,18 +257,7 @@ class AotBusTimingTests(unittest.TestCase):
             source.write_text('#include "cpu_state.h"\n'+declarations+
                               result.stdout.replace('Probe_',name+'_'))
             sources.append(source)
-        binary=self.path/'records'
-        command=['cc','-std=c11','-O2','-DSNESRECOMP_TRACE=0',
-                 '-DSNESRECOMP_REVERSE_DEBUG=0','-I'+str(self.include),
-                 '-I'+str(self.include/'snes'),'-I'+str(self.path),
-                 ROOT/'tests/aot_records_timing_test.c',*sources,
-                 self.path/'paced.c',ROOT/'recomp/aot_timing.c',
-                 self.include/'snes/interp816.c','-o',binary]
-        build=subprocess.run(list(map(str,command)),capture_output=True,text=True)
-        self.assertEqual(build.returncode,0,build.stdout+build.stderr)
-        result=subprocess.run([str(binary)],capture_output=True,text=True)
-        self.assertEqual(result.returncode,0,result.stdout+result.stderr)
-        print(result.stdout,end='')
+        self.check_timing('records', 'aot_records_timing_test.c', *sources)
 
     def test_buffer_flags_lookup_predicate_masks_and_deadlines(self):
         self.buffer_flags_probe(None)
@@ -296,18 +287,7 @@ class AotBusTimingTests(unittest.TestCase):
         result = self.emit(self.generator, fixture='buffer_flags', fixture_code=code)
         self.assertEqual(result.returncode, 0, result.stderr)
         source = self.path/'buffer_flags.c'; source.write_text(result.stdout)
-        binary = self.path/'buffer_flags'
-        command = ['cc', '-std=c11', '-O2', '-DSNESRECOMP_TRACE=0',
-                   '-DSNESRECOMP_REVERSE_DEBUG=0', '-I'+str(self.include),
-                   '-I'+str(self.include/'snes'), '-I'+str(self.path),
-                   ROOT/'tests/aot_buffer_flags_timing_test.c', source,
-                   self.path/'paced.c', ROOT/'recomp/aot_timing.c',
-                   self.include/'snes/interp816.c', '-o', binary]
-        build = subprocess.run(list(map(str, command)), capture_output=True, text=True)
-        self.assertEqual(build.returncode, 0, build.stdout+build.stderr)
-        result = subprocess.run([str(binary)], capture_output=True, text=True)
-        self.assertEqual(result.returncode, 0, result.stdout+result.stderr)
-        print(result.stdout, end='')
+        self.check_timing('buffer_flags', 'aot_buffer_flags_timing_test.c', source)
 
     def test_buffer_read_width_stack_predicate_and_deadlines(self):
         self.buffer_read_probe('original', 0x7ec800)
@@ -330,18 +310,7 @@ class AotBusTimingTests(unittest.TestCase):
         result = self.emit(self.generator, fixture='buffer_read', fixture_code=code)
         self.assertEqual(result.returncode, 0, result.stderr)
         source = self.path/'buffer_read.c'; source.write_text(result.stdout)
-        binary = self.path/'buffer_read'
-        command = ['cc', '-std=c11', '-O2', '-DSNESRECOMP_TRACE=0',
-                   '-DSNESRECOMP_REVERSE_DEBUG=0', '-I'+str(self.include),
-                   '-I'+str(self.include/'snes'), '-I'+str(self.path),
-                   ROOT/'tests/aot_buffer_read_timing_test.c', source,
-                   self.path/'paced.c', ROOT/'recomp/aot_timing.c',
-                   self.include/'snes/interp816.c', '-o', binary]
-        build = subprocess.run(list(map(str, command)), capture_output=True, text=True)
-        self.assertEqual(build.returncode, 0, build.stdout+build.stderr)
-        result = subprocess.run([str(binary)], capture_output=True, text=True)
-        self.assertEqual(result.returncode, 0, result.stdout+result.stderr)
-        print(result.stdout, end='')
+        self.check_timing('buffer_read', 'aot_buffer_read_timing_test.c', source)
 
     def test_buffer_index_words_flags_and_deadlines(self):
         self.buffer_index_probe(False)
@@ -362,18 +331,7 @@ class AotBusTimingTests(unittest.TestCase):
         result = self.emit(self.generator, fixture='buffer_index', fixture_code=code)
         self.assertEqual(result.returncode, 0, result.stderr)
         source = self.path/'buffer_index.c'; source.write_text(result.stdout)
-        binary = self.path/'buffer_index'
-        command = ['cc', '-std=c11', '-O2', '-DSNESRECOMP_TRACE=0',
-                   '-DSNESRECOMP_REVERSE_DEBUG=0', '-I'+str(self.include),
-                   '-I'+str(self.include/'snes'), '-I'+str(self.path),
-                   ROOT/'tests/aot_buffer_index_timing_test.c', source,
-                   self.path/'paced.c', ROOT/'recomp/aot_timing.c',
-                   self.include/'snes/interp816.c', '-o', binary]
-        build = subprocess.run(list(map(str, command)), capture_output=True, text=True)
-        self.assertEqual(build.returncode, 0, build.stdout+build.stderr)
-        result = subprocess.run([str(binary)], capture_output=True, text=True)
-        self.assertEqual(result.returncode, 0, result.stdout+result.stderr)
-        print(result.stdout, end='')
+        self.check_timing('buffer_index', 'aot_buffer_index_timing_test.c', source)
 
     def test_restore_pointer_bytes_flags_and_deadlines(self):
         self.helper_probe('restore_pointer')
@@ -402,17 +360,7 @@ class AotBusTimingTests(unittest.TestCase):
         result = self.emit(self.generator, fixture=fixture)
         self.assertEqual(result.returncode, 0, result.stderr)
         source = self.path/'helper.c'; source.write_text(result.stdout)
-        binary = self.path/'helper'
-        command = ['cc', '-std=c11', '-O2', '-DSNESRECOMP_TRACE=0',
-                   '-DSNESRECOMP_REVERSE_DEBUG=0', '-I'+str(self.include),
-                   '-I'+str(self.include/'snes'), '-I'+str(self.path),
-                   ROOT/'tests/aot_helpers_timing_test.c', source, self.path/'paced.c',
-                   ROOT/'recomp/aot_timing.c', self.include/'snes/interp816.c', '-o', binary]
-        build = subprocess.run(list(map(str, command)), capture_output=True, text=True)
-        self.assertEqual(build.returncode, 0, build.stdout+build.stderr)
-        result = subprocess.run([str(binary)], capture_output=True, text=True)
-        self.assertEqual(result.returncode, 0, result.stdout+result.stderr)
-        print(result.stdout, end='')
+        self.check_timing('helper', 'aot_helpers_timing_test.c', source)
 
     def test_bank15_coordinate_caller_and_deadline_continuations(self):
         self.caller_probe(bank15=True)
@@ -437,20 +385,9 @@ class AotBusTimingTests(unittest.TestCase):
             source.write_text('#include "cpu_state.h"\n' + declarations +
                               result.stdout.replace('Probe_', name + '_'))
             sources.append(source)
-        binary = self.path / 'caller'
-        command = ['cc', '-std=c11', '-O2', '-DSNESRECOMP_TRACE=0',
-                   '-DSNESRECOMP_REVERSE_DEBUG=0', '-I' + str(self.include),
-                   '-I' + str(self.include / 'snes'),
-                   ROOT / 'tests/aot_caller_timing_test.c', *sources,
-                   self.path / 'paced.c', ROOT / 'recomp/aot_timing.c',
-                   self.include / 'snes/interp816.c', '-o', binary]
-        if bank15:
-            command.insert(1, '-DBANK15_FIXTURE=1')
-        build = subprocess.run(list(map(str, command)), capture_output=True, text=True)
-        self.assertEqual(build.returncode, 0, build.stdout + build.stderr)
-        result = subprocess.run([str(binary)], capture_output=True, text=True)
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        print(result.stdout, end='')
+        defines = ('BANK15_FIXTURE',) if bank15 else ()
+        self.check_timing('caller', 'aot_caller_timing_test.c', *sources,
+                          defines=defines, fixture_headers=False)
 
     def test_unqualified_nested_callee_is_rejected(self):
         code = bytearray(CALLER_CODE)
@@ -506,24 +443,14 @@ class AotBusTimingTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         generated = self.path / 'coordinate.c'
         generated.write_text(result.stdout)
-        binary = self.path / 'coordinate'
-        command = ['cc', '-std=c11', '-O2', '-DSNESRECOMP_TRACE=0',
-                   '-DSNESRECOMP_REVERSE_DEBUG=0', '-I' + str(self.include),
-                   '-I' + str(self.include / 'snes'), '-I' + str(self.path),
-                   ROOT / 'tests/aot_coordinate_timing_test.c', generated,
-                   self.path / 'paced.c', ROOT / 'recomp/aot_timing.c',
-                   self.include / 'snes/interp816.c', '-o', binary]
-        if bank15:
-            command.insert(1, '-DBANK15_FIXTURE=1')
-        if narrow:
-            command.insert(1, '-DNARROW_FIXTURE=1')
+        defines = []
         if guard:
-            command.insert(1, '-DCOORDINATE_OVERRIDE=1')
-        build = subprocess.run([str(x) for x in command], capture_output=True, text=True)
-        self.assertEqual(build.returncode, 0, build.stdout + build.stderr)
-        result = subprocess.run([str(binary)], capture_output=True, text=True)
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        print(result.stdout, end='')
+            defines.append('COORDINATE_OVERRIDE')
+        if narrow:
+            defines.append('NARROW_FIXTURE')
+        if bank15:
+            defines.append('BANK15_FIXTURE')
+        self.check_timing('coordinate', 'aot_coordinate_timing_test.c', generated, defines=defines)
 
     def test_palette_write_events_match_with_legacy_counterexample(self):
         """Total-clock equality must not hide different hardware event times."""
@@ -594,17 +521,8 @@ class AotBusTimingTests(unittest.TestCase):
         wrapper = self.path / 'production_timing.c'
         wrapper.write_text('#define M1AotBusWriteSupported M1ProductionBusWriteSupported\n'
                            f'#include "{ROOT / "recomp/aot_timing.c"}"\n')
-        binary = self.path / 'palette-events'
-        command = ['cc', '-std=c11', '-O2', '-DSNESRECOMP_TRACE=0',
-                   '-DSNESRECOMP_REVERSE_DEBUG=0', '-I' + str(self.include),
-                   '-I' + str(self.include / 'snes'), '-I' + str(self.path),
-                   ROOT / ('tests/aot_palette_loop_test.c' if loop else 'tests/aot_mmio_event_test.c'),
-                   generated, legacy,
-                   self.path / 'paced.c', wrapper,
-                   self.include / 'snes/interp816.c', '-o', binary]
-        build = subprocess.run([str(x) for x in command], capture_output=True, text=True)
-        self.assertEqual(build.returncode, 0, build.stdout + build.stderr)
-        result = subprocess.run([str(binary)], capture_output=True, text=True)
+        harness = 'aot_palette_loop_test.c' if loop else 'aot_mmio_event_test.c'
+        result = self.compile_and_run('palette-events', harness, generated, legacy, timing=wrapper)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         return result
 
