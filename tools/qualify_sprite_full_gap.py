@@ -5,6 +5,7 @@ The target carries 31 custom sprite records from cheap-demo. This tool checks
 the identities, every installed record, the pack layout and the room actor
 parity for a sample of rooms. It does not claim movement or a course pass.
 """
+import re
 import sys
 
 from capture_fixtures import capture_dir
@@ -30,26 +31,29 @@ ROOMS = {
 }
 
 
+def stall_sample(directory, room):
+    first = wram(directory, 'r1')
+    last = wram(directory, 'r2')
+    # A real stall can produce two byte-identical dumps. Check the host clock.
+    log = (directory / 'run.log').read_text()
+    frames = re.findall(r'^script f=(\d+) (?:dump (r[12]) (?:ok|fb=\d+x\d+ .*)|quit)$', log, re.M)
+    require([tag for _, tag in frames] == ['r1', 'r2', '']
+            and int(frames[1][0]) - int(frames[0][0]) == 100 and frames[1][0] == frames[2][0],
+            f'{directory.name} expected r1 and r2 100 frames apart')
+    require(all(int.from_bytes(body[0x10B:0x10D], 'little') == int(room, 16)
+                for body in (first, last)), f'{directory.name} expected room {room}')
+    frame = int.from_bytes(first[0x13:0x15], 'little')
+    later = int.from_bytes(last[0x13:0x15], 'little')
+    return {'mode': first[0x100], 'frame': frame, 'frame_later': later,
+            'frozen': frame == later and first[0x100] == last[0x100]}
+
+
 def stalled_report(locate):
-    """Record the mode and the frame counter of each stalled room."""
     result = {}
     for room, (donor_dir, native_dir) in STALLED_ROOMS.items():
-        entry = {}
-        for host, directory in (('donor', donor_dir), ('native', native_dir)):
-            directory = locate(directory)
-            a = wram(directory, 'r1', optional=True)
-            if a is None:
-                entry[host] = None
-                continue
-            b = wram(directory, 'r2', optional=True) or a
-            entry[host] = {'mode': a[0x100],
-                           'frame': a[0x13] | (a[0x14] << 8),
-                           'frame_later': b[0x13] | (b[0x14] << 8),
-                           'frozen': (a[0x13] | (a[0x14] << 8)) ==
-                                     (b[0x13] | (b[0x14] << 8))}
-        result[room] = {'donor': entry.get('donor'), 'native': entry.get('native'),
-                        'native_frozen': bool(entry.get('native')
-                                              and entry['native']['frozen'])}
+        donor = stall_sample(locate(donor_dir), room)
+        native = stall_sample(locate(native_dir), room)
+        result[room] = {'donor': donor, 'native': native, 'native_frozen': native['frozen']}
     return result
 
 
@@ -65,14 +69,9 @@ PHASE_ROOMS = {
 
 def oneframe_phase(donor_dir, native_dir, first, count, tag):
     """Find the frame offset that aligns the actor rows of one room."""
-    def rows(directory, frame):
-        body = wram(directory, f'{tag}{frame}', optional=True)
-        return raw_rows(body) if body is not None else None
-
-    donor = {frame: rows(donor_dir, frame) for frame in range(first, first+count)}
-    native = {frame: rows(native_dir, frame) for frame in range(first, first+count)}
-    donor = {key: value for key, value in donor.items() if value is not None}
-    native = {key: value for key, value in native.items() if value is not None}
+    frames = range(first, first + count)
+    donor = {f: raw_rows(wram(donor_dir, f'{tag}{f}')) for f in frames}
+    native = {f: raw_rows(wram(native_dir, f'{tag}{f}')) for f in frames}
     offset, equal, checked = best_alignment(donor, native, range(-60, 61), prefer_nearest=False)
     mismatched = [frame for frame in sorted(donor)
                   if (frame+offset) in native and donor[frame] != native[frame+offset]]
@@ -86,23 +85,23 @@ def open_room(donor_dir, native_dir):
     return {'donor_actors': len(donor), 'native_actors': len(native), 'rows_equal': donor == native}
 
 
+def entry_room(room, donor_dir, native_dir, tags):
+    samples = room_samples(donor_dir, native_dir, tags, include_modes=True)
+    for tag, sample in samples.items():
+        require(sample['rows_equal'] is not None, f'room {room} missing {tag} sample')
+    matched = sum(sample['rows_equal'] for sample in samples.values())
+    live = all(sample['native_mode'] >= 0x13 for sample in samples.values())
+    exact = live and matched == len(tags) > 0
+    require(exact, f'room {room} does not match the donor')
+    return {'samples': samples, 'checked': len(tags), 'matched': matched, 'required_exact': True,
+            'same_mode': all(s['native_mode'] == s['donor_mode'] for s in samples.values()),
+            'native_live': live, 'rows_equal': exact}
+
+
 def measure(locate, scope):
     report, recipes = combined_target(TARGET, scope, 35)
-    rooms = {}
-    for room, (donor_dir, native_dir, tags) in ROOMS.items():
-        samples = room_samples(locate(donor_dir), locate(native_dir), tags, include_modes=True)
-        checked = [tag for tag, sample in samples.items()
-                   if sample['rows_equal'] is not None]
-        matched = [tag for tag in checked if samples[tag]['rows_equal']]
-        same_mode = all(samples[tag]['native_mode'] == samples[tag]['donor_mode']
-                        for tag in checked)
-        live = all(samples[tag]['native_mode'] >= 0x13 for tag in checked)
-        rooms[room] = {'samples': samples, 'checked': len(checked),
-                       'matched': len(matched), 'required_exact': True,
-                       'same_mode': same_mode, 'native_live': live,
-                       'rows_equal': (live and len(checked) > 0
-                                      and checked == matched)}
-        require(rooms[room]['rows_equal'], f'room {room} does not match the donor')
+    rooms = {room: entry_room(room, locate(donor), locate(native), tags)
+             for room, (donor, native, tags) in ROOMS.items()}
     counters = module_views(locate(ROOMS['155'][1]))
     require(len(counters) >= 37, 'fewer than 37 module views ran')
     return {**report,

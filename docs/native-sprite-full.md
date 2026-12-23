@@ -284,6 +284,9 @@ Each capture has a receipt. The report includes the receipt hashes, so
 new paths and runtime timings in logs can change the report digest.
 
 The historical tool `tools/qualify_sprite_full_gap.py` reproduces the old
-mixed-build format from separate archived inputs. The old report
+mixed-build format from separate archived inputs. Both hosts must supply
+every required entry sample and each full phase series before alignment.
+Stall checks require `r1` and `r2` in the requested room, logged 100 frames
+apart. A stall requires an unchanged game mode and counter. The old report
 `local/reports/native-sprite-full-final.json` has SHA-256
 `1a04206364c2cdbf53fb8abefa7aa743f011dff4ee42fe8059d82a9c938d929e`.
