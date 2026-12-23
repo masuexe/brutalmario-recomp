@@ -39,6 +39,12 @@ and input receipt.
 Music checks cover the track request and the bytes uploaded to audio RAM.
 Listening quality and unassisted completion remain separate checks.
 
+Use `python3 tools/fb_to_png.py IN.bmp OUT.png` for both 24-bit `*.fb.bmp`
+frames and 32-bit `ws_dumps/*.bmp` presentation captures. The widescreen
+tests require the native top-down layout and exact file and pixel sizes.
+They write five PNGs to the session's `reports/` directory. To check the
+reader without a game build, run `python3 -O tests/test_fb_to_png.py`.
+
 ## Preparing products r41 through r52
 
 Historical replay remains available through `--from-target`. To prepare

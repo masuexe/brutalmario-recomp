@@ -6,32 +6,39 @@ import zlib
 from pathlib import Path
 
 
-def read_bmp(path):
+def read_bmp(path, *, widescreen=False):
+    """Return top-down RGB rows, optionally enforcing bm_ws_write_bmp's layout."""
     data = Path(path).read_bytes()
-    if data[:2] != b'BM':
-        raise ValueError('not a BMP file')
-    offset = int.from_bytes(data[10:14], 'little')
-    width = int.from_bytes(data[18:22], 'little', signed=True)
-    height = int.from_bytes(data[22:26], 'little', signed=True)
-    bpp = int.from_bytes(data[28:30], 'little')
-    if bpp != 24:
-        raise ValueError('only 24-bit BMP is supported')
-    stride = (width * 3 + 3) & ~3
-    pixels = []
-    for row in range(abs(height)):
-        start = offset + row * stride
-        line = data[start:start + width * 3]
-        rgb = bytearray()
-        for x in range(width):
-            b, g, r = line[x * 3:x * 3 + 3]
-            rgb += bytes((r, g, b))
-        pixels.append(bytes(rgb))
+    if len(data) < 54 or data[:2] != b'BM':
+        raise ValueError(f'{path}: invalid BMP header')
+    size, offset, dib, width, height, planes, bits, compression, image_size = (
+        struct.unpack_from('<I4xIIiiHHII', data, 2))
+    if (dib < 40 or offset < 14 + dib or width <= 0 or height == 0 or
+            planes != 1 or bits not in (24, 32) or compression != 0):
+        raise ValueError(f'{path}: unsupported BMP layout')
+    step = bits // 8
+    stride = (width * step + 3) & ~3
+    payload = stride * abs(height)
+    if len(data) < offset + payload:
+        raise ValueError(f'{path}: truncated BMP pixels')
+    if widescreen:
+        if bits != 32 or height > 0 or offset != 54:
+            raise ValueError(f'{path}: expected a top-down 32-bit widescreen BMP')
+        if size != len(data) or image_size != payload or offset + payload != size:
+            raise ValueError(f'{path}: inconsistent widescreen BMP size')
+
+    rows = []
+    for start in range(offset, offset + payload, stride):
+        line = data[start:start + width * step]
+        rgb = bytearray(width * 3)
+        rgb[0::3], rgb[1::3], rgb[2::3] = line[2::step], line[1::step], line[0::step]
+        rows.append(bytes(rgb))
     if height > 0:
-        pixels.reverse()
-    return width, abs(height), pixels
+        rows.reverse()
+    return width, abs(height), rows
 
 
-def write_png(path, width, height, rows, scale=1):
+def write_png(path, width, height, rows, scale=1, *, compression=9):
     def chunk(tag, payload):
         return (struct.pack('>I', len(payload)) + tag + payload +
                 struct.pack('>I', zlib.crc32(tag + payload) & 0xFFFFFFFF))
@@ -46,7 +53,7 @@ def write_png(path, width, height, rows, scale=1):
     png = (b'\x89PNG\r\n\x1a\n' +
            chunk(b'IHDR', struct.pack('>IIBBBBB', width * scale,
                                       height * scale, 8, 2, 0, 0, 0)) +
-           chunk(b'IDAT', zlib.compress(bytes(raw), 9)) + chunk(b'IEND', b''))
+           chunk(b'IDAT', zlib.compress(bytes(raw), compression)) + chunk(b'IEND', b''))
     Path(path).write_bytes(png)
 
 

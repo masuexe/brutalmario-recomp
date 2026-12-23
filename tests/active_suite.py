@@ -20,6 +20,7 @@ CASES = (
     "test_room116_countdown_gfx.ActiveRoom116Tests",
     "test_product_r50_yoshi_start.ActiveSaveTests",
     "test_product_r51_overworld_music.ActiveMusicTests",
+    "test_fb_to_png",
     "test_product_r52_widescreen_and_mods",
     "test_public_beta_package.PublicBetaPackageTests.test_active_delta_patch_roundtrip_and_manifest",
 )
