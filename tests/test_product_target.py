@@ -8,6 +8,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools'))
 import native_sprite_gap as gap
+import qualify_gap_regression as regression
 from prepare_rom import verify
 
 
@@ -92,14 +93,14 @@ class ProductTargetTests(unittest.TestCase):
         offset = 1606930
         self.assertEqual(self.rom[offset:offset+len(record)], record)
 
-    @unittest.skipUnless((ROOT / "local/reports/native-sprite-full-regression-product.json").exists(),
-                         "requires the product regression report")
+    @unittest.skipUnless((regression.DIRECTORY / regression.PRODUCT / "report.json").exists(),
+                         "requires the verified unchanged-route replay")
     def test_unchanged_routes_match_the_baseline(self):
-        report = json.loads((ROOT / "local/reports/native-sprite-full-regression-product.json").read_text())
-        self.assertEqual(report["gap"], "demo11-native-product")
-        self.assertEqual(report["equal"], report["total"])
-        self.assertGreaterEqual(report["total"], 30)
-
+        report = regression.check(regression.DIRECTORY, regression.PRODUCT)
+        self.assertEqual(report["baseline"], regression.BASE)
+        self.assertEqual(report["gap"], regression.PRODUCT)
+        self.assertEqual((report["equal"], report["total"]), (32, 32))
+        self.assertEqual([route["total"] for route in report["routes"].values()], [1, 11, 20])
 
     def test_launcher_lists_every_pack(self):
         import subprocess
