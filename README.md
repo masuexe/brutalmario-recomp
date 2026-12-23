@@ -61,6 +61,9 @@ To create both ROM-free ZIPs from WSL with MSVC and the Windows SDL3
 dependency available, run `python3 tools/package_public_beta.py`. Use a
 fresh `--out-dir` for each subsequent run. The packager checks host and
 source identities even when two products share the same ROM.
+With both builds available, run the optional
+[Linux and Windows practice regression](docs/windows-practice-cheats.md#cross-platform-practice-regression)
+with `python3 -B tests/practice_parity.py`.
 
 ## Documentation
 

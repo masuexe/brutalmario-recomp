@@ -15,7 +15,7 @@ sys.path.insert(0, str(ROOT / 'tools'))
 import build_smw_delta
 import native_preflight as audit
 import native_runtime
-import play_windows_target
+import host_launch
 import product_history as product
 from restore_star_world_1 import lorom
 
@@ -391,6 +391,6 @@ class NativeInputTests(unittest.TestCase):
         native_runtime.native_sprite_gap.environment(R52, original)
         packed = build_smw_delta.collect_target_packs(R52)
         self.assertEqual([(p['variable'], str(p['source_path'])) for p in packed], list(original.items()))
-        with patch.object(play_windows_target, 'win', side_effect=str):
-            self.assertEqual(play_windows_target.pack_environment(R52), original)
+        with patch.object(host_launch.sys, 'platform', 'win32'):
+            self.assertEqual(host_launch.pack_environment(R52, 'windows'), original)
         self.assertEqual(len(original), 71)

@@ -31,6 +31,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 
 import build_smw_delta as delta
 import native_build
+from host_launch import host_command, host_environment, host_path, pack_environment
 from qualify_console_performance import qualify
 from restoration_targets import RESTORATIONS, add_product_target
 
@@ -41,16 +42,6 @@ CMD_EXE = "/mnt/c/WINDOWS/system32/cmd.exe"
 
 def sha256_file(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
-
-
-def wsl_unc_root() -> str:
-    return subprocess.check_output(["wslpath", "-w", str(ROOT)], text=True).strip()
-
-
-def host_path(path: Path, platform: str) -> str:
-    if platform == "windows" and sys.platform != "win32":
-        return subprocess.check_output(["wslpath", "-w", str(path)], text=True).strip()
-    return str(path)
 
 
 def run_cmd_bat(bat_path: Path, log_path: Path, timeout: int = 600) -> None:
@@ -180,7 +171,7 @@ def build_windows_game_binary(target: str, force: bool = False) -> Path:
     link_rsp.write_text("\n".join(all_objs) + "\n" + sys_libs + "\n", encoding="utf-8")
 
     bat = win_dir / "build_windows.bat"
-    unc = wsl_unc_root()
+    unc = host_path(ROOT, "windows")
     bat.write_text(
         "@echo off\r\n"
         f'pushd "{unc}" || exit /b 1\r\n'
@@ -236,7 +227,7 @@ def build_launchers(cache_dir: Path) -> tuple[Path, Path]:
     bat = cache_dir / "build_launcher_win.bat"
     bat.write_text(
         "@echo off\r\n"
-        f'pushd "{wsl_unc_root()}" || exit /b 1\r\n'
+        f'pushd "{host_path(ROOT, "windows")}" || exit /b 1\r\n'
         f'call "{VCVARS_BAT}" >nul || exit /b 1\r\n'
         f'cl /nologo /O2 /W4 /WX /MT /std:c11 /utf-8 /DWIN32 /D_CRT_SECURE_NO_WARNINGS '
         f'/I"local\\upstream\\snesrecomp\\runner\\src" '
@@ -260,7 +251,7 @@ def verify_platform_binary(target: str, platform: str, binary: Path, out_dir: Pa
     out_dir.mkdir(parents=True)
 
     rest_dir = ROOT / "local/restoration" / target
-    packs = delta.collect_target_packs(target)
+    packs = pack_environment(target, platform)
     script = out_dir / "probe.script"
     script.write_text(f"turbo on\nwait {frames}\ndump probe\nquit\n")
 
@@ -276,33 +267,14 @@ def verify_platform_binary(target: str, platform: str, binary: Path, out_dir: Pa
         cap.mkdir()
         config = cap / "config.ini"
         shutil.copyfile(ROOT / "recomp/m1-config.ini", config)
-        env = {k: v for k, v in os.environ.items() if not k.startswith(("BM_", "SNESRECOMP_", "M1_"))}
-        env.update(
-            SDL_VIDEODRIVER="dummy",
-            SDL_AUDIODRIVER="dummy",
-            SNESRECOMP_HOST_PROFILE="1",
-            SNESRECOMP_APU_MASTER_CLOCK="1",
-            SNESRECOMP_REWIND="0",
-            SNESRECOMP_DUMP_DIR=host_path(cap, platform),
-        )
-        for p in packs:
-            env[p["variable"]] = host_path(p["source_path"], platform)
+        settings = {"SNESRECOMP_HOST_PROFILE": "1"}
         if mode == "aspect":
-            env.update(SNESRECOMP_SETTINGS_MENU="1",
-                       SNESRECOMP_SETTINGS_COMMANDS="widescreen on;aspect 4:3;close")
+            settings.update(SNESRECOMP_SETTINGS_MENU="1",
+                            SNESRECOMP_SETTINGS_COMMANDS="widescreen on;aspect 4:3;close")
         if mode == "console":
-            env.update(SNESRECOMP_CHEAT_CONSOLE="1", SNESRECOMP_CHEAT_CONSOLE_COMMANDS="help;close")
-        if platform == "windows" and sys.platform != "win32":
-            forwarded = [k for k in env if k.startswith(("BM_", "SNESRECOMP_", "SDL_"))]
-            env["WSLENV"] = ":".join(forwarded)
-
-        cmd = [
-            str(exe_to_run),
-            "--no-launcher",
-            "--config", host_path(config, platform),
-            "--rom", host_path(rest_dir / "rom.sfc", platform),
-            "--script", host_path(script, platform),
-        ]
+            settings.update(SNESRECOMP_CHEAT_CONSOLE="1", SNESRECOMP_CHEAT_CONSOLE_COMMANDS="help;close")
+        env = host_environment(platform, packs, dump_dir=cap, settings=settings)
+        cmd = host_command(platform, exe_to_run, config=config, rom=rest_dir / "rom.sfc", script=script)
         (cap / "receipt.json").write_text(
             json.dumps(
                 {

@@ -11,6 +11,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools'))
+import host_launch
 import play_windows_target as windows
 
 
@@ -44,7 +45,7 @@ class WindowsLauncherTests(unittest.TestCase):
         with patch.object(windows, 'ROOT', root), patch.object(sys, 'argv', argv), \
              patch.object(windows.native_build, 'verify_binary', return_value=receipt) as verify, \
              patch.object(windows, 'pack_environment', return_value={}), \
-             patch.object(windows, 'win', side_effect=str), redirect_stdout(io.StringIO()), \
+             patch.object(host_launch.sys, 'platform', 'win32'), redirect_stdout(io.StringIO()), \
              patch.object(windows.subprocess, 'run') as child:
             with self.assertRaisesRegex(SystemExit, 'differs'):
                 windows.main()

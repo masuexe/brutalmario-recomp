@@ -7,7 +7,6 @@ Historical targets keep the original r14 launcher and fixed waits.
 import argparse
 import hashlib
 import json
-import os
 from pathlib import Path
 import subprocess
 import sys
@@ -17,6 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools'))
 
 import native_build
+from host_launch import host_command, host_environment, pack_environment
 from native_session import backup_save, prepare_session
 from restoration_targets import ACTIVE_PRODUCT, RESTORATIONS
 from practice_script import add_practice_arguments, build_script, coordinate, session_script
@@ -24,13 +24,6 @@ from practice_script import add_practice_arguments, build_script, coordinate, se
 SHIPPED_BUNDLE = ROOT / 'local/release/product-r14-event30-v2'
 SHIPPED_BINARY = SHIPPED_BUNDLE / 'bin' / 'BrutalMario.exe'
 SHIPPED_ROM_SHA = 'a1c9d7c8f09399b60193302e33bb1c8111ac0fe8e5b1cb5684fb6f277fddbf91'
-
-
-def win(path):
-    """Return the Windows form of a WSL path."""
-    if sys.platform == 'win32':
-        return str(path)
-    return subprocess.check_output(['wslpath', '-w', str(path)], text=True).strip()
 
 
 def sha256(data):
@@ -85,18 +78,6 @@ def add_music(script_text, slot):
     return script_text.replace('turbo off\n', block + 'turbo off\n')
 
 
-def pack_environment(target):
-    """Return the content pack variables for one target."""
-    from native_runtime import verified_product_packs
-    return {pack['variable']: win(path) for pack, path in verified_product_packs(target)}
-
-
-def launch_command(executable, rom, script_path, config):
-    # WSL starts the executable by its Linux path. The guest opens Windows paths.
-    return [str(executable), '--no-launcher', '--config', win(config),
-            '--rom', win(rom), '--script', win(script_path)]
-
-
 def active_image(override):
     name = RESTORATIONS[ACTIVE_PRODUCT]['binary'] + '.exe'
     binary = ROOT / 'local/build-windows' / ACTIVE_PRODUCT / name
@@ -112,14 +93,9 @@ def active_image(override):
 
 def launch(args, executable, rom, script_path, config_path):
     play_dir = script_path.parent
-    environment = dict(os.environ)
-    packs = pack_environment(args.target)
-    environment.update(packs)
-    if sys.platform == 'linux':
-        # WSL interop does not forward ordinary variables to the Windows
-        # process. WSLENV names the variables that cross the boundary.
-        environment['WSLENV'] = ':'.join(filter(None, [environment.get('WSLENV'), *sorted(packs)]))
-    command = launch_command(executable, rom, script_path, config_path)
+    packs = pack_environment(args.target, 'windows')
+    environment = host_environment('windows', packs)
+    command = host_command('windows', executable, config=config_path, rom=rom, script=script_path)
     print('launch:', ' '.join(command))
     print('packs:', len(packs))
     if args.target == ACTIVE_PRODUCT and args.complete_all:

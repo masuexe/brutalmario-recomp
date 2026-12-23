@@ -1,7 +1,6 @@
 """Run the active product with private settings, mods, key bindings and saves."""
 import hashlib
 import json
-import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -11,11 +10,12 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT / "tools") not in sys.path:
     sys.path.insert(0, str(ROOT / "tools"))
 
-import native_sprite_gap
+from host_launch import host_command, host_environment, host_path, pack_environment
 from restoration_targets import ACTIVE_PRODUCT, RESTORATIONS
 
 TARGET = ACTIVE_PRODUCT
 BINARY = ROOT / "local/build" / TARGET / RESTORATIONS[TARGET]["binary"]
+WINDOWS_BINARY = ROOT / "local/build-windows" / TARGET / (BINARY.name + ".exe")
 MODS_STAGE_SRC = ROOT / "local/build" / TARGET / "mods/preloaded"
 ROM_PATH = ROOT / "local/restoration" / TARGET / "rom.sfc"
 
@@ -30,6 +30,7 @@ def run_session(
     mod_overrides: dict[tuple[str, str, str], bytes] | None = None,
     capture_pixels: bool = True,
     seed_save: Path | None = None,
+    platform: str = "linux",
 ) -> tuple[subprocess.CompletedProcess, Path]:
     session_dir.mkdir(parents=True)
     (session_dir / "saves").mkdir()
@@ -55,38 +56,27 @@ def run_session(
     script_path = session_dir / "input.script"
     script_path.write_text(script_text, encoding="utf-8")
 
-    env = {k: v for k, v in os.environ.items() if not k.startswith(("BM_", "SNESRECOMP_", "M1_"))}
-    env.update(
-        SDL_VIDEODRIVER="dummy",
-        SDL_AUDIODRIVER="dummy",
-        SNESRECOMP_REWIND="0",
-        SNESRECOMP_DUMP_DIR=str(session_dir),
-        SNESRECOMP_SEPARATE_ECHO="1",
-        SNESRECOMP_APU_MASTER_CLOCK="1",
-    )
+    settings = {"SNESRECOMP_SEPARATE_ECHO": "1"}
     if capture_pixels:
         ws_dir = session_dir / "ws_dumps"
-        ws_dir.mkdir(parents=True, exist_ok=True)
-        env["BM_WS_DUMP_DIR"] = str(ws_dir)
-    native_sprite_gap.environment(TARGET, env)
+        ws_dir.mkdir()
+        settings["BM_WS_DUMP_DIR"] = host_path(ws_dir, platform)
     if extra_env:
-        env.update(extra_env)
+        settings.update(extra_env)
+    env = host_environment(platform, pack_environment(TARGET, platform),
+                           dump_dir=session_dir, settings=settings)
 
     # The host reads or creates keybinds.ini next to the executable.
-    binary = session_dir / BINARY.name
-    shutil.copy2(BINARY, binary)
-    cmd = [
-        str(binary),
-        "--no-launcher",
-        "--config",
-        str(cfg_path),
-        "--script",
-        str(script_path),
-        "--rom",
-        str(ROM_PATH),
-    ]
+    source = {"linux": BINARY, "windows": WINDOWS_BINARY}[platform]
+    binary = session_dir / source.name
+    shutil.copy2(source, binary)
+    if platform == "windows":
+        binary.chmod(0o755)
+    cmd = host_command(platform, binary, config=cfg_path, rom=ROM_PATH, script=script_path)
     receipt = {
         "target": TARGET,
+        "platform": platform,
+        "command": cmd,
         "sha256": {f.name: hashlib.sha256(f.read_bytes()).hexdigest()
                    for f in (ROM_PATH, binary, script_path, cfg_path)},
         "settings": extra_env or {},
@@ -94,15 +84,11 @@ def run_session(
     if seed_save is not None:
         receipt["sha256"]["save.srm"] = hashlib.sha256((session_dir / "saves/save.srm").read_bytes()).hexdigest()
     (session_dir / "receipt.json").write_text(json.dumps(receipt, indent=2))
-    proc = subprocess.run(
-        cmd,
-        cwd=session_dir,
-        env=env,
-        capture_output=True,
-        text=True,
-        timeout=180,
-    )
-    binary.unlink()
+    try:
+        proc = subprocess.run(cmd, cwd=session_dir, env=env, stdin=subprocess.DEVNULL,
+                              capture_output=True, text=True, timeout=180)
+    finally:
+        binary.unlink()
     (session_dir / "run.log").write_text(proc.stdout + "\n" + proc.stderr, encoding="utf-8")
     log = proc.stdout + proc.stderr
     if "exit: script quit" not in log or "until timed out" in log:
