@@ -8,6 +8,10 @@
 #include "snes/snes.h"
 #include "snes/interp816.h"
 
+#if (defined(CLEAR_FIXTURE) + defined(COPY_FIXTURE) + defined(COPY_MMIO_FIXTURE)) != 1
+#error "Select exactly one WRAM fixture: CLEAR_FIXTURE, COPY_FIXTURE or COPY_MMIO_FIXTURE"
+#endif
+
 RecompReturn Probe_M1X1(CpuState *cpu);
 #ifdef CLEAR_FIXTURE
 #define CODE_BANK 0x16
