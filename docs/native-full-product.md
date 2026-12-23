@@ -78,8 +78,8 @@ record and leaves that copy out.
 | Room `155` | 4 of 4 samples equal |
 | Room `0A5` | phase-exact at a 29-frame offset |
 | Corridor slot `184` | local `184` in mode `0x0F`, two `A9` actors, fades to `190` |
-| Room `151` (sprite 9C) | 2, then 3 actors, matches the donor |
-| Room `190` (sprite 9B) | 3, then 5 actors, matches the donor |
+| Room `151` (sprite 9C) | 2 actors at `fight180`, 3 at `fight240` |
+| Room `190` (sprite 9B) | 3 actors at `fight150`, 9 at `fight450`, 3 at `fight600` |
 | `BRK` count on the corridor entry | 0 |
 
 The [unchanged-route replay](native-sprite-full.md#unchanged-routes)
@@ -141,8 +141,8 @@ loads in mode `0x0F` with two custom `A9` actors at `(272,48)` and
 ## Mazo 9B and 9C banks
 
 Sprite 9B mounts at bank `9E` and sprite 9C at bank `9F`. The older target used
-`C8` and `C9`, and both rooms created one actor. The new banks create the donor
-actor counts. See [the relocation check](native-mazo-9bc-relocation.md).
+`C8` and `C9`, and both rooms created one actor. The new banks match the
+standalone native samples. The donor timing differs. See [the relocation check](native-mazo-9bc-relocation.md).
 
 ## Slot 80 fix in the product
 

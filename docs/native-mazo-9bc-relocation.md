@@ -1,90 +1,88 @@
 # Mazo 9B and 9C relocation check
 
-## Result
+The historical `demo11-native-product` runs 9B at `9E:EFAE` and 9C at
+`9F:8000`. Both match the standalone native A2 programs at every sampled
+fight tag. The official Mazo donor has different timing. This check uses
+assisted pipe actions and covers neither unassisted play nor the current r52
+build.
 
-The product target holds sprite 9B in bank `C8` and sprite 9C in bank `C9`.
-Both records run with no `BRK`. Both rooms create fewer actors than the donor.
+## Native comparisons
 
-## Measured actor counts
+The native fixtures override the map node, enter room `146` and force a pipe
+action. Each run samples 19 tags from `fight060` to `fight600` at 30-frame
+intervals, then `fight1200` and, for 9B, `fight2400`. The comparison checks
+room, mode, active slot, sprite number, custom ID, position, status and
+the indexed `$1504` and `$C2` bytes. Counts below come from the run logs
+for the indicated bank over the complete fixture.
 
-| Build | Sprite | Mount bank | Actors at the fight | BRK |
-| --- | --- | --- | ---: | ---: |
-| product | 9C (room 151) | `C9` | 1 | 0 |
-| standalone | 9C (room 151) | `A2` | 2, then 3 | 0 |
-| product | 9B (room 190) | `C8` | 1 | 0 |
-| standalone | 9B (room 190) | `A2` | 3, then 5 | 0 |
+| Room | Program | Native targets | Bank | Resolutions | Page instructions |
+| --- | --- | --- | --- | ---: | ---: |
+| 190 | 9B | sprite-full | C8 | 12,627,004 | 1,787,755 |
+| 190 | 9B | standalone | A2 | 17,534,396 | 2,738,710 |
+| 190 | 9B | probe and product | 9E | 17,534,396 | 2,738,710 |
+| 151 | 9C | sprite-full and probe | C9 | 422,392 | 66,559 |
+| 151 | 9C | standalone and probe | A2 | 1,227,003 | 196,398 |
+| 151 | 9C | probe and product | 9F | 1,227,003 | 196,398 |
 
-The same fixture runs on each build: `recomp/inputs/mazo-9c-native-fixture.script`
-and `recomp/inputs/mazo-9b-native-fixture.script`.
+The C8 and C9 runs retain only slot 9 and remain in gameplay at
+`fight1200`. The 9E and 9F runs agree with A2 on all 21 and 20 fight
+samples respectively, including the return to map mode `0E`.
 
-## Isolation probes for sprite 9C
+- In room `190`, three persistent parts occupy slots 6, 7 and 9 at
+  `fight150`. The count reaches five at `fight270` and nine at `fight450`.
+  Three parts remain at `fight600`.
+- In room `151`, slots 7 and 9 are active at `fight180`. Slot 6 joins
+  them by `fight240`. The product reaches map mode by `fight570`.
 
-The probes use the same code bytes, the same base and the same tool. Only the
-mount bank changes.
+A separate E0 probe hit an architectural `BRK` at `E0:C2A8` despite
+logging a script quit. Its log shows 218 resolutions and 31 page
+instructions. The replay verifier rejected this run. It has no passing
+receipt and is excluded from the table.
 
-| Mount bank | Resolutions | Executed instructions | Actors | BRK |
-| --- | ---: | ---: | ---: | ---: |
-| `A2` | 1,227,003 | 196,398 | 2, then 3 | 0 |
-| `C9` | 422,392 | 66,559 | 1 | 0 |
-| `E0` | 218 | 0 | 0 | 1 |
+## Direct donor comparison
 
-The adapted program differs only in the 72 bank bytes of the self calls. Every
-other byte is equal. The base ROM is `demo11-native-sprite9e`.
+The donor fixtures approach through the castle. The final pipe action and
+sampling intervals match the native fixtures. The table lists every equal
+fight tag using the same fields without shifting the samples. The numeric
+suffix counts frames after the pipe action on each host.
 
-## Finding
+| Room | Equal fight tags | First sampled difference in actor count |
+| --- | --- | --- |
+| 190 | 150, 600, 1200, 2400 | At 120 the donor has three actors and the product has one |
+| 151 | 060, 090, 180, 1200 | At 120 the donor has two actors and the product has one |
 
-The mount bank changes the behavior of sprite 9B and sprite 9C. Many other gap
-sprites run in banks `A4` to `C9` and match the donor. Those sprites are fully
-relocated. Sprite 9B and sprite 9C are not.
+At `fight600` in room `151` the donor is still in mode `0D`. Equal
+standalone and product samples cannot establish full donor parity.
 
-The likely cause is a read of the source bank that the recipe does not patch.
-The source banks are `1E` for 9B and `22` for 9C. When the pack sits in `A2`,
-the LoROM mirror puts it at the file offset of bank `22`, so the read finds the
-module. When the pack sits in `C9`, the read finds the original ROM bytes.
+## Program identity and scope
 
-This document records the evidence. It does not claim the cause is proven.
+The standalone and probe ROMs change just the selected 16-byte record in
+`demo11-native-sprite9e`. The init and main bank bytes select the mount.
+9B retains all 3,399 source bytes. 9C changes 72 reviewed bank operands
+in its 12,412-byte program. The tests reconstruct both programs from the
+official donor and compare them with each installed pack.
 
-## Fix applied
+The [indexed state checks](native-sprite-full.md#mazo-actor-state-in-the-historical-sprite-full-build)
+show why bank choice matters after `PHK/PLB`. A2, 9E and 9F preserve the
+low WRAM mirror. C8 and C9 lack it. These replays do not trace an individual
+bus read or establish a unique cause for the missing actors.
 
-Sprite 9B now mounts at bank `9E` and sprite 9C at bank `9F`. Both banks were
-free and do not touch the Seven pack in bank `A2`.
+## Reproduction
 
-| Sprite | Source | Old bank | New bank |
-| --- | --- | --- | --- |
-| 9B | `1EEFAE` | `C8` | `9E` |
-| 9C | `228000` | `C9` | `9F` |
+Use the historical targets listed in `tools/replay_mazo_relocation.py`,
+their matching build receipts, the official Mazo ROM and the pinned Snes9x
+frontend and core. The tracked inputs are the `mazo-9b` and `mazo-9c`
+donor and native fixture scripts under `recomp/inputs`. Native runs prepend
+`turbo on`. Use the first command only for a fresh directory.
 
-The product captures use the mazo fixtures.
+```
+python3 tools/replay_mazo_relocation.py local/mazo-relocation-replay
+python3 tools/replay_mazo_relocation.py --check local/mazo-relocation-replay
+python3 -m unittest discover -s tests -p test_mazo_relocation.py -v
+```
 
-| Room | Sprite | Actors before | Actors after | Donor |
-| --- | --- | ---: | ---: | ---: |
-| `151` | 9C | 1 | 2, then 3 | 2, then 3 |
-| `190` | 9B | 1 | 3, then 5 | 3, then 5 |
-
-Both rooms return to the map or hold the settled parts. The run holds no `BRK`.
-The unchanged-route regression stays at 32 of 32.
-
-Room `151` capture: `local/captures/prod2-151`. Room `190` capture:
-`local/captures/prod2-190`.
-
-## Frame-level check on the product
-
-The product captures compare to the standalone target captures, which the
-module documents already compare to the donor.
-
-| Room | Frames compared | Frames equal | Fields compared |
-| --- | ---: | ---: | --- |
-| `151` | 19 | 19 | mode, slot, sprite, custom id, x, y |
-| `190` | 19 | 19 | mode, slot, sprite, custom id, x, y |
-
-So the product rooms now equal the donor actor set, not only the actor count.
-## Open item
-
-The exact bank rule is not yet known. Bank `9E` and bank `9F` work. Bank `C8`,
-bank `C9` and bank `E0` do not. Bank `A2` also works. Pick a bank in the range
-`9E` to `A2` for a future relocated module, and measure it.
-## Next action
-
-1. Rebuild the sprite-full target from the new recipes, or retire it.
-2. Check whether other relocated modules in banks `C0` to `C9` show the same
-   lowered actor counts. If they do, move them to the `9E` to `A2` range.
+The reviewed report SHA-256 is
+`cd916c05e220f87fd15513ff6261316c2bd26b5d144526c885c0ff04aa8d3202`.
+It records host and pack identities and the 12 receipt hashes. Each receipt
+binds the script, log and WRAM dumps. New log paths and timings change these
+hashes. Two fresh runs agreed on all 303 WRAM dumps and execution counters.
