@@ -105,6 +105,11 @@ PROBE_HARNESSES = {
 }
 
 
+def validate_buffer_address(label, address, allowed):
+    if not isinstance(address, int) or address not in allowed:
+        raise ValueError(f'unsupported buffer {label}: {address!r}')
+
+
 def fixture_address_defines(spec):
     return f'#define CODE_BANK {spec.bank:#x}\n#define CODE_PC {spec.pc:#x}\n'
 
@@ -462,6 +467,18 @@ class AotBusTimingTests(unittest.TestCase):
             ('records_caller', 'Caller'), ('records_leaf', 'Callee'), prefix='records_')
         self.check_timing('records', 'aot_records_timing_test.c', *sources)
 
+    def test_buffer_probes_reject_invalid_addresses_before_lookup(self):
+        cases = (
+            (self.buffer_flags_probe, 0x001ffe, float(0x049082)),
+            (self.buffer_read_probe, 0x001fff, float(0x7ec800)),
+            (self.buffer_index_probe, 0xfffe, float(0x1f11)),
+        )
+        with patch.object(self, 'require_rom', self.fail), patch.object(self, 'checked_fixture', self.fail):
+            for probe, *invalid in cases:
+                for address in invalid:
+                    with self.subTest(probe=probe.__name__, address=address), self.assertRaises(ValueError):
+                        probe(address)
+
     def test_buffer_flags_lookup_predicate_masks_and_deadlines(self):
         self.buffer_flags_probe(0x049082)
 
@@ -475,8 +492,7 @@ class AotBusTimingTests(unittest.TestCase):
         self.buffer_flags_probe(0x7efffe)
 
     def buffer_flags_probe(self, compare_address):
-        if compare_address not in (0x049082, 0x001fff, 0x7effff, 0x7efffe):
-            raise ValueError(f'unsupported buffer flags compare address: {compare_address!r}')
+        validate_buffer_address('flags compare address', compare_address, (0x049082, 0x001fff, 0x7effff, 0x7efffe))
         rom = self.require_rom('lookup tables')
         spec = self.checked_fixture('buffer_flags')
         code = spec.relocate_operand('cf 82 90 04', compare_address)
@@ -501,8 +517,7 @@ class AotBusTimingTests(unittest.TestCase):
         self.buffer_read_probe(0x7efffe)
 
     def buffer_read_probe(self, table_base):
-        if not isinstance(table_base, int) or table_base not in (0x7ec800, 0x001ffe, 0x7efffe):
-            raise ValueError(f'unsupported buffer read table base: {table_base!r}')
+        validate_buffer_address('read table base', table_base, (0x7ec800, 0x001ffe, 0x7efffe))
         spec = self.checked_fixture('buffer_read')
         code = spec.relocate_operand('bf 00 c8 7e', table_base)
         (self.path / 'buffer_read_fixture.h').write_text(
@@ -519,8 +534,7 @@ class AotBusTimingTests(unittest.TestCase):
         self.buffer_index_probe(0xffff)
 
     def buffer_index_probe(self, operand):
-        if operand not in (0x1f11, 0xffff):
-            raise ValueError(f'unsupported buffer index operand: {operand!r}')
+        validate_buffer_address('index operand', operand, (0x1f11, 0xffff))
         spec = self.checked_fixture('buffer_index')
         code = spec.relocate_operand('bd 11 1f', operand)
         (self.path / 'buffer_index_fixture.h').write_text(
