@@ -111,6 +111,68 @@ class SpriteGapTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'WRAM size'):
             gap.wram('native', 'r1', optional=True)
 
+    def prepare_entry(self):
+        self.enterContext(patch.object(gap, 'ENTRY_ROOMS', {'156': 'donor'}))
+        self.enterContext(patch.object(gap, 'combined_target', return_value=({}, [])))
+        self.enterContext(patch.object(gap, 'module_views', return_value={'A4': {}}))
+        self.native = self.native.rename(self.native.with_name('target-156-native-v1'))
+        self.body[0x100] = 0x14
+        self.body[0x10B:0x10D] = bytes.fromhex('5601')
+        for directory in (self.native, self.donor):
+            log = []
+            for i, frame in enumerate((3783, 3883, 3983), 1):
+                (directory / f'r{i}.wram.bin').write_bytes(self.body)
+                log.append(f'script f={frame} dump r{i} ok')
+            (directory / 'run.log').write_text('\n'.join([*log, 'script f=3983 quit']))
+
+    def entry_report(self):
+        return gap.entry_report('test', 'test', 'target', records=0, min_views=1)
+
+    def test_partial_match_cannot_become_exact_by_losing_samples(self):
+        self.prepare_entry()
+        self.body[0xE4] += 1
+        for tag in ('r2', 'r3'):
+            (self.native / f'{tag}.wram.bin').write_bytes(self.body)
+        report = self.entry_report()
+        self.assertEqual(report['exact_rooms'], [])
+        self.assertEqual(report['rooms']['156']['exact'], 1)
+        self.assertEqual(report['rooms']['156']['checked'], 3)
+        for tag in ('r2', 'r3'):
+            (self.native / f'{tag}.wram.bin').unlink()
+        with self.assertRaisesRegex(ValueError, '156.*r2'):
+            self.entry_report()
+
+    def test_missing_donor_or_matching_omissions_do_not_pass(self):
+        self.prepare_entry()
+        self.assertEqual(self.entry_report()['exact_rooms'], ['156'])
+        for directory in (self.donor, self.native):
+            (directory / 'r1.wram.bin').unlink()
+            with self.assertRaisesRegex(ValueError, '156.*r1'):
+                self.entry_report()
+
+    def test_empty_actor_list_is_a_sample_but_another_room_is_not(self):
+        self.prepare_entry()
+        self.body[0x14C8] = 0
+        path = self.donor / 'r1.wram.bin'
+        path.write_bytes(self.body)
+        entry = self.entry_report()['rooms']['156']
+        self.assertEqual((entry['checked'], entry['exact']), (3, 2))
+        for high, mode in ((0, 0x14), (1, 0x12)):
+            self.body[0x10C], self.body[0x100] = high, mode
+            path.write_bytes(self.body)
+            with self.assertRaisesRegex(ValueError, '156.*r1'):
+                self.entry_report()
+
+    def test_entry_labels_must_refer_to_matching_frames(self):
+        self.prepare_entry()
+        path = self.donor / 'run.log'
+        original = path.read_text()
+        for bad in (original.replace('f=3883', 'f=3933'), original.replace('r2 ok', 'r2 partial'),
+                    original.replace('quit', 'timeout')):
+            path.write_text(bad)
+            with self.assertRaisesRegex(ValueError, '156'):
+                self.entry_report()
+
     def stalled_pair(self):
         self.enterContext(patch.object(full, 'STALLED_ROOMS', {'085': ('donor', 'native')}))
         self.body[0x10B] = 0x85

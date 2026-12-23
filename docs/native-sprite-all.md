@@ -43,6 +43,10 @@ graphics block. The code banks are `A4`, `AA` to `AF` and `B0` to `B3`.
 
 ## Room result
 
+This comparison uses the [same 25 entry samples](native-sprite-10-14.md#room-result)
+as the five-record target, including the corrected donor timing for `157`.
+The counts below compare actor rows before any phase adjustment.
+
 | Room | Samples matched | Note |
 | --- | ---: | --- |
 | `12D` | 3 of 3 | exact |
