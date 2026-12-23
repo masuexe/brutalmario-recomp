@@ -132,6 +132,22 @@ class AotBusTimingTests(unittest.TestCase):
         return subprocess.run([sys.executable, '-c', script], cwd=ROOT, env=env,
                               capture_output=True, text=True)
 
+    def call_chain_sources(self, entry, *callees, prefix=''):
+        """Write one C file per function, declaring every M/X variant of each callee."""
+        targets = [FIXTURES[fixture] for fixture, _ in callees]
+        declarations = ''.join(
+            f'RecompReturn bank_{target.bank:02X}_{target.pc:04X}_M{m}X{x}(CpuState *);\n'
+            for target in targets for m in range(2) for x in range(2))
+        sources = []
+        for fixture, name in (entry, *callees):
+            result = self.emit(self.generator, fixture)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            source = self.path / f'{prefix}{name}.c'
+            source.write_text('#include "cpu_state.h"\n' + declarations +
+                              result.stdout.replace('Probe_', name + '_'))
+            sources.append(source)
+        return sources
+
     def compile_and_run(self, name, harness, *sources, defines=(), fixture_headers=True,
                         timing=ROOT / 'recomp/aot_timing.c'):
         """Always check compilation. The old generator probe expects a runtime failure."""
@@ -219,16 +235,8 @@ class AotBusTimingTests(unittest.TestCase):
             f'#define LOOP_COUNT {26 if saved_y else 32}\n#define SAVED_Y {int(saved_y)}\n'
             'static const uint8_t code[] = {' + ','.join(map(str, code)) + '};\n'
             'static const uint8_t table_bytes[] = {' + ','.join(map(str, table)) + '};\n')
-        sources = []
-        declarations = ''.join(f'RecompReturn bank_13_{pc}_M{m}X{x}(CpuState *);\n'
-                               for pc in ('F1A7','F1C2') for m in range(2) for x in range(2))
-        for fixture, name in ((sprite, 'Sprite'), ('caller','Caller'), ('coordinate','Callee')):
-            result = self.emit(self.generator, fixture)
-            self.assertEqual(result.returncode, 0, result.stderr)
-            source = self.path / ('sprite_' + name + '.c')
-            source.write_text('#include "cpu_state.h"\n' + declarations +
-                              result.stdout.replace('Probe_', name + '_'))
-            sources.append(source)
+        sources = self.call_chain_sources(
+            (sprite, 'Sprite'), ('caller', 'Caller'), ('coordinate', 'Callee'), prefix='sprite_')
         self.check_timing('sprite', 'aot_sprite_timing_test.c', *sources)
 
     def test_records_word_stores_decimal_pointers_nested_calls_and_deadlines(self):
@@ -241,16 +249,8 @@ class AotBusTimingTests(unittest.TestCase):
             f'#define CODE_BANK {caller.bank:#x}\n#define CODE_PC {caller.pc:#x}\n' +
             'static const uint8_t code[] = {' + ','.join(map(str, code)) + '};\n' +
             'static const uint8_t mask_bytes[] = {' + ','.join(map(str, rom[0xaa197:0xaa19f])) + '};\n')
-        declarations=''.join(f'RecompReturn bank_15_A25B_M{m}X{x}(CpuState *);\n'
-                             for m in range(2) for x in range(2))
-        sources=[]
-        for fixture,name in [('records_caller','Caller'),('records_leaf','Callee')]:
-            result = self.emit(self.generator, fixture)
-            self.assertEqual(result.returncode,0,result.stderr)
-            source=self.path/('records_'+name+'.c')
-            source.write_text('#include "cpu_state.h"\n'+declarations+
-                              result.stdout.replace('Probe_',name+'_'))
-            sources.append(source)
+        sources = self.call_chain_sources(
+            ('records_caller', 'Caller'), ('records_leaf', 'Callee'), prefix='records_')
         self.check_timing('records', 'aot_records_timing_test.c', *sources)
 
     def test_buffer_flags_lookup_predicate_masks_and_deadlines(self):
@@ -362,19 +362,9 @@ class AotBusTimingTests(unittest.TestCase):
         self.caller_probe()
 
     def caller_probe(self, bank15=False):
-        self.checked_fixture('caller15' if bank15 else 'caller')
-        sources = []
-        target = 'bank_15_A032' if bank15 else 'bank_13_F1C2'
-        declarations = ''.join(f'RecompReturn {target}_M{m}X{x}(CpuState *);\n'
-                               for m in range(2) for x in range(2))
-        for fixture, name in (('caller15' if bank15 else 'caller', 'Caller'),
-                              ('coordinate15' if bank15 else 'coordinate', 'Callee')):
-            result = self.emit(self.generator, fixture)
-            self.assertEqual(result.returncode, 0, result.stderr)
-            source = self.path / (name + '.c')
-            source.write_text('#include "cpu_state.h"\n' + declarations +
-                              result.stdout.replace('Probe_', name + '_'))
-            sources.append(source)
+        caller, callee = ('caller15', 'coordinate15') if bank15 else ('caller', 'coordinate')
+        self.checked_fixture(caller)
+        sources = self.call_chain_sources((caller, 'Caller'), (callee, 'Callee'))
         defines = ('BANK15_FIXTURE',) if bank15 else ()
         self.check_timing('caller', 'aot_caller_timing_test.c', *sources,
                           defines=defines, fixture_headers=False)
