@@ -1,6 +1,7 @@
 """Shared checks for historical native sprite gap reports."""
 import argparse
 import json
+import re
 from pathlib import Path
 
 from capture_fixtures import capture_dir
@@ -177,14 +178,21 @@ def check_y_gap(samples, limit):
             require(abs(left['y'] - right['y']) <= limit, f'the Y gap exceeds {limit} pixels in {tag}')
 
 
-def room_samples(donor_dir, native_dir, tags, *, include_modes=False):
+def room_samples(donor_dir, native_dir, tags, *, include_modes=False, required_room=None):
     result = {}
     for tag in tags:
         donor = wram(donor_dir, tag, optional=True)
         native = wram(native_dir, tag, optional=True)
         if donor is None or native is None:
+            missing = donor_dir if donor is None else native_dir
+            require(required_room is None, f'room {required_room} missing {tag} in {missing}')
             result[tag] = {'rows_equal': None, 'note': 'capture absent'}
             continue
+        if required_room is not None:
+            for directory, body in ((donor_dir, donor), (native_dir, native)):
+                require(int.from_bytes(body[0x10B:0x10D], 'little') == int(required_room, 16)
+                        and body[0x100] in (0x13, 0x14),
+                        f'room {required_room} {tag} wrong room or mode in {directory}')
         sample = {'donor': actors(donor), 'native': actors(native)}
         if include_modes:
             sample.update(donor_mode=donor[0x100], native_mode=native[0x100])
@@ -195,15 +203,28 @@ def room_samples(donor_dir, native_dir, tags, *, include_modes=False):
 
 # The five- and eleven-record targets use the same donor samples.
 ENTRY_ROOMS = {
-    '12D': ('sprite10-12d-donor-v2', ('r1', 'r2', 'r3')),
-    '155': ('sprite12-155-donor-v1', ('r1', 'r2', 'r3', 'r4')),
-    '156': ('sprite11-156-donor-v1', ('r1', 'r2', 'r3')),
-    '157': ('sprite12-157-donor-v1', ('r1', 'r2', 'r3')),
-    '158': ('sprite11-158-donor-v1', ('r1', 'r2', 'r3')),
-    '159': ('sprite12-159-donor-v1', ('r1', 'r2', 'r3')),
-    '15B': ('sprite10-15B-donor-v2', ('r1', 'r2', 'r3')),
-    '15C': ('sprite10-15C-donor-v2', ('r1', 'r2', 'r3')),
+    '12D': 'sprite10-12d-donor-v2',
+    '155': 'sprite12-155-donor-v1',
+    '156': 'sprite11-156-donor-v1',
+    '157': 'sprite10-157-donor-v2',
+    '158': 'sprite11-158-donor-v1',
+    '159': 'sprite12-159-donor-v1',
+    '15B': 'sprite10-15B-donor-v2',
+    '15C': 'sprite10-15C-donor-v2',
 }
+
+
+def entry_room(room, donor, native):
+    frames = (3783, 3933, 4083, 4224) if room == '155' else (3783, 3883, 3983)
+    expected = {f'r{i}': frame for i, frame in enumerate(frames, 1)}
+    rows = room_samples(donor, native, expected, required_room=room)
+    for directory in (donor, native):
+        log = (capture_dir(directory) / 'run.log').read_text()
+        events = re.findall(r'^script f=(\d+) (?:dump (r\d+) (?:ok|fb=\d+x\d+ .*)|quit)$', log, re.M)
+        require([(tag, int(frame)) for frame, tag in events] == [*expected.items(), ('', frames[-1])],
+                f'room {room} entry frames or quit differ in {directory}')
+    exact = sum(sample['rows_equal'] for sample in rows.values())
+    return {'samples': rows, 'checked': len(expected), 'exact': exact, 'rows_equal': exact == len(expected)}
 
 
 def entry_report(target, scope, prefix, *, records, min_views, include_packs=False):
@@ -215,12 +236,8 @@ def entry_report(target, scope, prefix, *, records, min_views, include_packs=Fal
                          for recipe in recipes]
     if include_packs:
         report['packs'] = records + 2
-    rooms = {}
-    for room, (directory, tags) in ENTRY_ROOMS.items():
-        rows = room_samples(directory, f'{prefix}-{room}-native-v1', tags)
-        checked = [s['rows_equal'] for s in rows.values() if s['rows_equal'] is not None]
-        rooms[room] = {'samples': rows, 'checked': len(checked), 'exact': sum(checked),
-                       'rows_equal': bool(checked) and all(checked)}
+    rooms = {room: entry_room(room, donor, f'{prefix}-{room}-native-v1')
+             for room, donor in ENTRY_ROOMS.items()}
     counters = module_views(f'{prefix}-155-native-v1')
     require(len(counters) >= min_views, f'fewer than {min_views} module views ran')
     report.update(module_views=counters, rooms=rooms,

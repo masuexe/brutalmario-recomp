@@ -53,7 +53,17 @@ The target is `demo11-native-sprite10-14`. Its config is
 
 ## Room result
 
-Each row gives the count of samples that match the donor.
+The five- and eleven-record targets use the same forced pipe entry scripts.
+Each host must supply all 25 samples across eight rooms, including all three
+in `15C`. Room `155` uses frames 3783, 3933, 4083 and 4224. The other rooms
+use 3783, 3883 and 3983. Each log must show a quit at the final sample.
+WRAM must identify the requested room in mode `0x13` or `0x14`. The counts
+compare actor rows only. A frame with no active actors is a valid sample.
+
+For `157`, use the `cheap-demo` capture `sprite10-157-donor-v2` from
+`sprite10-room157-shared.script`. The older comparison used a 150-frame
+interval on the donor and 100 on native. Matching the interval at 100
+frames reproduced the same actor rows and both original report hashes.
 
 | Room | Samples matched | Note |
 | --- | ---: | --- |
@@ -92,5 +102,5 @@ This document claims the static review, the built target and entry parity for
 three rooms. It does not claim the other five rooms, movement, a course pass or
 a clear. The sprite graphics review stays open.
 
-The tests are `tests/test_sprite_10_14.py` and pass 6/6. The full suite passes
-250/250 tests. The log is `local/reports/unit-tests-sprite1014.log`.
+The regression tests are in `tests/test_sprite_10_14.py` and
+`tests/test_sprite_gap_checks.py`.
