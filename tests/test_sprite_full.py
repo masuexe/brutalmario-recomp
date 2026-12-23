@@ -11,6 +11,8 @@ sys.path.insert(0, str(ROOT / 'tools'))
 import native_sprite_gap as gap
 from prepare_rom import verify
 import replay_sprite_full as replay
+import sprite_replay
+import qualify_gap_regression as regression
 
 REPLAY = ROOT / 'local/sprite-full-replay'
 requires_replay = unittest.skipUnless(REPLAY.exists(), "run tools/replay_sprite_full.py local/sprite-full-replay")
@@ -94,23 +96,14 @@ class FullGapTargetTests(unittest.TestCase):
         self.assertEqual(sorted(json.loads(body)["room_lists"]["different_rooms"]),
                          ["001", "075", "086", "15E"])
 
-    @unittest.skipUnless((ROOT / "local/reports/native-sprite-full-regression.json").exists(),
-                         "requires the unchanged-route regression report")
+    @unittest.skipUnless((regression.DIRECTORY / regression.GAP / "report.json").exists(),
+                         "requires the verified unchanged-route replay")
     def test_unchanged_routes_match_the_baseline(self):
-        report = json.loads((ROOT / "local/reports/native-sprite-full-regression.json").read_text())
-        self.assertEqual(report["baseline"], "demo11-native-sprite9e")
-        self.assertEqual(report["gap"], "demo11-native-sprite-full")
-        self.assertEqual(sorted(report["routes"]),
-                         ["demo11-forest-attack", "demo11-s004-entry",
-                          "demo11-sky-visuals"])
-        self.assertEqual(report["equal"], report["total"])
-        self.assertGreaterEqual(report["total"], 30)
-        for route, entry in report["routes"].items():
-            self.assertEqual(entry["equal"], entry["total"], route)
-            for name, point in entry["points"].items():
-                self.assertEqual(point["baseline_sha256"], point["gap_sha256"],
-                                 route+"/"+name)
-
+        report = regression.check(regression.DIRECTORY, regression.GAP)
+        self.assertEqual(report["baseline"], regression.BASE)
+        self.assertEqual(report["gap"], regression.GAP)
+        self.assertEqual((report["equal"], report["total"]), (32, 32))
+        self.assertEqual([route["total"] for route in report["routes"].values()], [1, 11, 20])
 
     @unittest.skipUnless((ROOT / "local/reports/native-sprite-emu-freeze.json").exists(),
                          "requires the reference-emulator freeze report")
@@ -194,27 +187,27 @@ class ReplayEvidenceTests(unittest.TestCase):
         (self.directory / 'run.log').write_text('script f=160 quit\n')
         self.dump = self.directory / 'r1.wram.bin'
         self.dump.write_bytes(bytes(131072))
-        receipt = dict(self.identity, outputs=replay.outputs(self.directory, self.script))
+        receipt = dict(self.identity, outputs=sprite_replay.outputs(self.directory, self.script))
         (self.directory / 'receipt.json').write_text(json.dumps(receipt))
 
     def test_mixed_hosts_and_script_substitution_are_rejected(self):
-        replay.check_capture(self.directory, self.script, self.identity)
+        sprite_replay.check_capture(self.directory, self.script, self.identity)
         for field in ('identity_sha256', 'host', 'script_sha256'):
             with self.subTest(field=field), self.assertRaisesRegex(ValueError, 'receipt differs'):
-                replay.check_capture(self.directory, self.script, dict(self.identity, **{field: 'old'}))
+                sprite_replay.check_capture(self.directory, self.script, dict(self.identity, **{field: 'old'}))
         (self.directory / 'input.script').write_bytes(b'quit\n')
         with self.assertRaisesRegex(ValueError, 'script differs'):
-            replay.check_capture(self.directory, self.script, self.identity)
+            sprite_replay.check_capture(self.directory, self.script, self.identity)
 
     def test_missing_wrong_room_and_changed_dumps_are_rejected(self):
         with self.assertRaisesRegex(ValueError, 'did not enter'):
             replay.check_room(self.directory, '083', ('r1',))
         self.dump.write_bytes(b'x' + bytes(131071))
         with self.assertRaisesRegex(ValueError, 'WRAM differs'):
-            replay.check_capture(self.directory, self.script, self.identity)
+            sprite_replay.check_capture(self.directory, self.script, self.identity)
         self.dump.unlink()
         with self.assertRaises(FileNotFoundError):
-            replay.check_capture(self.directory, self.script, self.identity)
+            sprite_replay.check_capture(self.directory, self.script, self.identity)
 
     def test_loading_donor_is_not_a_live_reference(self):
         body = bytearray(131072)
@@ -232,7 +225,7 @@ class ReplayEvidenceTests(unittest.TestCase):
         for log in ('script f=0 turbo on', 'BRK\nscript f=160 quit\n'):
             (self.directory / 'run.log').write_text(log)
             with self.assertRaisesRegex(ValueError, 'finish cleanly'):
-                replay.outputs(self.directory, self.script)
+                sprite_replay.outputs(self.directory, self.script)
 
     def test_replay_routes_cover_distinct_captures_and_official_donors(self):
         cases = list(replay.routes())

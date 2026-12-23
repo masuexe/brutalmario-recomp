@@ -94,20 +94,35 @@ Every native run reported all 37 bank summaries and completed without
 
 ## Unchanged routes
 
-The historical comparison in `tools/qualify_gap_regression.py` covers three
-routes without a gap slot. It runs the same route
-script on the baseline target and on this target. Then it compares every dump.
+On 2026-12-22 both `demo11-native-sprite-full` and the original
+`demo11-native-product` matched `demo11-native-sprite9e` at every scripted
+WRAM dump. These runs use map shortcuts. The sky and forest scripts also
+force invulnerability, and the forest script forces player positions.
+They cover specific samples, without establishing an unassisted clear.
 
-| Route | Equal dumps |
-| --- | ---: |
-| `demo11-s004-entry` | 1 of 1 |
-| `demo11-sky-visuals` | 11 of 11 |
-| `demo11-forest-attack` | 20 of 20 |
+| Route | Active room and checkpoint | Sprite-full | Merged product |
+| --- | --- | ---: | ---: |
+| `demo11-s004-entry` | `004` at `s004` | 1/1 | 1/1 |
+| `demo11-sky-visuals` | `009` at `active` | 11/11 | 11/11 |
+| `demo11-forest-attack` | `003` at `resolved3` | 20/20 | 20/20 |
 
-The tool compares the WRAM dump of each point. The dumps are byte-identical, so
-the extra records and packs leave an unchanged route as it was. Each point
-records the hash of both dumps. The report is
-`local/reports/native-sprite-full-regression.json`, SHA-256
+Run these commands with the three installed builds. Add `--check` to
+verify existing evidence without starting the hosts.
+
+```
+python3 tools/qualify_gap_regression.py
+python3 tools/qualify_gap_regression.py --gap demo11-native-product
+```
+
+The tool stores each capture under `local/gap-regression/<target>/<route>/`
+and each comparison in `<target>/report.json`. It checks the installed ROM,
+binary, configuration, mounted packs, scripts, logs and complete dump sets
+before reuse. For a changed build or damaged capture, use
+`--directory local/<new-directory>` to run separately. A partial route
+selection has its own report. The two regression tests recheck the default
+captures and reports. The older JSON files in `local/reports/` remain
+historical evidence only. All original per-point hashes were reproduced.
+The old sprite-full report SHA-256 is
 `4c0f8d59ecf304f85be7b5d318134cc8607457992f402aebb85c483e1e86559b`.
 
 ## Frozen rooms

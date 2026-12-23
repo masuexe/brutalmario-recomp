@@ -82,9 +82,11 @@ record and leaves that copy out.
 | Room `190` (sprite 9B) | 3, then 5 actors, matches the donor |
 | `BRK` count on the corridor entry | 0 |
 
-The tests are `tests/test_product_target.py` and pass 12/12. The full suite
-passes 295/295 tests. The log is `local/reports/unit-tests-mazob0product.log`. The regression
-report is `local/reports/native-sprite-full-regression-product.json`, SHA-256
+The [unchanged-route replay](native-sprite-full.md#unchanged-routes)
+reproduced all 32 WRAM samples for this historical merged target.
+`tests/test_product_target.py` checks the replay against the installed builds.
+This comparison excludes the later numbered products. The original test log
+is `local/reports/unit-tests-mazob0product.log`. The archived report is `local/reports/native-sprite-full-regression-product.json`, SHA-256
 `76bb4a146897918b7eadcb1b7a06c95078f3394ed83cb81021057af952207f13`.
 
 ## Room check on the merged target

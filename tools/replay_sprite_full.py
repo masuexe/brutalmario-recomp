@@ -3,24 +3,17 @@
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 import json
-import os
 from pathlib import Path
-import re
-import shutil
 
 import m1
 import native_runtime
 from prepare_rom import verify
 import qualify_sprite_full_gap as full
-from restoration_targets import RESTORATIONS
+from sprite_replay import capture, check_capture, dump_tags, fixture, native_host
 from sprite_gap_checks import ROOT, module_views, read, require, room_samples, sha, wram
 
 TARGET = full.TARGET
 CORE_OPTIONS = 'snes9x_echo_buffer_hack=enabled'
-BUILD = ROOT / 'local/build' / TARGET
-BINARY = BUILD / RESTORATIONS[TARGET]['binary']
-ROM = ROOT / 'local/restoration' / TARGET / 'rom.sfc'
-CONFIG = ROOT / 'recomp/m1-config.ini'
 FRONTEND = ROOT / 'local/build/snesref/snesref'
 CORE = ROOT / 'local/upstream/snes9x/libretro/snes9x_libretro.so'
 
@@ -38,22 +31,15 @@ def routes():
             script = 'sprite12-room155-shared' if room == '155' else f'room{room}-{suffix}'
             donor = 'mazo' if room in ('151', '190') else 'cheap-demo'
             path = ROOT / 'recomp/inputs' / (script + '.script')
-            dumps = re.findall(r'^dump (\w+)$', path.read_text(), re.M)
+            dumps = dump_tags(path.read_bytes())
             require(dumps == ['map', 'castle_idle', *tags], f'{path.name} sample list differs')
             yield reference, native, donor, path, room, tags
 
 
 def hosts():
-    build = read(BUILD / 'm1-build.json')
-    cfg = read(ROOT / 'config/restorations' / (TARGET + '.json'))
-    verify(ROM.read_bytes(), cfg['output'], TARGET)
-    require(build['rom_sha256'] == cfg['output']['sha256'], 'build ROM differs')
-    require(sha(BINARY.read_bytes()) == build['binary_sha256'], 'host binary differs')
-    packs = [pack for pack, _ in native_runtime.verified_product_packs(TARGET)]
-    require(len(packs) == 37 and packs == build['native_content']['packs'], 'build packs differ')
-    result = {TARGET: dict(rom_sha256=build['rom_sha256'], binary_sha256=build['binary_sha256'],
-                           config_sha256=sha(CONFIG.read_bytes()),
-                           packs={p['variable']: p['sha256'] for p in packs})}
+    host = native_host(TARGET)
+    require(len(host['packs']) == 37, 'expected the 37-pack sprite-full build')
+    result = {TARGET: host}
     for donor in ('cheap-demo', 'mazo'):
         spec = read(ROOT / 'config' / (donor + '-donor.json'))['output']
         verify(donor_rom(donor).read_bytes(), spec, donor)
@@ -70,54 +56,15 @@ def fixtures(identities):
     for reference, native, donor, path, _, _ in routes():
         script = path.read_bytes()
         for name, host, data in ((native, TARGET, b'turbo on\n' + script), (reference, donor, script)):
-            receipt = dict(host=host, identity_sha256=sha(json.dumps(identities[host], sort_keys=True).encode()),
-                           script=path.name, script_sha256=sha(data))
-            yield name, data, receipt
+            yield name, data, fixture(host, identities[host], path, data)
 
 
-def outputs(directory, script):
-    log = (directory / 'run.log').read_bytes()
-    require(re.search(rb'^script f=\d+ quit\s*$', log, re.M) and b'BRK' not in log,
-            f'{directory.name} did not finish cleanly')
-    result = {'run.log': sha(log)}
-    for tag in re.findall(r'^dump (\w+)$', script.decode(), re.M):
-        path = directory / (tag + '.wram.bin')
-        data = path.read_bytes()
-        require(len(data) == 131072, f'{path} WRAM size differs')
-        result[path.name] = sha(data)
-    return result
-
-
-def capture(directory, script, receipt):
-    directory.mkdir()
-    route = directory / 'input.script'
-    route.write_bytes(script)
-    env = {k: v for k, v in os.environ.items()
-           if not k.startswith(('BM_', 'M1_', 'SNESRECOMP_', 'SNESREF_'))}
-    native = receipt['host'] == TARGET
-    if native:
-        # The host looks for settings and saves beside its executable.
-        binary = directory / BINARY.name
-        shutil.copy2(BINARY, binary)
-        require(sha(binary.read_bytes()) == read(BUILD / 'm1-build.json')['binary_sha256'],
-                'copied host differs from build receipt')
-        env.update(SDL_VIDEODRIVER='dummy', SDL_AUDIODRIVER='dummy', SNESRECOMP_REWIND='0',
-                   SNESRECOMP_DUMP_DIR=str(directory), SNESRECOMP_SEPARATE_ECHO='1',
-                   SNESRECOMP_APU_MASTER_CLOCK='1', SNESRECOMP_COVERAGE_DIR=str(directory / 'coverage'))
-        native_runtime.mount(native_runtime.provider(TARGET), TARGET, env)
-        command = [binary, '--no-launcher', '--config', CONFIG, '--coverage-capture=on',
-                   '--script', route, '--rom', ROM]
-    else:
-        env.update(SNESREF_HEADLESS='1', SNESREF_WRAM_FILL='0', SNESREF_SCRIPT=str(route),
-                   SNESREF_CORE_OPTIONS=CORE_OPTIONS,
-                   SNESREF_DUMP_DIR=str(directory), SNESREF_TRACE_FILE=str(directory / 'wram.jsonl'),
-                   SNESREF_WAV=str(directory / 'audio.wav'))
-        command = [FRONTEND, CORE, donor_rom(receipt['host'])]
-    m1.run(command, log=directory / 'run.log', cwd=directory, env=env, seconds=300)
-    if native:
-        binary.unlink()
-    record = dict(receipt, outputs=outputs(directory, script))
-    (directory / 'receipt.json').write_text(json.dumps(record, indent=2) + '\n')
+def reference_command(directory, route, host, env):
+    env.update(SNESREF_HEADLESS='1', SNESREF_WRAM_FILL='0', SNESREF_SCRIPT=str(route),
+               SNESREF_CORE_OPTIONS=CORE_OPTIONS,
+               SNESREF_DUMP_DIR=str(directory), SNESREF_TRACE_FILE=str(directory / 'wram.jsonl'),
+               SNESREF_WAV=str(directory / 'audio.wav'))
+    return [FRONTEND, CORE, donor_rom(host)]
 
 
 def replay(root, jobs):
@@ -128,19 +75,11 @@ def replay(root, jobs):
 
     def run(case):
         name, script, receipt = case
-        capture(root / name, script, receipt)
+        reference = None if receipt['host'] == TARGET else reference_command
+        capture(root / name, script, receipt, reference=reference)
 
     with ThreadPoolExecutor(jobs) as pool:
         list(pool.map(run, fixtures(identities)))
-
-
-def check_capture(directory, script, expected):
-    receipt = read(directory / 'receipt.json')
-    recorded = receipt.pop('outputs', None)
-    require(receipt == expected, f'{directory.name} host or script receipt differs')
-    require((directory / 'input.script').read_bytes() == script, f'{directory.name} script differs')
-    require(outputs(directory, script) == recorded, f'{directory.name} log or WRAM differs')
-    return sha((directory / 'receipt.json').read_bytes())
 
 
 def check_room(directory, room, tags, *, require_live=False):
