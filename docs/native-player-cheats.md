@@ -26,6 +26,7 @@ For the backquote menu in the game window, see the [built-in console](native-che
 | `--invincible` | Hold star invincibility |
 | `--air-swim` | Treat every level as water |
 | `--lives N` | Set the life counter |
+| `--stars N` | Set the bonus star count once |
 | `--complete-all` | Open every saved level slot, event and switch |
 | `--menu` | Ask for the destination and the toggles |
 | `--emit PATH` | Write the host script and stop |
@@ -45,6 +46,7 @@ The tool builds a host script. The script writes these fields.
 | `$85` | `01` each frame | Water physics |
 | `$1490` | `40` each frame | Star timer |
 | `$0DBE` | life count | Life counter |
+| `$0F48` | star count | One-time bonus star write |
 
 A room transfer enters the map 6 lower-left node first, then writes `$19B8`,
 `$19D8`, `$94` and `$71`. The screen changes after the fade.
@@ -64,8 +66,8 @@ The paths below identify the original recordings. The WRAM tests for room
 | Lives | 50 | `$0DBE`=50 | `local/captures/cheat-lives` |
 
 The room transfer uses a pipe action. It verifies the destination room
-without testing the usual entrance. Only the terminal console accepts
-further commands after the startup script ends.
+without testing the usual entrance. Both the terminal and in-game consoles
+accept further commands after the startup script ends.
 
 ## Fast room entry
 
@@ -93,7 +95,8 @@ The game stays open and the terminal reads commands.
 | --- | --- |
 | `invincible` | Toggle star invincibility. |
 | `swim` | Toggle air swim. Every level becomes water. |
-| `lives N` | Set the life counter. |
+| `lives N` | Hold the life counter at N. |
+| `stars N` | Queue a single bonus star write. Use `stars 99` to leave the next star to the game. |
 | `music SLOT` | Request a music slot, for example `music A5`. `music off` clears it. |
 | `teleport ROOM` | Enter a room, for example `teleport 0x151`. |
 | `help` | Show the command list. |
@@ -108,7 +111,19 @@ small file channels to the desktop host. The host reads them every frame.
   The console rewrites this file for each toggle.
 - `SNESRECOMP_CHEAT_SCRIPT` holds append-only commands in the host script
   grammar (`wait`, `press`, `poke`, `dump`, `turbo`, `quit`). The console appends
-  one teleport sequence to this file.
+  one-time star writes and room transfers here.
+
+Rebuild the host with patch 0021 for the live queue fix. A new batch
+starts on the next script tick when idle. During startup or a transfer,
+it waits behind the current commands. The terminal confirms queuing.
+The game can subsequently change the counter, including during boot.
+
+Run `PYTHONPATH=tests python3 -B -m unittest -v test_play_native_cheats.LiveConsoleTests`
+with a prepared r52 build. A headless run checks for 99 stars on frame 2
+and a later scripted value of 7 on frame 4. The host scheduler test covers
+fresh, drained and busy queues, split lines, growth beyond 64 entries,
+held music requests and the assisted room 151 transfer sequence. It checks
+the pipe action and exit tables without claiming a room clear or an audible match.
 
 The file channels are enabled by `--console`. From a second terminal,
 use the session directory printed by the launcher and a fresh dump name.

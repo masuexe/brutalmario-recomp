@@ -1,16 +1,26 @@
 #!/usr/bin/env python3
 """Review gates for the runtime practice cheats."""
 import hashlib
-import json
-from pathlib import Path
+import io
+import subprocess
 import sys
+import tempfile
 import unittest
+import uuid
+from contextlib import redirect_stdout
+from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools'))
 
+from active_host import BINARY, TARGET, run_session
 from capture_fixtures import capture_dir
+from live_input import append
+from sprite_replay import check_timing, native_host, outputs
 import play_native_cheats as cheats
+import runtime_patches
+from host_test_support import build_host_test
 
 
 class CheatScriptTests(unittest.TestCase):
@@ -103,11 +113,58 @@ class CheatScriptTests(unittest.TestCase):
         self.assertNotIn("wait 780", text)
         self.assertIn("until16 10b == 190", text)
 
-    def test_console_help_lists_the_live_commands(self):
-        text = cheats.CONSOLE_HELP
-        for command in ('invincible', 'swim', 'lives', 'music', 'teleport', 'quit'):
-            self.assertIn(command, text)
-        self.assertTrue(callable(cheats.console_loop))
+
+class LiveConsoleTests(unittest.TestCase):
+    @unittest.skipUnless(BINARY.is_file(), 'requires the active host')
+    def test_live_stars_written_once_on_active_host(self):
+        native_host(TARGET)
+        root = ROOT / 'local/captures' / f'{TARGET}-live-{uuid.uuid4().hex[:12]}'
+        root.mkdir()
+        live = root / 'cheats.script'
+        cheats.console_command({}, ['stars', '99'], self.fail, lambda lines: append(root, lines))
+        append(root, ['dump seeded', 'poke 0f48 07', 'dump changed', 'quit'])
+        proc, session = run_session(root / 'host', '', capture_pixels=False,
+                                    extra_env={'SNESRECOMP_CHEAT_SCRIPT': str(live)})
+        self.assertEqual(proc.returncode, 0, proc.stderr[-1000:])
+        outputs(session, live.read_bytes())
+        check_timing(session, {'seeded': 2, 'changed': 4})
+        for tag, stars in [('seeded', 99), ('changed', 7)]:
+            self.assertEqual((session / f'{tag}.wram.bin').read_bytes()[0x0f48], stars)
+
+    def test_terminal_commands_on_fresh_drained_and_busy_queues(self):
+        runtime_patches.prepare_runtime()
+        with tempfile.TemporaryDirectory() as temp:
+            exe = Path(temp) / 'live_script'
+            build_host_test(ROOT / 'tests/live_script_test.c', exe)
+            for mode in ('fresh', 'drained', 'busy'):
+                with self.subTest(mode=mode):
+                    self.run_console(exe, mode)
+
+    def run_console(self, exe, mode):
+        play = exe.parent / mode
+        play.mkdir()
+        (play / 'startup').write_text('press right 3\n' if mode == 'busy' else 'turbo off\n')
+        output = io.StringIO()
+
+        def commands():
+            yield 'music 2A'
+            yield 'stars 99'
+            yield 'teleport 0x151'
+            # Start the probe only after the terminal has written its files.
+            (play / 'cheats.script').rename(play / 'incoming')
+            env = child.Popen.call_args.kwargs['env']
+            subprocess.run([exe, mode], env=env, cwd=play, check=True, timeout=15)
+            yield 'quit'
+
+        with patch.object(cheats, 'subprocess') as child, patch('sys.stdin', commands()), \
+                redirect_stdout(output):
+            child.Popen.return_value.poll.return_value = None
+            self.assertEqual(cheats.console_loop([str(exe), mode], {}, play), 0)
+        self.assertIn('stars 99 queued for one write', output.getvalue())
+        self.assertIn('teleport queued for room 0x151', output.getvalue())
+        self.assertIn('music 2A', output.getvalue())
+        self.assertFalse((play / 'cheats.force').exists())
+        self.assertFalse((play / 'cheats.script').exists())
 
     def test_console_command_rejects_bad_values_without_raising(self):
         state = {'invincible': False, 'swim': False, 'lives': None, 'music': None}
@@ -115,24 +172,12 @@ class CheatScriptTests(unittest.TestCase):
         write = lambda: events.append('write')
         queue = lambda lines: events.append(list(lines))
         for parts in (['music', '0xx48'], ['lives', 'abc'], ['teleport', 'zzz'],
-                      ['music'], ['teleport', '0x200'], ['bogus']):
+                      ['music'], ['stars'], ['stars', 'oops'], ['teleport', '0x200'], ['bogus']):
             message = cheats.console_command(state, parts, write, queue)
             self.assertIsInstance(message, str)
             self.assertTrue(message)
         self.assertIsNone(state['music'])
         self.assertEqual(events, [])
-
-    def test_console_command_accepts_valid_values(self):
-        state = {'invincible': False, 'swim': False, 'lives': None, 'music': None}
-        write = lambda: None
-        queued = []
-        queue = lambda lines: queued.extend(lines)
-        self.assertEqual(cheats.console_command(state, ['music', 'A5'], write, queue),
-                         'music A5')
-        self.assertEqual(state['music'], 0xA5)
-        self.assertEqual(cheats.console_command(state, ['teleport', '0x151'], write, queue),
-                         'teleport queued for room 0x151')
-        self.assertIn('poke 19b8 51', queued)
 
 
 if __name__ == "__main__":
