@@ -66,6 +66,9 @@ class Fixture(NamedTuple):
         return self.with_instruction_replaced(pattern, pattern[:1] + operand).code
 
 
+COPY_FIXTURE = Fixture(0x0d, 0xa6ba, bytes.fromhex(
+    'a5 04 85 6b 85 6e a5 05 85 6c 85 6f ad 28 19 8d a1 1b 60'))
+
 # The same entry point may host different synthetic instruction sequences.
 FIXTURES = {
     'pointer': Fixture(0x00, 0xb983, CODE, x=0),
@@ -88,8 +91,8 @@ FIXTURES = {
     'advance_row': Fixture(0x0d, 0xa97d, bytes.fromhex('a5 57 18 69 10 85 57 a8 90 0a a5 6c 69 00 85 6c 85 6f 85 05 60')),
     'frame_phase': Fixture(0x15, 0xa055, bytes.fromhex('a5 13 18 7d 45 a0 60')),
     'clear': Fixture(0x16, 0x9f2b, b'\xad\x11\x1f\xc9\x06\xf0\x0b\xa2\x07\xa9\x00\x9f\xa0\xff\x7f\xca\x10\xf7`'),
-    'copy': Fixture(0x0d, 0xa6ba, b'\xa5\x04\x85k\x85n\xa5\x05\x85l\x85o\xad(\x19\x8d\xa1\x1b`'),
-    'copy_mmio': Fixture(0x0d, 0xa6ba, b'\xa5\x04\x85k\x85n\xa5\x05\x85l\x85o\xad(\x19\x8d\x00!`'),
+    'copy': COPY_FIXTURE,
+    'copy_mmio': COPY_FIXTURE._replace(code=COPY_FIXTURE.relocate_operand('8d a1 1b', 0x2100)),
 }
 
 
