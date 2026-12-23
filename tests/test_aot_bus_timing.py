@@ -1,5 +1,6 @@
 """Differential tests of generated leaf code against the pinned interpreter."""
 from pathlib import Path
+from typing import NamedTuple
 import os
 import re
 import shutil
@@ -24,10 +25,6 @@ SPRITE_CODE = bytes.fromhex('20 a7 f1 a0 00 a2 1f a5 00 18 7d ef ef 85 0e a5 01 
 CALLER15_CODE = bytes.fromhex('8a 18 69 10 aa a0 02 20 32 a0 ae de 0d a0 00 bd 65 0e eb bd 35 0e c2 20 38 f9 1a 00 99 00 00 e2 20 60')
 CALLER_CODE = bytes.fromhex('8a 18 69 10 aa a0 02 20 c2 f1 ae de 0d a5 02 38 fd 55 0e 85 02 b0 02 c6 03 a0 00 bd 65 0e eb bd 35 0e c2 20 38 f9 1a 00 99 00 00 e2 20 60')
 COORDINATE_CODE = bytes.fromhex('bd 65 0e eb bd 35 0e c2 20 38 f9 1a 00 99 00 00 e2 20 60')
-PALETTE_LOOPS = {
-    'palette80': (0x16, 0x9585, bytes.fromhex('a2 00 bd 94 94 f0 12 8d 21 21 bd 35 95 8d 22 21 bd e5 94 8d 22 21 e8 80 e9 60'), 0x9494, 0x9585, 80),
-    'palette30': (0x13, 0xefb2, bytes.fromhex('a2 00 bd 57 ef f0 12 8d 21 21 bd 94 ef 8d 22 21 bd 76 ef 8d 22 21 e8 80 e9 ae de 0d 60'), 0xef57, 0xefb2, 30),
-}
 
 RECORDS_CALLER_CODE = bytes.fromhex('ad b7 06 29 07 a8 ad b7 06 4a 4a 4a aa bf 20 18 7f 39 97 a1 f0 04 20 5b a2 60 af dd ff 7f c9 22 d0 01 60 a9 22 8f dd ff 7f c2 30 af 7b 83 7f aa 18 69 06 00 8f 7b 83 7f a9 50 7c 9f 7d 83 7f a9 00 01 9f 7f 83 7f a9 fe 38 9f 81 83 7f af 7b 83 7f aa 18 69 06 00 8f 7b 83 7f a9 50 7d 9f 7d 83 7f a9 00 01 9f 7f 83 7f a9 fe 38 9f 81 83 7f af 7b 83 7f aa 18 69 06 00 8f 7b 83 7f a9 50 9c 9f 7d 83 7f a9 00 01 9f 7f 83 7f a9 fe 38 9f 81 83 7f af 7b 83 7f aa 18 69 06 00 8f 7b 83 7f a9 50 9d 9f 7d 83 7f a9 00 01 9f 7f 83 7f a9 fe 38 9f 81 83 7f e2 30 a9 ff 9f 83 83 7f 60')
 RECORDS_LEAF_CODE = bytes.fromhex('af dd ff 7f c9 33 d0 01 60 a9 33 8f dd ff 7f c2 30 af 7b 83 7f aa 18 69 06 00 8f 7b 83 7f a9 50 7c 9f 7d 83 7f a9 00 01 9f 7f 83 7f a9 38 38 9f 81 83 7f af 7b 83 7f aa 18 69 06 00 8f 7b 83 7f a9 50 7d 9f 7d 83 7f a9 00 01 9f 7f 83 7f a9 39 38 9f 81 83 7f af 7b 83 7f aa 18 69 06 00 8f 7b 83 7f a9 50 9c 9f 7d 83 7f a9 00 01 9f 7f 83 7f a9 48 38 9f 81 83 7f af 7b 83 7f aa 18 69 06 00 8f 7b 83 7f a9 50 9d 9f 7d 83 7f a9 00 01 9f 7f 83 7f a9 49 38 9f 81 83 7f e2 30 a9 ff 9f 83 83 7f 60')
@@ -38,16 +35,43 @@ BUFFER_READ_CODE = bytes.fromhex('a5 04 c9 00 08 b0 18 c2 30 da a6 04 bf 00 c8 7
 
 BUFFER_INDEX_CODE = bytes.fromhex('a5 00 29 0f 00 85 04 a5 00 29 10 00 0a 0a 0a 0a 65 04 85 04 a5 02 0a 0a 0a 0a 29 ff 00 65 04 85 04 a5 02 29 10 00 f0 08 a5 04 18 69 00 02 85 04 bd 11 1f 29 ff 00 f0 08 a5 04 18 69 00 04 85 04 60')
 
-HELPER_FIXTURES = {
-    'restore_pointer': (0x0d, 0xa6b1, bytes.fromhex('a5 6b 85 04 a5 6c 85 05 60'), 0x6c),
-    'advance_row': (0x0d, 0xa97d, bytes.fromhex('a5 57 18 69 10 85 57 a8 90 0a a5 6c 69 00 85 6c 85 6f 85 05 60'), 0x6f),
-    'frame_phase': (0x15, 0xa055, bytes.fromhex('a5 13 18 7d 45 a0 60'), 0x13),
-}
 
-WRAM_FIXTURES = {
-    'clear': (0x16, 0x9f2b, b'\xad\x11\x1f\xc9\x06\xf0\x0b\xa2\x07\xa9\x00\x9f\xa0\xff\x7f\xca\x10\xf7`'),
-    'copy': (0x0d, 0xa6ba, b'\xa5\x04\x85k\x85n\xa5\x05\x85l\x85o\xad(\x19\x8d\xa1\x1b`'),
-    'copy_mmio': (0x0d, 0xa6ba, b'\xa5\x04\x85k\x85n\xa5\x05\x85l\x85o\xad(\x19\x8d\x00!`'),
+class Fixture(NamedTuple):
+    bank: int
+    pc: int
+    code: bytes
+    m: int = 1
+    x: int = 1
+
+    @property
+    def offset(self):
+        return self.bank * 32768 + (self.pc & 0x7fff)
+
+
+# The same entry point may host different synthetic instruction sequences.
+FIXTURES = {
+    'pointer': Fixture(0x00, 0xb983, CODE, x=0),
+    'indexed': Fixture(0x04, 0xf87c, INDEXED_CODE),
+    'records_caller': Fixture(0x15, 0xa19f, RECORDS_CALLER_CODE),
+    'records_leaf': Fixture(0x15, 0xa25b, RECORDS_LEAF_CODE),
+    'buffer_flags': Fixture(0x15, 0xa110, BUFFER_FLAGS_CODE),
+    'buffer_read': Fixture(0x15, 0xa0e3, BUFFER_READ_CODE, m=0),
+    'buffer_index': Fixture(0x15, 0xa2fd, BUFFER_INDEX_CODE, m=0),
+    'caller15': Fixture(0x15, 0xa023, CALLER15_CODE),
+    'coordinate15': Fixture(0x15, 0xa032, COORDINATE_CODE),
+    'sprite_y': Fixture(0x13, 0xf13d, SPRITE_Y_CODE),
+    'sprite': Fixture(0x13, 0xf06f, SPRITE_CODE),
+    'caller': Fixture(0x13, 0xf1a7, CALLER_CODE),
+    'coordinate': Fixture(0x13, 0xf1c2, COORDINATE_CODE),
+    'palette': Fixture(0x0d, 0xa6ba, PALETTE_CODE),
+    'palette80': Fixture(0x16, 0x9585, bytes.fromhex('a2 00 bd 94 94 f0 12 8d 21 21 bd 35 95 8d 22 21 bd e5 94 8d 22 21 e8 80 e9 60')),
+    'palette30': Fixture(0x13, 0xefb2, bytes.fromhex('a2 00 bd 57 ef f0 12 8d 21 21 bd 94 ef 8d 22 21 bd 76 ef 8d 22 21 e8 80 e9 ae de 0d 60')),
+    'restore_pointer': Fixture(0x0d, 0xa6b1, bytes.fromhex('a5 6b 85 04 a5 6c 85 05 60')),
+    'advance_row': Fixture(0x0d, 0xa97d, bytes.fromhex('a5 57 18 69 10 85 57 a8 90 0a a5 6c 69 00 85 6c 85 6f 85 05 60')),
+    'frame_phase': Fixture(0x15, 0xa055, bytes.fromhex('a5 13 18 7d 45 a0 60')),
+    'clear': Fixture(0x16, 0x9f2b, b'\xad\x11\x1f\xc9\x06\xf0\x0b\xa2\x07\xa9\x00\x9f\xa0\xff\x7f\xca\x10\xf7`'),
+    'copy': Fixture(0x0d, 0xa6ba, b'\xa5\x04\x85k\x85n\xa5\x05\x85l\x85o\xad(\x19\x8d\xa1\x1b`'),
+    'copy_mmio': Fixture(0x0d, 0xa6ba, b'\xa5\x04\x85k\x85n\xa5\x05\x85l\x85o\xad(\x19\x8d\x00!`'),
 }
 
 
@@ -58,7 +82,7 @@ class AotBusTimingTests(unittest.TestCase):
     def setUpClass(cls):
         path = ROOT / 'local/roms/demo-1-1.sfc'
         cls.rom = path.read_bytes() if path.is_file() else None
-        cls.check_code(0, 0xb983, CODE)
+        cls.checked_fixture('pointer')
         cls.directory = tempfile.TemporaryDirectory(prefix='aot-bus-')
         cls.addClassCleanup(cls.directory.cleanup)
         cls.path = Path(cls.directory.name)
@@ -78,62 +102,31 @@ class AotBusTimingTests(unittest.TestCase):
         (cls.path / 'paced.c').write_text(''.join(parts))
 
     @classmethod
-    def check_code(cls, bank, pc, expected):
-        """Compare synthetic instructions with the local LoROM when present."""
-        if cls.rom is None:
-            return
-        offset = bank * 32768 + (pc & 0x7fff)
-        if cls.rom[offset:offset + len(expected)] != expected:
-            raise ValueError(f'demo-1-1.sfc code mismatch at ${bank:02X}:{pc:04X} (offset {offset:#x})')
+    def checked_fixture(cls, name):
+        """Check the original instructions before applying any probe-specific edits."""
+        spec = FIXTURES[name]
+        if cls.rom is not None:
+            offset = spec.offset
+            if cls.rom[offset:offset + len(spec.code)] != spec.code:
+                raise ValueError(f'demo-1-1.sfc code mismatch at ${spec.bank:02X}:{spec.pc:04X} (offset {offset:#x})')
+        return spec
 
     def require_rom(self, purpose):
         if self.rom is None:
             self.skipTest(f'requires the verified local ROM for {purpose}')
         return self.rom
 
-    def emit(self, generator, code=CODE, indexed=False, fixture=None, fixture_code=None):
-        bank, pc, m, x = (4, 0xf87c, 1, 1) if indexed else (0, 0xb983, 1, 0)
-        if fixture:
-            if fixture == 'records_caller':
-                bank, pc, code = 0x15, 0xa19f, RECORDS_CALLER_CODE
-            elif fixture == 'records_leaf':
-                bank, pc, code = 0x15, 0xa25b, RECORDS_LEAF_CODE
-            elif fixture == 'buffer_flags':
-                bank, pc, code = 0x15, 0xa110, BUFFER_FLAGS_CODE
-            elif fixture == 'buffer_read':
-                bank, pc, code = 0x15, 0xa0e3, BUFFER_READ_CODE
-            elif fixture == 'buffer_index':
-                bank, pc, code = 0x15, 0xa2fd, BUFFER_INDEX_CODE
-            elif fixture == 'caller15':
-                bank, pc, code = 0x15, 0xa023, CALLER15_CODE
-            elif fixture == 'coordinate15':
-                bank, pc, code = 0x15, 0xa032, COORDINATE_CODE
-            elif fixture == 'sprite_y':
-                bank, pc, code = 0x13, 0xf13d, SPRITE_Y_CODE
-            elif fixture == 'sprite':
-                bank, pc, code = 0x13, 0xf06f, SPRITE_CODE
-            elif fixture == 'caller':
-                bank, pc, code = 0x13, 0xf1a7, CALLER_CODE
-            elif fixture == 'coordinate':
-                bank, pc, code = 0x13, 0xf1c2, COORDINATE_CODE
-            elif fixture == 'palette':
-                bank, pc, code = 0x0d, 0xa6ba, PALETTE_CODE
-            elif fixture in HELPER_FIXTURES:
-                bank, pc, code = HELPER_FIXTURES[fixture][:3]
-            elif fixture in PALETTE_LOOPS:
-                bank, pc, code = PALETTE_LOOPS[fixture][:3]
-            else:
-                bank, pc, code = WRAM_FIXTURES[fixture]
-            m, x = (0 if fixture in ('buffer_index', 'buffer_read') else 1), 1
-        if fixture_code is not None:
-            code = fixture_code
-        offset = bank * 32768 + (pc & 0x7fff)
+    def emit(self, generator, fixture, *, code=None):
+        spec = FIXTURES[fixture]
+        if code is None:
+            code = spec.code
+        offset = spec.offset
         script = ('from snes65816 import set_rom_image_size\n'
                   'from v2.emit_function import emit_function\n'
                   f'rom=bytearray(0x100000);rom[{offset}:{offset}+{len(code)}]={code!r}\n'
                   'set_rom_image_size(len(rom))\n'
                   'print(\'#include "cpu_state.h"\\n#include "common_cpu_infra.h"\\n'
-                  f'#include "cpu_trace.h"\\n\'+emit_function(bytes(rom),{bank},{pc},{m},{x},func_name="Probe"))\n')
+                  f'#include "cpu_trace.h"\\n\'+emit_function(bytes(rom),{spec.bank},{spec.pc},{spec.m},{spec.x},func_name="Probe"))\n')
         env = os.environ.copy()
         env['PYTHONPATH'] = str(generator / 'recompiler')
         return subprocess.run([sys.executable, '-c', script], cwd=ROOT, env=env,
@@ -159,24 +152,24 @@ class AotBusTimingTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         print(result.stdout, end='')
 
-    def build_run(self, generator, indexed=False, fixture=None):
-        result = self.emit(generator, INDEXED_CODE if indexed else CODE, indexed, fixture)
+    def build_run(self, generator, fixture='pointer'):
+        result = self.emit(generator, fixture)
         self.assertEqual(result.returncode, 0, result.stderr)
         generated = self.path / 'generated.c'
         generated.write_text(result.stdout)
-        if fixture:
+        if fixture in ('pointer', 'indexed'):
+            harness = 'aot_indexed_timing_test.c' if fixture == 'indexed' else 'aot_bus_timing_test.c'
+            defines = ()
+        else:
             harness = 'aot_wram_timing_test.c'
             defines = (f'{fixture.upper()}_FIXTURE',)
-        else:
-            harness = 'aot_indexed_timing_test.c' if indexed else 'aot_bus_timing_test.c'
-            defines = ()
         return self.compile_and_run('probe', harness, generated, defines=defines, fixture_headers=False)
 
     def test_changed_or_truncated_rom_instructions_are_rejected(self):
         for data in (CODE[:-1], CODE[:-1] + bytes([CODE[-1] ^ 1])):
             with self.subTest(size=len(data)), patch.object(type(self), 'rom', bytes(0x3983) + data):
                 with self.assertRaisesRegex(ValueError, '00:B983 .*0x3983'):
-                    self.check_code(0, 0xb983, CODE)
+                    self.checked_fixture('pointer')
 
     def test_register_memory_clock_and_deadline_equivalence(self):
         result = self.build_run(self.generator)
@@ -188,13 +181,13 @@ class AotBusTimingTests(unittest.TestCase):
         self.assertIn('clock mismatch: AOT=200 interpreter=190', result.stderr)
 
     def test_unmodeled_instruction_is_rejected(self):
-        result = self.emit(self.generator, CODE[:4] + b'\xea' + CODE[5:])
+        result = self.emit(self.generator, 'pointer', code=CODE[:4] + b'\xea' + CODE[5:])
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('requires a supported native width/opcode combination', result.stderr)
 
     def test_indexed_reads_branches_and_deadlines(self):
-        self.check_code(4, 0xf87c, INDEXED_CODE)
-        result = self.build_run(self.generator, indexed=True)
+        self.checked_fixture('indexed')
+        result = self.build_run(self.generator, 'indexed')
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_long_indexed_wram_clear_and_deadlines(self):
@@ -215,23 +208,22 @@ class AotBusTimingTests(unittest.TestCase):
 
     def sprite_probe(self, saved_y):
         rom = self.require_rom('sprite tables')
-        offset = 0x13 * 32768
-        pc = 0xf13d if saved_y else 0xf06f
+        sprite = 'sprite_y' if saved_y else 'sprite'
+        spec = self.checked_fixture(sprite)
+        offset = spec.bank * 32768
         table_base = 0xf0c5 if saved_y else 0xefcf
-        code = rom[offset+(pc&32767):offset+0x71d5]
-        expected = SPRITE_Y_CODE if saved_y else SPRITE_CODE
-        self.check_code(0x13, pc, expected)
-        table = rom[offset+(table_base&32767):offset+(pc&32767)]
+        code = rom[spec.offset:offset+0x71d5]
+        table = rom[offset+(table_base&32767):spec.offset]
         (self.path / 'sprite_fixture.h').write_text(
-            f'#define CODE_PC {pc}\n#define TABLE_BASE {table_base}\n'
+            f'#define CODE_PC {spec.pc}\n#define TABLE_BASE {table_base}\n'
             f'#define LOOP_COUNT {26 if saved_y else 32}\n#define SAVED_Y {int(saved_y)}\n'
             'static const uint8_t code[] = {' + ','.join(map(str, code)) + '};\n'
             'static const uint8_t table_bytes[] = {' + ','.join(map(str, table)) + '};\n')
         sources = []
         declarations = ''.join(f'RecompReturn bank_13_{pc}_M{m}X{x}(CpuState *);\n'
                                for pc in ('F1A7','F1C2') for m in range(2) for x in range(2))
-        for fixture, name in (('sprite_y' if saved_y else 'sprite','Sprite'), ('caller','Caller'), ('coordinate','Callee')):
-            result = self.emit(self.generator, fixture=fixture)
+        for fixture, name in ((sprite, 'Sprite'), ('caller','Caller'), ('coordinate','Callee')):
+            result = self.emit(self.generator, fixture)
             self.assertEqual(result.returncode, 0, result.stderr)
             source = self.path / ('sprite_' + name + '.c')
             source.write_text('#include "cpu_state.h"\n' + declarations +
@@ -241,17 +233,19 @@ class AotBusTimingTests(unittest.TestCase):
 
     def test_records_word_stores_decimal_pointers_nested_calls_and_deadlines(self):
         rom = self.require_rom('record masks')
-        code = RECORDS_CALLER_CODE + RECORDS_LEAF_CODE
-        self.check_code(0x15, 0xa19f, code)
+        caller = self.checked_fixture('records_caller')
+        leaf = self.checked_fixture('records_leaf')
+        self.assertEqual(caller.offset + len(caller.code), leaf.offset)
+        code = caller.code + leaf.code
         (self.path/'records_fixture.h').write_text(
-            '#define CODE_BANK 0x15\n#define CODE_PC 0xa19f\n' +
+            f'#define CODE_BANK {caller.bank:#x}\n#define CODE_PC {caller.pc:#x}\n' +
             'static const uint8_t code[] = {' + ','.join(map(str, code)) + '};\n' +
             'static const uint8_t mask_bytes[] = {' + ','.join(map(str, rom[0xaa197:0xaa19f])) + '};\n')
         declarations=''.join(f'RecompReturn bank_15_A25B_M{m}X{x}(CpuState *);\n'
                              for m in range(2) for x in range(2))
         sources=[]
         for fixture,name in [('records_caller','Caller'),('records_leaf','Callee')]:
-            result=self.emit(self.generator,fixture=fixture)
+            result = self.emit(self.generator, fixture)
             self.assertEqual(result.returncode,0,result.stderr)
             source=self.path/('records_'+name+'.c')
             source.write_text('#include "cpu_state.h"\n'+declarations+
@@ -273,18 +267,18 @@ class AotBusTimingTests(unittest.TestCase):
 
     def buffer_flags_probe(self, compare_address):
         rom = self.require_rom('lookup tables')
-        self.check_code(0x15, 0xa110, BUFFER_FLAGS_CODE)
-        code = BUFFER_FLAGS_CODE
+        spec = self.checked_fixture('buffer_flags')
+        code = spec.code
         if compare_address is not None:
             code = code.replace(bytes.fromhex('cf 82 90 04'),
                                 bytes([0xcf])+compare_address.to_bytes(3, 'little'))
         (self.path/'buffer_flags_fixture.h').write_text(
-            '#define CODE_BANK 0x15\n#define CODE_PC 0xa110\n' +
+            f'#define CODE_BANK {spec.bank:#x}\n#define CODE_PC {spec.pc:#x}\n' +
             (f'#define RELOCATED_FIXTURE 1\n#define COMPARE_GUARD {0 if compare_address==0x7efffe else 0xa14d}\n' if compare_address is not None else '') +
             'static const uint8_t code[] = {' + ','.join(map(str, code)) + '};\n' +
             'static const uint8_t table_bytes[] = {' + ','.join(map(str, rom[0x21078:0x21086])) + '};\n' +
             'static const uint8_t mask_bytes[] = {' + ','.join(map(str, rom[0xaa106:0xaa110])) + '};\n')
-        result = self.emit(self.generator, fixture='buffer_flags', fixture_code=code)
+        result = self.emit(self.generator, 'buffer_flags', code=code)
         self.assertEqual(result.returncode, 0, result.stderr)
         source = self.path/'buffer_flags.c'; source.write_text(result.stdout)
         self.check_timing('buffer_flags', 'aot_buffer_flags_timing_test.c', source)
@@ -299,15 +293,15 @@ class AotBusTimingTests(unittest.TestCase):
         self.buffer_read_probe('bank_end', 0x7efffe)
 
     def buffer_read_probe(self, variant, table_base):
-        self.check_code(0x15, 0xa0e3, BUFFER_READ_CODE)
-        code = BUFFER_READ_CODE.replace(bytes.fromhex('bf 00 c8 7e'),
+        spec = self.checked_fixture('buffer_read')
+        code = spec.code.replace(bytes.fromhex('bf 00 c8 7e'),
                                         bytes([0xbf])+table_base.to_bytes(3, 'little'))
         (self.path/'buffer_read_fixture.h').write_text(
-            '#define CODE_BANK 0x15\n#define CODE_PC 0xa0e3\n' +
+            f'#define CODE_BANK {spec.bank:#x}\n#define CODE_PC {spec.pc:#x}\n' +
             f'#define TABLE_BASE {table_base}\n' +
             ('#define RELOCATED_FIXTURE 1\n' if variant != 'original' else '') +
             'static const uint8_t code[] = {' + ','.join(map(str, code)) + '};\n')
-        result = self.emit(self.generator, fixture='buffer_read', fixture_code=code)
+        result = self.emit(self.generator, 'buffer_read', code=code)
         self.assertEqual(result.returncode, 0, result.stderr)
         source = self.path/'buffer_read.c'; source.write_text(result.stdout)
         self.check_timing('buffer_read', 'aot_buffer_read_timing_test.c', source)
@@ -319,45 +313,44 @@ class AotBusTimingTests(unittest.TestCase):
         self.buffer_index_probe(True)
 
     def buffer_index_probe(self, bank_wrap):
-        self.check_code(0x15, 0xa2fd, BUFFER_INDEX_CODE)
-        code = BUFFER_INDEX_CODE
+        spec = self.checked_fixture('buffer_index')
+        code = spec.code
         if bank_wrap:
             code = code.replace(bytes.fromhex('bd 11 1f'), bytes.fromhex('bd ff ff'))
         (self.path/'buffer_index_fixture.h').write_text(
-            '#define CODE_BANK 0x15\n#define CODE_PC 0xa2fd\n'
+            f'#define CODE_BANK {spec.bank:#x}\n#define CODE_PC {spec.pc:#x}\n'
             f'#define TABLE_OPERAND {0xffff if bank_wrap else 0x1f11}\n' +
             ('#define BANK_WRAP_FIXTURE 1\n' if bank_wrap else '') +
             'static const uint8_t code[] = {' + ','.join(map(str, code)) + '};\n')
-        result = self.emit(self.generator, fixture='buffer_index', fixture_code=code)
+        result = self.emit(self.generator, 'buffer_index', code=code)
         self.assertEqual(result.returncode, 0, result.stderr)
         source = self.path/'buffer_index.c'; source.write_text(result.stdout)
         self.check_timing('buffer_index', 'aot_buffer_index_timing_test.c', source)
 
     def test_restore_pointer_bytes_flags_and_deadlines(self):
-        self.helper_probe('restore_pointer')
+        self.helper_probe('restore_pointer', max_dp=0x6c)
 
     def test_advance_row_carry_decimal_flags_and_deadlines(self):
-        self.helper_probe('advance_row')
+        self.helper_probe('advance_row', max_dp=0x6f)
 
     def test_frame_phase_indexed_adc_flags_and_deadlines(self):
-        self.helper_probe('frame_phase')
+        self.helper_probe('frame_phase', max_dp=0x13)
 
-    def helper_probe(self, fixture):
-        bank, pc, code, max_dp = HELPER_FIXTURES[fixture]
-        self.check_code(bank, pc, code)
+    def helper_probe(self, fixture, max_dp):
+        spec = self.checked_fixture(fixture)
         if self.rom is not None:
             table = self.rom[0x15*32768+0x2045:0x15*32768+0x2145]
         elif fixture == 'frame_phase':
             self.skipTest('requires the verified local ROM for the indexed table span')
         else:
             table = bytes((i*17+3)&255 for i in range(256))
-        header = (f'#define CODE_BANK {bank}\n#define CODE_PC {pc}\n'
+        header = (f'#define CODE_BANK {spec.bank}\n#define CODE_PC {spec.pc}\n'
                   f'#define LAST_DP {0x1fff-max_dp}\n'
                   f'#define HELPER_{fixture.upper()} 1\n'
-                  'static const uint8_t code[] = {' + ','.join(map(str, code)) + '};\n'
+                  'static const uint8_t code[] = {' + ','.join(map(str, spec.code)) + '};\n'
                   'static const uint8_t table_bytes[] = {' + ','.join(map(str, table)) + '};\n')
         (self.path/'helper_fixture.h').write_text(header)
-        result = self.emit(self.generator, fixture=fixture)
+        result = self.emit(self.generator, fixture)
         self.assertEqual(result.returncode, 0, result.stderr)
         source = self.path/'helper.c'; source.write_text(result.stdout)
         self.check_timing('helper', 'aot_helpers_timing_test.c', source)
@@ -369,17 +362,14 @@ class AotBusTimingTests(unittest.TestCase):
         self.caller_probe()
 
     def caller_probe(self, bank15=False):
-        if bank15:
-            self.check_code(0x15, 0xa023, CALLER15_CODE)
-        else:
-            self.check_code(0x13, 0xf1a7, CALLER_CODE)
+        self.checked_fixture('caller15' if bank15 else 'caller')
         sources = []
         target = 'bank_15_A032' if bank15 else 'bank_13_F1C2'
         declarations = ''.join(f'RecompReturn {target}_M{m}X{x}(CpuState *);\n'
                                for m in range(2) for x in range(2))
         for fixture, name in (('caller15' if bank15 else 'caller', 'Caller'),
                               ('coordinate15' if bank15 else 'coordinate', 'Callee')):
-            result = self.emit(self.generator, fixture=fixture)
+            result = self.emit(self.generator, fixture)
             self.assertEqual(result.returncode, 0, result.stderr)
             source = self.path / (name + '.c')
             source.write_text('#include "cpu_state.h"\n' + declarations +
@@ -390,18 +380,18 @@ class AotBusTimingTests(unittest.TestCase):
                           defines=defines, fixture_headers=False)
 
     def test_unqualified_nested_callee_is_rejected(self):
-        code = bytearray(CALLER_CODE)
+        code = bytearray(FIXTURES['caller'].code)
         code[8:10] = bytes.fromhex('00 f0')
-        result = self.emit(self.generator, fixture='caller', fixture_code=bytes(code))
+        result = self.emit(self.generator, 'caller', code=bytes(code))
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('require a qualified callee', result.stderr)
 
     def test_coordinate_word_arithmetic_widths_flags_and_deadlines(self):
-        self.check_code(0x13, 0xf1c2, COORDINATE_CODE)
+        self.checked_fixture('coordinate')
         self.coordinate_probe()
 
     def test_bank15_coordinate_word_arithmetic_widths_flags_and_deadlines(self):
-        self.check_code(0x15, 0xa032, COORDINATE_CODE)
+        self.checked_fixture('coordinate15')
         self.coordinate_probe(bank15=True)
 
     def test_bank15_coordinate_word_endpoints_and_unsafe_contexts_yield(self):
@@ -427,7 +417,8 @@ class AotBusTimingTests(unittest.TestCase):
                 self.coordinate_probe(guard=guard, bank15=bank15)
 
     def coordinate_probe(self, narrow=False, guard=None, bank15=False):
-        code = bytearray(COORDINATE_CODE)
+        fixture = 'coordinate15' if bank15 else 'coordinate'
+        code = bytearray(FIXTURES[fixture].code)
         if narrow:
             code[7:9] = code[16:18] = b'\x38\x38'
         if guard:
@@ -439,7 +430,7 @@ class AotBusTimingTests(unittest.TestCase):
                 f'#define EXPECTED_GUARD_PC {pc}\n#define GUARD_Y {y}\n'
                 'static const unsigned guard_dbs[] = {' + ','.join(map(str, dbs)) + '};\n'
                 'static uint8_t code[] = {' + ','.join(map(str, code)) + '};\n')
-        result = self.emit(self.generator, fixture='coordinate15' if bank15 else 'coordinate', fixture_code=bytes(code))
+        result = self.emit(self.generator, fixture, code=bytes(code))
         self.assertEqual(result.returncode, 0, result.stderr)
         generated = self.path / 'coordinate.c'
         generated.write_text(result.stdout)
@@ -460,12 +451,13 @@ class AotBusTimingTests(unittest.TestCase):
 
     def test_real_palette_loops_and_complete_deadline_sweeps(self):
         rom = self.require_rom('the two palette tables')
-        for fixture, (bank, pc, code, base, end, count) in PALETTE_LOOPS.items():
+        for fixture, base, count in (('palette80', 0x9494, 80), ('palette30', 0xef57, 30)):
             with self.subTest(fixture=fixture):
-                self.check_code(bank, pc, code)
-                table = rom[bank*32768+(base&32767):bank*32768+(end&32767)]
+                spec = self.checked_fixture(fixture)
+                code = spec.code
+                table = rom[spec.bank*32768+(base&32767):spec.offset]
                 self.assertEqual(table.index(0), count)
-                header = (f'#define CODE_BANK {bank}\n#define CODE_PC {pc}\n'
+                header = (f'#define CODE_BANK {spec.bank}\n#define CODE_PC {spec.pc}\n'
                           f'#define TABLE_BASE {base}\n#define INDEX_BASE {base}\n'
                           f'#define COLOR_COUNT {count}\n'
                           'static const uint8_t code[] = {' + ','.join(map(str, code)) + '};\n'
@@ -490,7 +482,7 @@ class AotBusTimingTests(unittest.TestCase):
                     print('Relocated page-crossing fixture: ' + result.stdout, end='')
 
     def palette_probe(self, fixture='palette', loop=False, code_override=None):
-        result = self.emit(self.generator, fixture=fixture, fixture_code=code_override)
+        result = self.emit(self.generator, fixture, code=code_override)
         self.assertEqual(result.returncode, 0, result.stderr)
         generated = self.path / 'palette.c'
         generated.write_text(result.stdout)
@@ -527,7 +519,6 @@ class AotBusTimingTests(unittest.TestCase):
         return result
 
     def check_wram_fixture(self, fixture):
-        bank, pc, code = WRAM_FIXTURES[fixture]
-        self.check_code(bank, pc, code)
+        self.checked_fixture(fixture)
         result = self.build_run(self.generator, fixture=fixture)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
