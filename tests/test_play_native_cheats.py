@@ -19,7 +19,7 @@ from capture_fixtures import capture_dir
 from live_input import append
 from sprite_replay import check_timing, native_host, outputs
 import play_native_cheats as cheats
-import play_windows_target as windows
+from practice_parity import emit_pair, run_case
 import runtime_patches
 from host_test_support import build_host_test
 
@@ -91,18 +91,9 @@ class PracticeEntryTests(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
 
-    def emit(self, *options, play_dir=None):
-        scripts = []
-        for launcher in (cheats, windows):
-            path = self.root / (launcher.__name__ + '.script')
-            path.unlink(missing_ok=True)
-            argv = [launcher.__name__, '--target', TARGET, '--play-dir', str(play_dir or self.root),
-                    *options, '--emit', str(path)]
-            with patch.object(sys, 'argv', argv), redirect_stdout(io.StringIO()):
-                launcher.main()
-            scripts.append(path.read_text())
-        self.assertEqual(*scripts)
-        return scripts[0]
+    def emit(self, *options):
+        with tempfile.TemporaryDirectory() as tmp:
+            return emit_pair(Path(tmp), self.root, options)
 
     def test_room_options_and_save_selection(self):
         room = ('--room', '$0FF')
@@ -128,45 +119,14 @@ class PracticeEntryTests(unittest.TestCase):
     @unittest.skipUnless(BINARY.is_file(), 'requires the active host')
     def test_assisted_room_0ff_at_script_end_and_after_reload(self):
         root = ROOT / 'local/captures' / f'{TARGET}-practice-{uuid.uuid4().hex[:12]}'
-        fresh = root / 'fresh'
-        for name, frame, options in [('fresh', 2034, []), ('saved', 982, []),
-                                     ('complete', 2046, ['--complete-all'])]:
-            seed = fresh / 'saves/save.srm' if name == 'saved' else None
-            script = self.emit('--room', '0x0ff', *options, play_dir=fresh)
-            script += 'dump arrival\nturbo on\nwait 60\ndump first\nwait 60\ndump later\nquit\n'
-            proc, session = run_session(root / name, script, capture_pixels=False, seed_save=seed)
-            self.assertEqual(proc.returncode, 0, proc.stderr[-1000:])
-            outputs(session, script.encode())
-            check_timing(session, {'arrival': frame, 'first': frame + 60, 'later': frame + 120})
-            positions = []
-            for tag in ('arrival', 'first', 'later'):
-                wram = (session / f'{tag}.wram.bin').read_bytes()
-                self.assertEqual((wram[0x100], wram[0x71]), (0x14, 0))
-                self.assertEqual(int.from_bytes(wram[0x10B:0x10D], 'little'), 0x0FF)
-                if name == 'complete':
-                    self.assertEqual(wram[0x1EA2:0x1F02], b'\x9f' * 96)
-                    self.assertEqual(wram[0x1F02:0x1F11], b'\xff' * 15)
-                    self.assertEqual(wram[0x1F27:0x1F2B], b'\x01' * 4)
-                for slot in (8, 9):
-                    self.assertEqual(wram[0x14C8 + slot], 8)
-                    self.assertEqual(wram[0x1AB9E + slot], 0x2A)
-                positions.append(wram[0xD8 + 9] | (wram[0x14D4 + 9] << 8))
-            self.assertNotEqual(positions[1], positions[2])
+        for name in ('fresh', 'reload', 'complete'):
+            with self.subTest(name=name):
+                run_case(root, name)
 
     @unittest.skipUnless(BINARY.is_file(), 'requires the active host')
     def test_map_transfer_at_script_end(self):
-        path = ROOT / 'local/captures' / f'{TARGET}-map-{uuid.uuid4().hex[:12]}'
-        script = 'turbo on\n' + self.emit('--map', '6', '--x', '0x128', '--y', '0x1e8')
-        script += 'dump arrival\nquit\n'
-        proc, session = run_session(path, script, capture_pixels=False)
-        self.assertEqual(proc.returncode, 0, proc.stderr[-1000:])
-        outputs(session, script.encode())
-        check_timing(session, {'arrival': 2066})
-        wram = (session / 'arrival.wram.bin').read_bytes()
-        self.assertEqual(wram[0x100], 0x0E)
-        self.assertEqual(wram[0x1F11:0x1F13], bytes([6, 6]))
-        self.assertEqual(wram[0x1F17:0x1F1F], bytes.fromhex('2801e801') * 2)
-        self.assertEqual(wram[0x1F1F:0x1F27], bytes.fromhex('12001e00') * 2)
+        root = ROOT / 'local/captures' / f'{TARGET}-map-{uuid.uuid4().hex[:12]}'
+        run_case(root, 'map')
 
 
 class LiveConsoleTests(unittest.TestCase):

@@ -11,6 +11,7 @@ from restoration_targets import ACTIVE_PRODUCT, RESTORATIONS
 
 CASES = (
     "test_active_preparation",
+    "test_host_launch",
     "test_active_language",
     "test_cheat_console",
     "test_play_native_cheats.PracticeEntryTests",

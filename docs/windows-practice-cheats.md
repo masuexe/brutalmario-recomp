@@ -30,6 +30,31 @@ checks the build and prepares session files. Neither option moves saves.
 An actual r52 launch with `--complete-all` backs up the previous save
 before starting the host.
 
+## Cross-platform practice regression
+
+From WSL, prepare the Linux and Windows builds above, then run
+
+```sh
+python3 -B tests/practice_parity.py
+```
+
+This optional check verifies the active ROM, both hosts and their content
+packs. It runs both launchers with `--emit`, compares their scripts and
+replays the same inputs on both hosts with headless SDL. The Linux-only
+active suite still works without a Windows build.
+
+The 11 cases cover fresh entry, two generated saves, fixed waits, completion
+flags with both entry modes, stars, map 6, room 151 and two invincibility
+and air-swim combinations. The test adds turbo for fixed waits and map
+transfer. It checks frame numbers and compares all 128 KiB of WRAM at
+script end, 60 frames later and 120 frames later. It also checks the
+requested state and actor movement in room 0FF.
+
+Each run prints a new directory under `local/captures/`. It contains the
+host identities, emitted and replayed scripts, per-session receipts, logs,
+saves and dumps. The check uses assisted transfers and isolated profiles.
+It does not test manual traversal, packaged launchers or save backup timing.
+
 ## Historical r14 workflow
 
 ```sh
