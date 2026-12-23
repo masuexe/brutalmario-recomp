@@ -87,12 +87,13 @@ PCs. Across the whole-leaf contexts, **72 write events** fall in different
 1364-clock scanline buckets. These are modeled boundary examples, not a full
 beam-driver or actual raster/IRQ co-simulation.
 
-The production WRAM-only guard is compiled unchanged under a second name.
-With that guard active, generated code yields at the first MMIO store before
-any hardware effect; continuing in the interpreter preserves all three exact
-event timestamps and the final state. A disposable test-only wrapper bypasses
-the guard solely for the two palette ports to expose the counterexample.
-Neither the bypass nor a new policy entry reaches a game build.
+The tests link `recomp/aot_timing.c` directly. Only the legacy probe calls
+`LegacyPaletteWriteSupported`, which first checks the production WRAM guard.
+With the bypass off, the legacy probe yields before the first MMIO write.
+Continuing in the interpreter preserves all three event timestamps and the
+final state. The test can allow single-byte writes to the two palette ports
+in system banks to expose the timing difference. The production WRAM guard
+still rejects those writes while the bypass is active.
 
 ## Decision and next implementation boundary
 

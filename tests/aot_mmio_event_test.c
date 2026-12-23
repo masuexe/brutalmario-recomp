@@ -49,14 +49,6 @@ static void RtlApuUnlock(void) { assert(0); }
 static void rtl_sync_apu_to_cpu_locked(void) { assert(0); }
 #include "bridge_write.inc"
 
-extern bool M1ProductionBusWriteSupported(uint32_t, unsigned);
-static int bypass_guard;
-bool M1AotBusWriteSupported(uint32_t address, unsigned width) {
-    if (M1ProductionBusWriteSupported(address,width)) return true;
-    unsigned bank=address>>16, reg=address&0xffff;
-    return bypass_guard && width==1 && (bank<0x40 || (bank>=0x80 && bank<0xc0)) &&
-           (reg==0x2121 || reg==0x2122);
-}
 RecompReturn Probe_M1X1(CpuState *);
 
 static uint8_t interpreter_read(void *ctx, uint32_t address) {
@@ -113,6 +105,16 @@ static void compare_events(const Event *expected,unsigned count,unsigned delta) 
 }
 #ifndef PALETTE_LOOP_FIXTURE
 RecompReturn LegacyProbe_M1X1(CpuState *);
+extern bool M1AotBusWriteSupported(uint32_t, unsigned);
+extern bool M1AotPaletteWriteSupported(uint32_t, unsigned);
+
+static bool bypass_guard;
+bool LegacyPaletteWriteSupported(uint32_t address, unsigned width) {
+    if (M1AotBusWriteSupported(address,width)) return true;
+    unsigned bank=address>>16, reg=address&0xffff;
+    return bypass_guard && width==1 && (bank<0x40 || (bank>=0x80 && bank<0xc0)) &&
+           (reg==0x2121 || reg==0x2122);
+}
 
 void LegacyPaletteWrite8(CpuState *cpu,uint8_t bank,uint16_t reg,
                          uint8_t value,uint32_t fetch_master) {
@@ -137,13 +139,13 @@ int main(void) {
         memcpy(expected_ram,ram,sizeof(ram)); memcpy(expected_events,events,sizeof(expected_events));
         assert(event_count==3);
 
-        bypass_guard=0; initialize(pb,db,origin); LegacyProbe_M1X1(&g_cpu);
+        bypass_guard=false; initialize(pb,db,origin); LegacyProbe_M1X1(&g_cpu);
         assert(yielded==((pb<<16)|(CODE_PC+2)) && !event_count);
         /* Interpreter continuation preserves event clocks as well as state. */
         interpret(yielded); compare_state(expected,expected_ram);
         compare_events(expected_events,3,0);
 
-        bypass_guard=1; initialize(pb,db,origin); LegacyProbe_M1X1(&g_cpu);
+        bypass_guard=true; initialize(pb,db,origin); LegacyProbe_M1X1(&g_cpu);
         assert(!yielded); compare_state(expected,expected_ram);
         compare_events(expected_events,3,delta);
         for(unsigned i=0;i<3;++i)
@@ -156,7 +158,7 @@ int main(void) {
                        (unsigned long long)events[i].master,delta);
             printf("equal final master clock=%llu\n",(unsigned long long)g_cpu.master_cycles);
         }
-        bypass_guard=0; initialize(pb,db,origin); Probe_M1X1(&g_cpu);
+        initialize(pb,db,origin); Probe_M1X1(&g_cpu);
         assert(!yielded); compare_state(expected,expected_ram);
         compare_events(expected_events,3,0);
         ++cases;
@@ -167,18 +169,24 @@ int main(void) {
         initialize(CODE_BANK,0,0); uint32_t pc=interpret((CODE_BANK<<16)|CODE_PC);
         CpuState expected=g_cpu; Event expected_events[3]; unsigned count=event_count;
         memcpy(expected_ram,ram,sizeof(ram)); memcpy(expected_events,events,sizeof(expected_events));
-        bypass_guard=1; initialize(CODE_BANK,0,0); LegacyProbe_M1X1(&g_cpu);
+        bypass_guard=true; initialize(CODE_BANK,0,0); LegacyProbe_M1X1(&g_cpu);
         compare_state(expected,expected_ram); compare_events(expected_events,count,30);
         assert((pc==((CODE_BANK<<16)|0x9234) && !yielded) || pc==yielded);
-        bypass_guard=0; initialize(CODE_BANK,0,0); Probe_M1X1(&g_cpu);
+        initialize(CODE_BANK,0,0); Probe_M1X1(&g_cpu);
         compare_state(expected,expected_ram); compare_events(expected_events,count,0);
         assert((pc==((CODE_BANK<<16)|0x9234) && !yielded) || pc==yielded);
         ++cases;
     }
     assert(crossings==72); /* Pinned legacy counterexample in docs/aot-palette.md. */
-    assert(!M1ProductionBusWriteSupported(0x002121,1));
-    assert(!M1ProductionBusWriteSupported(0xbf2122,1));
-    extern bool M1AotPaletteWriteSupported(uint32_t,unsigned);
+    /* The legacy bypass must leave the production WRAM guard unchanged. */
+    bypass_guard=true;
+    assert(LegacyPaletteWriteSupported(0x002121,1));
+    assert(LegacyPaletteWriteSupported(0xbf2122,1));
+    assert(!LegacyPaletteWriteSupported(0x002121,2));
+    assert(!LegacyPaletteWriteSupported(0x002120,1));
+    assert(!LegacyPaletteWriteSupported(0x402122,1));
+    assert(!M1AotBusWriteSupported(0x002121,1));
+    assert(!M1AotBusWriteSupported(0xbf2122,1));
     assert(M1AotPaletteWriteSupported(0x002121,1));
     assert(M1AotPaletteWriteSupported(0xbf2122,1));
     assert(M1AotPaletteWriteSupported(0x7e2121,1)); /* WRAM */
