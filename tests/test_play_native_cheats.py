@@ -119,7 +119,7 @@ class LiveConsoleTests(unittest.TestCase):
     def test_live_stars_written_once_on_active_host(self):
         native_host(TARGET)
         root = ROOT / 'local/captures' / f'{TARGET}-live-{uuid.uuid4().hex[:12]}'
-        root.mkdir()
+        root.mkdir(parents=True)
         live = root / 'cheats.script'
         cheats.console_command({}, ['stars', '99'], self.fail, lambda lines: append(root, lines))
         append(root, ['dump seeded', 'poke 0f48 07', 'dump changed', 'quit'])
