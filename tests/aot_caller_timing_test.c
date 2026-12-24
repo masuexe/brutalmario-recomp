@@ -83,7 +83,8 @@ static void initialize(void) {
     ram[0x1ee]=0x33; ram[0x1ef]=0x92;
     yielded=0; last_sync=0; refreshed=0; g_recomp_stack_top=0;
 }
-static void compare(const CpuState *expected,const uint8_t *expected_ram) {
+static void compare(const BusSnapshot *snapshot) {
+    const CpuState *expected = &snapshot->cpu;
     cpu_mirrors_to_p(&g_cpu);
     if (!AccumulatorFlagsAndClocksMatch(expected)) {
         fprintf(stderr,"coordinate mismatch a=%04X b=%04X P=%02X X=%02X Y=%02X DB=%02X deadline=%llu: A=%04X/%04X P=%02X/%02X clocks=%llu/%llu cycles=%llu/%llu\n",
@@ -93,33 +94,28 @@ static void compare(const CpuState *expected,const uint8_t *expected_ram) {
                 (unsigned long long)g_cpu.cycles,(unsigned long long)expected->cycles);
         assert(0);
     }
-    ASSERT_BUS_STATE(expected, expected_ram);
+    ASSERT_BUS_STATE(snapshot);
 }
 static unsigned check_case(void) {
-    static uint8_t expected_ram[sizeof(ram)];
-    static uint8_t final_ram[sizeof(ram)];
+    static BusSnapshot expected, resumed;
     uint64_t cutoff=deadline;
     initialize(); uint32_t pc=interpret((current_pb<<16)|CODE_PC);
-    CpuState expected=g_cpu; memcpy(expected_ram,ram,sizeof(ram));
-    Write expected_writes[BUS_WRITE_CAPACITY], final_writes[BUS_WRITE_CAPACITY];
-    unsigned expected_count=write_count, final_count=write_count;
-    memcpy(expected_writes,writes,sizeof(writes));
-    CpuState final=expected;
-    if((pc&0xffff)!=0x9234) {
-        deadline=0; interpret(pc); final=g_cpu;
-        memcpy(final_ram,ram,sizeof(ram));
-        final_count=write_count; memcpy(final_writes,writes,sizeof(writes));
+    CaptureBusSnapshot(&expected);
+    const bool has_continuation = (pc & 0xffff) != stop_pc;
+    if (has_continuation) {
+        deadline=0; interpret(pc);
+        CaptureBusSnapshot(&resumed);
     }
     deadline=cutoff;
-    initialize(); RecompReturn result=Caller_M1X1(&g_cpu); compare(&expected,expected_ram);
-    assert(BusWritesMatch(expected_writes, expected_count));
+    initialize(); RecompReturn result=Caller_M1X1(&g_cpu);
+    compare(&expected);
     assert(result==(yielded ? (RecompReturn)(RECOMP_RETURN_LLE_UNWIND_BASE-unwind_parents) : RECOMP_RETURN_NORMAL));
     assert((pc==((current_pb<<16)|0x9234) && !yielded) || pc==yielded);
     if(yielded) {
+        assert(has_continuation);
         deadline=0; interpret(yielded);
         assert(g_cpu.S==0x1ef && g_cpu.m_flag==1);
-        compare(&final,final_ram);
-        assert(BusWritesMatch(final_writes, final_count));
+        compare(&resumed);
     }
     return 1;
 }
@@ -152,20 +148,16 @@ int main(void) {
        the unsafe operation, including an already-pushed child frame. */
     const unsigned stacks[]={0,1,0x1ed,0x1ed};
     const unsigned guard_pc[]={JSR_PC,CALLEE_PC,CALLEE_PC,CODE_PC};
-    static uint8_t expected_ram[sizeof(ram)];
+    static BusSnapshot expected;
     for(unsigned i=0;i<4;++i) {
         current_s=stacks[i]; current_db=i==2?0x40:0;
         current_dp=i==3?LAST_DP+1:0; deadline=0;
         stop_pc=guard_pc[i]; initialize(); interpret((current_pb<<16)|CODE_PC);
-        CpuState expected=g_cpu; memcpy(expected_ram,ram,sizeof(ram));
-        Write expected_writes[BUS_WRITE_CAPACITY];
-        unsigned expected_count=write_count;
-        memcpy(expected_writes,writes,sizeof(writes));
+        CaptureBusSnapshot(&expected);
         initialize(); RecompReturn result=Caller_M1X1(&g_cpu);
-        compare(&expected,expected_ram);
+        compare(&expected);
         assert(yielded==((current_pb<<16)|stop_pc));
         assert(result==(RecompReturn)(RECOMP_RETURN_LLE_UNWIND_BASE-unwind_parents));
-        assert(BusWritesMatch(expected_writes, expected_count));
         ++cases;
     }
     printf("Nested coordinate caller $%02X%04X -> $%02X%04X: "
