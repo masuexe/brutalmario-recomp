@@ -1,5 +1,31 @@
-"""Extract pinned C code and prepare the legacy palette control for AOT bus tests."""
+"""Build C fixture headers and extract source code for AOT bus tests."""
 import re
+
+
+def _fixture_array(name, values, *, element_type='const uint8_t'):
+    items = ','.join(map(str, values))
+    return f'static {element_type} {name}[] = {{{items}}};\n'
+
+
+def fixture_header(spec, *, code=None, defines=None, table=None, mask=None):
+    """Use the fixture entry point even when the probe replaces or extends its code."""
+    header = f'#define CODE_BANK {spec.bank:#x}\n#define CODE_PC {spec.pc:#x}\n'
+    if defines:
+        header += ''.join(f'#define {name} {value}\n' for name, value in defines.items())
+    header += _fixture_array('code', spec.code if code is None else code)
+    if table is not None:
+        header += _fixture_array('table_bytes', table)
+    if mask is not None:
+        header += _fixture_array('mask_bytes', mask)
+    return header
+
+
+def coordinate_guard_header(code, *, pc, y, dbs):
+    """The coordinate harness supplies its own entry point and uses mutable code."""
+    return (f'#define EXPECTED_GUARD_PC {pc}\n#define GUARD_Y {y}\n' +
+            _fixture_array('guard_dbs', dbs, element_type='const unsigned') +
+            _fixture_array('code', code, element_type='uint8_t'))
+
 
 # Keep source offsets intact while ignoring C comments and quoted literals.
 _C_NON_CODE = re.compile(r"""
