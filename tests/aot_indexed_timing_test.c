@@ -19,7 +19,7 @@ static const uint8_t code[] = {0xbc,0xe5,0xd,0xb9,0x28,0xf8,0x85,0x0,0xac,0xd9,0
 static void initialize(unsigned scenario, unsigned index, unsigned dp, unsigned pb, unsigned db) {
     memset(ram, 0, sizeof(ram)); memset(&g_cpu, 0, sizeof(g_cpu));
     memset(table, 0, sizeof(table));
-    g_cpu.A=0xab80; g_cpu.X=index; g_cpu.Y=0x76; g_cpu.S=0x1ed;
+    g_cpu.A=0xab80; g_cpu.X=index; g_cpu.Y=0x76; g_cpu.S=DEFAULT_STACK_S;
     g_cpu.D=dp; g_cpu.DB=db; g_cpu.PB=pb; g_cpu.P=0x7d;
     g_cpu.m_flag=1; g_cpu.x_flag=1; g_cpu._flag_C=1;
     g_cpu._flag_I=1; g_cpu._flag_D=1; g_cpu._flag_V=1;
@@ -38,7 +38,7 @@ static void initialize(unsigned scenario, unsigned index, unsigned dp, unsigned 
     ram[bank_offset+0xdd6]=scenario==4 ? 0xff : 0;
     ram[bank_offset+0x1f11]=lookup;
     ram[bank_offset+0x1f50]=0; /* scenario 4: zero-mask path */
-    ram[0x1ee]=0x33; ram[0x1ef]=0x92;
+    SeedReturnFrame(DEFAULT_STACK_S);
     yielded=0; last_sync=0; refreshed=0; g_recomp_stack_top=0;
 }
 static uint32_t interpret(uint32_t pc) {
@@ -48,7 +48,7 @@ static uint32_t interpret(uint32_t pc) {
     in.dp=g_cpu.D; in.db=g_cpu.DB; in.k=g_cpu.PB; in.pc=pc;
     interp816_setFlags(&in,g_cpu.P);
     unsigned steps=0;
-    while (in.pc != 0x9234 && !(deadline && g_cpu.master_cycles>=deadline)) {
+    while (in.pc != FIXTURE_RETURN_PC && !(deadline && g_cpu.master_cycles>=deadline)) {
         assert(++steps < 64); transfers=0; bus_master=0;
         int cycles=interp816_runOpcode(&in);
         assert((unsigned)cycles>=transfers);
@@ -95,12 +95,12 @@ int main(void) {
         compare(&state,expected);
         assert((pc==0x049234 && !yielded) || yielded==pc);
         if(yielded) { deadline=0; assert(interpret(yielded)==0x049234); }
-        assert(g_cpu.S==0x1ef); ++cases;
+        assert(g_cpu.S == DEFAULT_STACK_S + 2); ++cases;
     }
     /* Data banks outside stable WRAM/ROM must yield before the first access. */
     deadline=0; refresh_at=0;
     initialize(0,0,0,4,0x40); Probe_M1X1(&g_cpu);
-    assert(yielded==0x04f87c && g_cpu.master_cycles==0 && g_cpu.S==0x1ed);
+    assert(yielded==0x04f87c && g_cpu.master_cycles==0 && g_cpu.S==DEFAULT_STACK_S);
     /* Stable-memory guard endpoints, including a multi-byte boundary. */
     extern bool M1AotBusAddressSupported(uint32_t, unsigned);
     assert(M1AotBusAddressSupported(0x001fff,1));

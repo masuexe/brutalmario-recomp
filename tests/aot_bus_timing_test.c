@@ -16,13 +16,13 @@ static const uint8_t code[] = {0xa7,0x8a,0xa6,0x8a,0xe8,0xd0,0x05,0xa2,0x00,0x80
 
 static void initialize(unsigned pointer, unsigned dp, unsigned pb, unsigned flags) {
     memset(ram, 0, sizeof(ram)); memset(&g_cpu, 0, sizeof(g_cpu));
-    g_cpu.A=0xab00; g_cpu.X=1234; g_cpu.Y=5678; g_cpu.S=0x1ed;
+    g_cpu.A=0xab00; g_cpu.X=1234; g_cpu.Y=5678; g_cpu.S=DEFAULT_STACK_S;
     g_cpu.D=dp; g_cpu.DB=0x7e; g_cpu.PB=pb; g_cpu.P=flags|0x20;
     g_cpu.m_flag=1; g_cpu._flag_C=!!(flags&1); g_cpu._flag_I=!!(flags&4);
     g_cpu._flag_D=!!(flags&8); g_cpu._flag_V=!!(flags&64);
     g_cpu.host_return_valid=2; g_cpu.ram=ram;
     ram[dp+0x8a]=pointer; ram[dp+0x8b]=pointer>>8; ram[dp+0x8c]=pointer>>16;
-    ram[0x1ee]=0x33; ram[0x1ef]=0x92;
+    SeedReturnFrame(DEFAULT_STACK_S);
     yielded=0; last_sync=0; refreshed=0; g_recomp_stack_top=0;
 }
 static uint32_t interpret(uint32_t pc) {
@@ -32,7 +32,7 @@ static uint32_t interpret(uint32_t pc) {
     in.dp=g_cpu.D; in.db=g_cpu.DB; in.k=g_cpu.PB; in.pc=pc;
     interp816_setFlags(&in,g_cpu.P);
     unsigned steps=0;
-    while (in.pc != 0x9234 && !(deadline && g_cpu.master_cycles>=deadline)) {
+    while (in.pc != FIXTURE_RETURN_PC && !(deadline && g_cpu.master_cycles>=deadline)) {
         assert(++steps < 20); transfers=0; bus_master=0;
         int cycles=interp816_runOpcode(&in);
         assert((unsigned)cycles>=transfers);
@@ -80,9 +80,9 @@ int main(void) {
         assert(g_cpu.A==state.A && g_cpu.X==state.X && g_cpu.S==state.S && g_cpu.P==state.P);
         assert(g_cpu.cycles==state.cycles && g_cpu.master_cycles==state.master_cycles);
         assert(!memcmp(ram,expected,sizeof(ram)) && g_recomp_stack_top==0);
-        assert((pc==0x9234 && !yielded) || yielded==pc);
-        if (yielded) { deadline=0; assert(interpret(yielded)==0x9234); }
-        assert(g_cpu.master_cycles==(wrap?286:230) && g_cpu.S==0x1ef);
+        assert((pc==FIXTURE_RETURN_PC && !yielded) || yielded==pc);
+        if (yielded) { deadline=0; assert(interpret(yielded)==FIXTURE_RETURN_PC); }
+        assert(g_cpu.master_cycles==(wrap?286:230) && g_cpu.S == DEFAULT_STACK_S + 2);
         ++cutoffs;
     }
     deadline=0; refresh_at=0;

@@ -62,7 +62,7 @@ static uint32_t interpret(uint32_t pc) {
     in.dp=g_cpu.D; in.db=g_cpu.DB; in.k=g_cpu.PB; in.pc=pc;
     interp816_setFlags(&in,g_cpu.P);
     unsigned steps=0;
-    while(in.pc!=0x9234 && !(deadline && g_cpu.master_cycles>=deadline)) {
+    while(in.pc!=FIXTURE_RETURN_PC && !(deadline && g_cpu.master_cycles>=deadline)) {
         assert(++steps<5000);
         s_interp_bus_cycles=0; s_interp_bus_master=0; s_interp_bus_timing_active=1;
         int cycles=interp816_runOpcode(&in);
@@ -77,11 +77,11 @@ static uint32_t interpret(uint32_t pc) {
 static void initialize(unsigned pb,unsigned db,uint64_t origin) {
     memset(&g_cpu,0,sizeof(g_cpu)); memset(ram,0,sizeof(ram));
     memset(events,0,sizeof(events)); event_count=0;
-    g_cpu.A=0xab00; g_cpu.X=0x27; g_cpu.Y=0x56; g_cpu.S=0x1ed;
+    g_cpu.A=0xab00; g_cpu.X=0x27; g_cpu.Y=0x56; g_cpu.S=DEFAULT_STACK_S;
     g_cpu.DB=db; g_cpu.PB=pb; g_cpu.P=0x34;
     g_cpu.m_flag=1; g_cpu.x_flag=1; g_cpu._flag_I=1;
     g_cpu.master_cycles=origin; g_cpu.ram=ram; g_cpu.host_return_valid=2;
-    ram[0x1ee]=0x33; ram[0x1ef]=0x92;
+    SeedReturnFrame(DEFAULT_STACK_S);
 #ifdef PALETTE_LOOP_FIXTURE
     FixtureInitialize(db);
 #endif
@@ -171,10 +171,10 @@ int main(void) {
         memcpy(expected_ram,ram,sizeof(ram)); memcpy(expected_events,events,sizeof(expected_events));
         bypass_guard=true; initialize(CODE_BANK,0,0); LegacyProbe_M1X1(&g_cpu);
         compare_state(expected,expected_ram); compare_events(expected_events,count,30);
-        assert((pc==((CODE_BANK<<16)|0x9234) && !yielded) || pc==yielded);
+        assert((pc==((CODE_BANK<<16)|FIXTURE_RETURN_PC) && !yielded) || pc==yielded);
         initialize(CODE_BANK,0,0); Probe_M1X1(&g_cpu);
         compare_state(expected,expected_ram); compare_events(expected_events,count,0);
-        assert((pc==((CODE_BANK<<16)|0x9234) && !yielded) || pc==yielded);
+        assert((pc==((CODE_BANK<<16)|FIXTURE_RETURN_PC) && !yielded) || pc==yielded);
         ++cases;
     }
     assert(crossings==72); /* Pinned legacy counterexample in docs/aot-palette.md. */

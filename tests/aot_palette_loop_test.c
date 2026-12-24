@@ -56,7 +56,7 @@ int main(void) {
         memcpy(expected_events,events,sizeof(events)); memcpy(expected_ram,ram,sizeof(ram));
         initialize(CODE_BANK|0x80,0,0); Probe_M1X1(&g_cpu);
         compare_state(expected,expected_ram); compare_events(expected_events,count,0);
-        assert((pc==(((CODE_BANK|0x80)<<16)|0x9234) && !yielded) || pc==yielded);
+        assert((pc==(((CODE_BANK|0x80)<<16)|FIXTURE_RETURN_PC) && !yielded) || pc==yielded);
         ++cases;
     }
     printf("Palette loop $%02X%04X: %u exact-state/event cases; %u colors; full-loop cutoffs=%u\n",
