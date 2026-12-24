@@ -1,4 +1,5 @@
 """Differential tests of generated leaf code against the pinned interpreter."""
+from contextlib import contextmanager
 from pathlib import Path
 from typing import NamedTuple
 import os
@@ -316,6 +317,16 @@ class AotBusTimingTests(unittest.TestCase):
             self.skipTest(f'requires the verified local ROM for {purpose}')
         return self.rom
 
+    @contextmanager
+    def assert_rom_rejected_before_output(self, rom, message):
+        with (
+            patch.object(type(self), 'rom', rom),
+            patch.object(Path, 'write_text', side_effect=AssertionError('unexpected fixture write')),
+            patch.object(self, 'emit', side_effect=AssertionError('unexpected code generation')),
+            self.assertRaisesRegex(ValueError, re.escape(message)),
+        ):
+            yield
+
     def emit(self, generator, fixture, *, code=None, func_name='Probe', declarations=''):
         spec = FIXTURES[fixture]
         if code is None:
@@ -468,12 +479,10 @@ class AotBusTimingTests(unittest.TestCase):
                 target = FIXTURES[name]
                 changed = rom.copy()
                 changed[target.offset] ^= 1
+                message = f'code mismatch at ${target.bank:02X}:{target.pc:04X}'
                 with (
                     self.subTest(saved_y=saved_y, callee=name),
-                    patch.object(type(self), 'rom', changed),
-                    patch.object(Path, 'write_text', side_effect=AssertionError('unexpected fixture write')),
-                    patch.object(self, 'emit', side_effect=AssertionError('unexpected code generation')),
-                    self.assertRaisesRegex(ValueError, rf'code mismatch at \${target.bank:02X}:{target.pc:04X}'),
+                    self.assert_rom_rejected_before_output(changed, message),
                 ):
                     self.sprite_probe(saved_y)
 
@@ -602,13 +611,8 @@ class AotBusTimingTests(unittest.TestCase):
         for size in (23, 255):
             rom = bytearray(FRAME_PHASE_TABLE_OFFSET + size)
             rom[spec.offset:spec.offset + len(spec.code)] = spec.code
-            with (
-                self.subTest(size=size),
-                patch.object(type(self), 'rom', rom),
-                patch.object(Path, 'write_text', side_effect=AssertionError('unexpected fixture write')),
-                patch.object(self, 'emit', side_effect=AssertionError('unexpected code generation')),
-                self.assertRaisesRegex(ValueError, f'expected 256 bytes, got {size}'),
-            ):
+            message = f'expected 256 bytes, got {size}'
+            with self.subTest(size=size), self.assert_rom_rejected_before_output(rom, message):
                 self.helper_probe('frame_phase', max_dp=0x13)
 
     def helper_probe(self, fixture, max_dp):
