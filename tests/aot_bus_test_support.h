@@ -174,9 +174,7 @@ void snes_refresh_charge(void) {
 }
 void snes_sync_master_clock(Snes *s, uint64_t master) { (void)s; last_sync = master; }
 
-#ifdef NESTED_CALL_FIXTURE
-static Interp816 BeginInterpreter(uint32_t pc, bool emulation) {
-    cpu_mirrors_to_p(&g_cpu);
+static inline Interp816 LoadInterpreter(uint32_t pc, bool emulation) {
     Interp816 in = {
         .mem = &g_cpu, .read = read_bus, .write = write_bus,
         .a = g_cpu.A, .x = g_cpu.X, .y = g_cpu.Y, .sp = g_cpu.S,
@@ -188,7 +186,7 @@ static Interp816 BeginInterpreter(uint32_t pc, bool emulation) {
     return in;
 }
 
-static void StepInterpreter(Interp816 *in) {
+static inline void RunBusOpcode(Interp816 *in) {
     transfers = 0;
     bus_master = 0;
     int cycles = interp816_runOpcode(in);
@@ -197,18 +195,44 @@ static void StepInterpreter(Interp816 *in) {
     /* Bus callbacks count clocks by address. Add six clocks per internal cycle. */
     g_cpu.master_cycles += bus_master + 6 * (cycles - transfers);
     snes_refresh_charge();
-    g_cpu.coprocessor_master_cycles = g_cpu.master_cycles;
-    snes_sync_master_clock(g_snes, g_cpu.master_cycles);
 }
 
-static uint32_t FinishInterpreter(Interp816 *in) {
+static inline uint32_t StoreInterpreterResult(Interp816 *in) {
     g_cpu.A = in->a;
     g_cpu.X = in->x;
     g_cpu.Y = in->y;
     g_cpu.S = in->sp;
     g_cpu.P = interp816_getFlags(in);
-    cpu_p_to_mirrors(&g_cpu);
     return ((uint32_t)in->k << 16) | in->pc;
+}
+
+#ifdef NESTED_CALL_FIXTURE
+static Interp816 BeginInterpreter(uint32_t pc, bool emulation) {
+    cpu_mirrors_to_p(&g_cpu);
+    return LoadInterpreter(pc, emulation);
+}
+
+static void StepInterpreter(Interp816 *in) {
+    RunBusOpcode(in);
+    g_cpu.coprocessor_master_cycles = g_cpu.master_cycles;
+    snes_sync_master_clock(g_snes, g_cpu.master_cycles);
+}
+
+static uint32_t FinishInterpreter(Interp816 *in) {
+    uint32_t pc = StoreInterpreterResult(in);
+    cpu_p_to_mirrors(&g_cpu);
+    return pc;
+}
+#else
+/* Leaf probes use packed P directly and leave the host sync clocks untouched. */
+static inline uint32_t InterpretLeaf(uint32_t pc, uint16_t stop_pc, unsigned step_limit) {
+    Interp816 in = LoadInterpreter(pc, false);
+    unsigned steps = 0;
+    while (in.pc != stop_pc && !(deadline && g_cpu.master_cycles >= deadline)) {
+        assert(++steps < step_limit);
+        RunBusOpcode(&in);
+    }
+    return StoreInterpreterResult(&in);
 }
 #endif
 

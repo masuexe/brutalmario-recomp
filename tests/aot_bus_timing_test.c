@@ -24,22 +24,7 @@ static void initialize(unsigned pointer, unsigned dp, unsigned pb, unsigned flag
     ResetBusTracking();
 }
 static uint32_t interpret(uint32_t pc) {
-    Interp816 in = {0};
-    in.mem=&g_cpu; in.read=read_bus; in.write=write_bus;
-    in.a=g_cpu.A; in.x=g_cpu.X; in.y=g_cpu.Y; in.sp=g_cpu.S;
-    in.dp=g_cpu.D; in.db=g_cpu.DB; in.k=g_cpu.PB; in.pc=pc;
-    interp816_setFlags(&in,g_cpu.P);
-    unsigned steps=0;
-    while (in.pc != FIXTURE_RETURN_PC && !(deadline && g_cpu.master_cycles>=deadline)) {
-        assert(++steps < 20); transfers=0; bus_master=0;
-        int cycles=interp816_runOpcode(&in);
-        assert((unsigned)cycles>=transfers);
-        g_cpu.cycles+=cycles; g_cpu.master_cycles+=bus_master+6*(cycles-transfers);
-        snes_refresh_charge();
-    }
-    g_cpu.A=in.a; g_cpu.X=in.x; g_cpu.Y=in.y; g_cpu.S=in.sp;
-    g_cpu.P=interp816_getFlags(&in);
-    return ((uint32_t)in.k<<16)|in.pc;
+    return InterpretLeaf(pc, FIXTURE_RETURN_PC, 20);
 }
 int main(void) {
     static uint8_t expected[sizeof(ram)];
