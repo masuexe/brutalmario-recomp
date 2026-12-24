@@ -193,6 +193,25 @@ def extract_functions(source, signature, names):
     return ''.join(parts)
 
 
+def legacy_palette_source(source):
+    """Redirect the synthetic palette probe and its trace labels to the legacy control."""
+    entry = 'Probe_M1X1'
+    helpers = {
+        'M1AotPaletteWrite8': 'LegacyPaletteWrite8',
+        'M1AotPaletteWriteSupported': 'LegacyPaletteWriteSupported',
+    }
+    probe = extract_functions(source, 'RecompReturn', (entry,))
+    code = re.sub(r'\bextern\b[^;{}]*;', '', _mask_non_code(probe))
+    # Each of the three stores (index, low byte, high byte) needs both calls.
+    for name in helpers:
+        calls = len(re.findall(rf'\b{name}\s*\(', code))
+        if calls != 3:
+            raise ValueError(f'{name}: expected 3 calls, found {calls}')
+    renames = {entry: 'LegacyProbe_M1X1', **helpers}
+    pattern = r'\b(?:' + '|'.join(renames) + r')\b'
+    return re.sub(pattern, lambda match: renames[match[0]], source)
+
+
 def extract_opcode_clocks(source):
     """Copy the bridge's post-op clock updates up to cartridge/APU scheduling."""
     code = _mask_non_code(source)
@@ -478,9 +497,7 @@ class _TimingProbes(unittest.TestCase):
         if fixture == 'palette':
             harness = 'aot_mmio_event_test.c'
             legacy = self.path / 'legacy-palette.c'
-            legacy.write_text(source.replace('Probe_M1X1', 'LegacyProbe_M1X1').replace(
-                'M1AotPaletteWrite8', 'LegacyPaletteWrite8').replace(
-                'M1AotPaletteWriteSupported', 'LegacyPaletteWriteSupported'))
+            legacy.write_text(legacy_palette_source(source))
             sources.append(legacy)
         else:
             harness = 'aot_palette_loop_test.c'
@@ -539,6 +556,29 @@ class ProbeInputTests(_TimingProbes):
                 with self.subTest(fixture=fixture), self.assertRaisesRegex(ValueError, fixture):
                     self.palette_probe(fixture)
             emit.assert_not_called()
+
+    def test_legacy_palette_renames_trace_and_only_whole_symbols(self):
+        store = 'if (M1AotPaletteWriteSupported(addr, 1)) M1AotPaletteWrite8(cpu);\n'
+        legacy = 'if (LegacyPaletteWriteSupported(addr, 1)) LegacyPaletteWrite8(cpu);\n'
+        source = ('RecompReturn Probe_M1X1(void) {\n'
+                  'trace("Probe_M1X1"); Probe_M1X1_extra();\n' + store * 3 + '}\n')
+        expected = ('RecompReturn LegacyProbe_M1X1(void) {\n'
+                    'trace("LegacyProbe_M1X1"); Probe_M1X1_extra();\n' + legacy * 3 + '}\n')
+        self.assertEqual(legacy_palette_source(source), expected)
+
+    def test_legacy_palette_rejects_renamed_entry_or_partial_redirect(self):
+        store = 'if (M1AotPaletteWriteSupported(addr, 1)) M1AotPaletteWrite8(cpu);\n'
+        for name in ('Probe_M1X1', 'M1AotPaletteWriteSupported', 'M1AotPaletteWrite8'):
+            source = ('RecompReturn Probe_M1X1(void) {\n' + store * 3 +
+                      f'extern void {name}(void); /* {name}() */ trace("{name}()");\n}}')
+            changed = source.replace(name, 'Other' + name, 1)
+            with (
+                self.subTest(symbol=name),
+                patch.object(self, 'write_generated_source', return_value=changed),
+                self.assertRaisesRegex(ValueError, name),
+            ):
+                self.palette_probe()
+        self.assertFalse((self.path / 'legacy-palette.c').exists())
 
     def test_changed_or_truncated_rom_instructions_are_rejected(self):
         copy_source = (COPY_FIXTURE.code, '0D:A6BA', 0x6a6ba)
@@ -818,7 +858,9 @@ class AotBusTimingTests(_GeneratorProbes):
     def test_palette_write_events_match_with_legacy_counterexample(self):
         """Total-clock equality must not hide different hardware event times."""
         result = self.palette_probe()
-        self.assertIn('412 exact-event cases', result.stdout)
+        self.assertIn('Palette event qualification: 412 exact-event cases; '
+                      'legacy negative control retains 72 scanline crossings',
+                      result.stdout.splitlines())
         print(result.stdout, end='')
 
     def test_real_palette_loops_and_complete_deadline_sweeps(self):
