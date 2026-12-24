@@ -411,7 +411,7 @@ class _TimingProbes(unittest.TestCase):
             fixture = name
         source = self.path / f'{name}.c'
         self.write_generated_source(source, self.generator, fixture, code=code)
-        self.check_timing(name, harness, source, defines=defines)
+        return self.check_timing(name, harness, source, defines=defines)
 
     def build_run(self, generator, fixture='pointer'):
         try:
@@ -500,7 +500,7 @@ class _TimingProbes(unittest.TestCase):
             table = lorom_table(rom, 0x15, 0xa045, 256, label='frame phase table')
             header += fixture_array('table_bytes', table)
         (self.path / 'helper_fixture.h').write_text(header)
-        self.check_leaf_timing('helper', 'aot_helpers_timing_test.c', fixture=fixture)
+        return self.check_leaf_timing('helper', 'aot_helpers_timing_test.c', fixture=fixture)
 
     def palette_probe(self, fixture='palette', *, code_override=None):
         if fixture not in ('palette', 'palette80', 'palette30'):
@@ -825,13 +825,16 @@ class AotBusTimingTests(_GeneratorProbes):
         self.buffer_index_probe(0xffff)
 
     def test_restore_pointer_bytes_flags_and_deadlines(self):
-        self.helper_probe('restore_pointer')
+        result = self.helper_probe('restore_pointer')
+        self.assert_timing_summary(result, 'Helper $0DA6B1', 19073)
 
     def test_advance_row_carry_decimal_flags_and_deadlines(self):
-        self.helper_probe('advance_row')
+        result = self.helper_probe('advance_row')
+        self.assert_timing_summary(result, 'Helper $0DA97D', 146049)
 
     def test_frame_phase_indexed_adc_flags_and_deadlines(self):
-        self.helper_probe('frame_phase')
+        result = self.helper_probe('frame_phase')
+        self.assert_timing_summary(result, 'Helper $15A055', 146050)
 
     def test_bank15_coordinate_caller_and_deadline_continuations(self):
         result = self.caller_probe(bank15=True)
