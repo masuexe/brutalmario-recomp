@@ -390,9 +390,9 @@ class AotBusTimingTests(unittest.TestCase):
         self.write_generated_source(generated, generator, fixture)
         return self.compile_and_run('probe', harness, generated, defines=defines, fixture_headers=False)
 
-    def check_probe(self, fixture, *, verify_rom=False):
-        if verify_rom:
-            self.checked_fixture(fixture)
+    def check_probe(self, fixture):
+        if fixture in PROBE_HARNESSES:
+            self.checked_fixture('copy' if fixture == 'copy_mmio' else fixture)
         result = self.build_run(self.generator, fixture)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
@@ -423,16 +423,27 @@ class AotBusTimingTests(unittest.TestCase):
         self.assertIn('requires a supported native width/opcode combination', result.stderr)
 
     def test_indexed_reads_branches_and_deadlines(self):
-        self.check_probe('indexed', verify_rom=True)
+        self.check_probe('indexed')
 
     def test_long_indexed_wram_clear_and_deadlines(self):
-        self.check_probe('clear', verify_rom=True)
+        self.check_probe('clear')
 
     def test_direct_page_wram_copy_and_deadlines(self):
-        self.check_probe('copy', verify_rom=True)
+        self.check_probe('copy')
 
     def test_mmio_store_yields_before_effects(self):
         self.check_probe('copy_mmio')
+
+    def test_copy_mmio_rejects_relocated_or_truncated_rom_before_build(self):
+        original = FIXTURES['copy']
+        for code in (FIXTURES['copy_mmio'].code, original.code[:-1]):
+            with (
+                self.subTest(size=len(code)),
+                patch.object(type(self), 'rom', bytes(original.offset) + code),
+                patch.object(self, 'build_run', side_effect=AssertionError('unexpected probe build')),
+                self.assertRaisesRegex(ValueError, 'code mismatch at .*0D:A6BA'),
+            ):
+                self.check_probe('copy_mmio')
 
     def test_sprite_loop_nested_calls_stack_and_deadlines(self):
         self.sprite_probe(False)
