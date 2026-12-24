@@ -206,25 +206,25 @@ static inline uint32_t StoreInterpreterResult(Interp816 *in) {
     return ((uint32_t)in->k << 16) | in->pc;
 }
 
-#ifdef NESTED_CALL_FIXTURE
-static Interp816 BeginInterpreter(uint32_t pc, bool emulation) {
+/* Coordinate and nested-call probes synchronize flag mirrors and host clocks. */
+static inline Interp816 BeginInterpreter(uint32_t pc, bool emulation) {
     cpu_mirrors_to_p(&g_cpu);
     return LoadInterpreter(pc, emulation);
 }
 
-static void StepInterpreter(Interp816 *in) {
+static inline void StepInterpreter(Interp816 *in) {
     RunBusOpcode(in);
     g_cpu.coprocessor_master_cycles = g_cpu.master_cycles;
     snes_sync_master_clock(g_snes, g_cpu.master_cycles);
 }
 
-static uint32_t FinishInterpreter(Interp816 *in) {
+static inline uint32_t FinishInterpreter(Interp816 *in) {
     uint32_t pc = StoreInterpreterResult(in);
     cpu_p_to_mirrors(&g_cpu);
     return pc;
 }
-#else
-/* Leaf probes use packed P directly and leave the host sync clocks untouched. */
+
+/* Pointer, indexed and WRAM probes use packed P and leave host clocks untouched. */
 static inline uint32_t InterpretLeaf(uint32_t pc, uint16_t stop_pc, unsigned step_limit) {
     Interp816 in = LoadInterpreter(pc, false);
     unsigned steps = 0;
@@ -234,7 +234,6 @@ static inline uint32_t InterpretLeaf(uint32_t pc, uint16_t stop_pc, unsigned ste
     }
     return StoreInterpreterResult(&in);
 }
-#endif
 
 void WatchdogCheck(void) { snes_refresh_charge(); }
 void RecompStackPush(const char *name) { (void)name; ++g_recomp_stack_top; }
