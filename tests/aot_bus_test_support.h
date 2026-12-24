@@ -23,6 +23,21 @@ static void RecordBusWrite(uint32_t address, uint8_t value) {
     assert(write_count < BUS_WRITE_CAPACITY);
     writes[write_count++] = (Write){address, value};
 }
+
+static int BusWritesMatch(const Write *expected, unsigned count) {
+    if (write_count != count) {
+        fprintf(stderr, "write count: AOT %u interp %u\n", write_count, count);
+        return 0;
+    }
+    for (unsigned i = 0; i < count; ++i) {
+        if (writes[i].address != expected[i].address || writes[i].value != expected[i].value) {
+            fprintf(stderr, "write %u: AOT %06x=%02x interp %06x=%02x\n", i,
+                    writes[i].address, writes[i].value, expected[i].address, expected[i].value);
+            return 0;
+        }
+    }
+    return 1;
+}
 #endif
 
 uint8_t cpu_read8(CpuState *cpu, uint8_t bank, uint16_t addr) {
