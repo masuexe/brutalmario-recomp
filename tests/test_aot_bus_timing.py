@@ -771,8 +771,8 @@ class AotBusTimingTests(_GeneratorProbes):
     def test_mmio_store_yields_before_effects(self):
         self.check_probe('copy_mmio')
 
-    def assert_timing_summary(self, result, label, cases):
-        self.assertEqual(result.stdout, f'{label}: {cases} state/write-order/clock/continuation cases passed\n')
+    def assert_timing_summary(self, result, label, cases, checks='state/write-order/clock/continuation'):
+        self.assertEqual(result.stdout, f'{label}: {cases} {checks} cases passed\n')
 
     def test_sprite_loop_nested_calls_stack_and_deadlines(self):
         result = self.sprite_probe(saved_y=False)
@@ -863,22 +863,26 @@ class AotBusTimingTests(_GeneratorProbes):
         return self.check_timing('caller', 'aot_caller_timing_test.c', *sources,
                                  defines=defines, fixture_headers=False)
 
+    def check_coordinate_arithmetic(self, expected, *, bank15=False, narrow=False):
+        result = self.coordinate_probe(bank15=bank15, narrow=narrow)
+        self.assert_timing_summary(result, f'Coordinate {expected}', 23616, 'state/memory/flag/clock/deadline')
+
     def test_coordinate_word_arithmetic_widths_flags_and_deadlines(self):
-        self.coordinate_probe()
+        self.check_coordinate_arithmetic('$13F1C2 ROM M1-M0-M1')
 
     def test_bank15_coordinate_word_arithmetic_widths_flags_and_deadlines(self):
-        self.coordinate_probe(bank15=True)
+        self.check_coordinate_arithmetic('$15A032 ROM M1-M0-M1', bank15=True)
 
     def test_bank15_coordinate_word_endpoints_and_unsafe_contexts_yield(self):
-        self.coordinate_guards(bank15=True)
+        self.coordinate_guards(bank15=True, entry='$15A032')
 
     def test_coordinate_byte_arithmetic_flags_and_deadlines(self):
-        self.coordinate_probe(narrow=True)
+        self.check_coordinate_arithmetic('$13F1C2 synthetic M1', narrow=True)
 
     def test_coordinate_word_endpoints_and_unsafe_contexts_yield(self):
-        self.coordinate_guards()
+        self.coordinate_guards(bank15=False, entry='$13F1C2')
 
-    def coordinate_guards(self, bank15=False):
+    def coordinate_guards(self, *, bank15, entry):
         read, store = 'f9 1a 00', '99 00 00'
         # Expected fallback offsets are independent of the instruction search.
         # None means no fallback, while 0 means fallback at entry.
@@ -890,9 +894,19 @@ class AotBusTimingTests(_GeneratorProbes):
             ('store-last-safe', store, 0x1ffe, None, (0, 0x80, 0x7e, 0x7f), 0),
             ('unsafe-data-bank', store, 0, 0, (0x40, 0xc0), 0),
         )
-        for name, *guard in cases:
+        # Keep the expected instruction operands and bank lists independent of fixture generation.
+        expected = (
+            ('read=$FFFF store=$0000 Y=$00 DB=7E,7F', 16),
+            ('read=$001A store=$FFFF Y=$00 DB=7E,7F', 16),
+            ('read=$1FFF store=$0000 Y=$00 DB=00,80', 16),
+            ('read=$001A store=$1F00 Y=$FF DB=00,80', 16),
+            ('read=$001A store=$1FFE Y=$00 DB=00,80,7E,7F', 32),
+            ('read=$001A store=$0000 Y=$00 DB=40,C0', 16),
+        )
+        for (name, *guard), (label, count) in zip(cases, expected, strict=True):
             with self.subTest(fixture=name):
-                self.coordinate_probe(guard=guard, bank15=bank15)
+                result = self.coordinate_probe(guard=guard, bank15=bank15)
+                self.assert_timing_summary(result, f'Coordinate {entry} {label}', count, 'safe-fallback/last-safe')
 
     def coordinate_probe(self, narrow=False, guard=None, bank15=False):
         fixture = 'coordinate15' if bank15 else 'coordinate'
@@ -917,8 +931,8 @@ class AotBusTimingTests(_GeneratorProbes):
             defines.append('NARROW_FIXTURE')
         if bank15:
             defines.append('BANK15_FIXTURE')
-        self.check_leaf_timing('coordinate', 'aot_coordinate_timing_test.c',
-                               fixture=fixture, code=code, defines=defines)
+        return self.check_leaf_timing('coordinate', 'aot_coordinate_timing_test.c',
+                                      fixture=fixture, code=code, defines=defines)
 
     def test_palette_write_events_match_with_legacy_counterexample(self):
         """Total-clock equality must not hide different hardware event times."""

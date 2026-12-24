@@ -144,7 +144,12 @@ int main(void) {
             assert(g_cpu.m_flag==0); /* preserve the live REP state on fallback */
         ++cases;
     }
-    printf("Coordinate guarded endpoints: %u safe-fallback/last-safe cases passed\n",cases);
+    assert(code[10] == 0xf9 && code[13] == 0x99);
+    printf("Coordinate $%02X%04X read=$%02X%02X store=$%02X%02X Y=$%02X DB=",
+           CODE_BANK, CODE_PC, code[12], code[11], code[15], code[14], current_y);
+    for (unsigned i = 0; i < sizeof(guard_dbs)/sizeof(guard_dbs[0]); ++i)
+        printf("%s%02X", i ? "," : "", guard_dbs[i]);
+    printf(": %u safe-fallback/last-safe cases passed\n", cases);
 #else
     const unsigned values[]={0,1,0x0f,0x10,0xff,0x100,0x7fff,0x8000,0xffff,0x9999,0x0a0a,0xfaaf};
     const unsigned flags[]={0,0xc3,0x46,0xc7}, indices[]={0,1,0x9b,0xff};
@@ -176,7 +181,8 @@ int main(void) {
         current_flags=flags[vi%4]|decimal*8; g_memsel=fast;
         deadline=cut; cases+=check_case();
     }
-    printf("Coordinate %s: %u state/memory/flag/clock/deadline cases passed\n",
+    printf("Coordinate $%02X%04X %s: %u state/memory/flag/clock/deadline cases passed\n",
+           CODE_BANK, CODE_PC,
 #ifdef NARROW_FIXTURE
            "synthetic M1",
 #else
