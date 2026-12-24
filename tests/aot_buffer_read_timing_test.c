@@ -66,13 +66,8 @@ static void compare(const CpuState *expected,const uint8_t *memory,
     assert(g_cpu.D==expected->D && g_cpu.DB==expected->DB && g_cpu.PB==expected->PB);
     assert(g_cpu.m_flag==expected->m_flag && g_cpu.x_flag==expected->x_flag);
     assert(!memcmp(ram,memory,sizeof(ram)) && !g_recomp_stack_top);
-    assert(write_count==count && last_sync==g_cpu.master_cycles);
-    for(unsigned i=0;i<count;++i) {
-        if(writes[i].address!=expected_writes[i].address || writes[i].value!=expected_writes[i].value)
-            fprintf(stderr,"write %u: AOT %06x=%02x interp %06x=%02x\n",i,
-                    writes[i].address,writes[i].value,expected_writes[i].address,expected_writes[i].value);
-        assert(writes[i].address==expected_writes[i].address && writes[i].value==expected_writes[i].value);
-    }
+    assert(last_sync==g_cpu.master_cycles);
+    assert(BusWritesMatch(expected_writes, count));
 }
 static unsigned check(void) {
     static uint8_t expected_ram[sizeof(ram)],final_ram[sizeof(ram)];

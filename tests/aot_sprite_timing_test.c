@@ -124,18 +124,14 @@ static unsigned check_case(void) {
     }
     deadline=cutoff;
     initialize(); RecompReturn result=Sprite_M1X1(&g_cpu); compare(&expected,expected_ram);
-    assert(write_count==expected_count);
-    for(unsigned i=0;i<write_count;++i)
-        assert(writes[i].address==expected_writes[i].address && writes[i].value==expected_writes[i].value);
+    assert(BusWritesMatch(expected_writes, expected_count));
     assert(result==(yielded ? (RecompReturn)(RECOMP_RETURN_LLE_UNWIND_BASE-unwind_parents) : RECOMP_RETURN_NORMAL));
     assert((pc==((current_pb<<16)|0x9234) && !yielded) || pc==yielded);
     if(yielded) {
         deadline=0; interpret(yielded);
         assert(g_cpu.S==0x1ef && g_cpu.m_flag==1);
         compare(&final,final_ram);
-        assert(write_count==final_count);
-        for(unsigned i=0;i<write_count;++i)
-            assert(writes[i].address==final_writes[i].address && writes[i].value==final_writes[i].value);
+        assert(BusWritesMatch(final_writes, final_count));
     }
     return 1;
 }
@@ -209,9 +205,7 @@ int main(void) {
         compare(&expected,expected_ram);
         assert(yielded==((current_pb<<16)|stop_pc));
         assert(result==(RecompReturn)(RECOMP_RETURN_LLE_UNWIND_BASE-unwind_parents));
-        assert(write_count==expected_count);
-        for(unsigned j=0;j<write_count;++j)
-            assert(writes[j].address==expected_writes[j].address && writes[j].value==expected_writes[j].value);
+        assert(BusWritesMatch(expected_writes, expected_count));
         ++cases;
     }
     printf("Indexed sprite loop (%s): %u state/write-order/clock/continuation cases passed\n",SAVED_Y?"saved Y":"reset Y",cases);
