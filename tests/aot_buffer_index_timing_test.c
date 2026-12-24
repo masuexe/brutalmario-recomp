@@ -13,7 +13,6 @@
 RecompReturn Probe_M0X1(CpuState *cpu);
 static unsigned low,high,index_x,dp,db,pb,flags,layer;
 static int guarded_read;
-static unsigned stop_pc=0x9234;
 static uint32_t interpret(uint32_t pc) {
     Interp816 in = BeginInterpreter(pc, false);
     unsigned steps=0;
@@ -25,7 +24,7 @@ static uint32_t interpret(uint32_t pc) {
 }
 static void initialize(void) {
     memset(ram,low^high,sizeof(ram)); memset(&g_cpu,0,sizeof(g_cpu));
-    g_cpu.A=0xab37; g_cpu.X=index_x; g_cpu.Y=0x73; g_cpu.S=0x1ed;
+    g_cpu.A=0xab37; g_cpu.X=index_x; g_cpu.Y=0x73; g_cpu.S=DEFAULT_STACK_S;
     g_cpu.D=dp; g_cpu.DB=db; g_cpu.PB=pb;
     FinishCpuSetup(CPU_P_X | flags);
     ram[dp]=low; ram[dp+1]=low>>8;
@@ -35,7 +34,7 @@ static void initialize(void) {
     if(off>=0) ram[off]=layer;
     off=cpu_wram_offset(db+(address==65535), (address+1)&65535);
     if(off>=0) ram[off]=(layer^0x55)&255;
-    ram[0x1ee]=0x33; ram[0x1ef]=0x92;
+    SeedReturnFrame(DEFAULT_STACK_S);
     ResetBusTracking();
 }
 static void compare(const BusSnapshot *snapshot) {
@@ -64,7 +63,7 @@ static unsigned check(void) {
     deadline=cutoff; guarded_read=guard; initialize(); RecompReturn result=Probe_M0X1(&g_cpu);
     compare(&expected);
     assert(result==(yielded?(RecompReturn)RECOMP_RETURN_LLE_UNWIND_BASE:RECOMP_RETURN_NORMAL));
-    assert((!yielded && (pc&65535)==0x9234) || yielded==pc);
+    assert((!yielded && (pc&65535)==FIXTURE_RETURN_PC) || yielded==pc);
     if(yielded) {
         assert(has_continuation);
         deadline=0; guarded_read=0; interpret(yielded);
@@ -128,9 +127,9 @@ int main(void) {
     /* Unmapped low data banks hand back at the same live read boundary. */
     deadline=0; dp=0x101; db=0x40; index_x=0; guarded_read=1; cases+=check();
     guarded_read=0;
-    entry_guard(0x1ffb,0x1ed,0); ++cases;
+    entry_guard(0x1ffb,DEFAULT_STACK_S,0); ++cases;
     entry_guard(0x101,0x1ffe,0); ++cases;
-    entry_guard(0x101,0x1ed,1); ++cases;
+    entry_guard(0x101,DEFAULT_STACK_S,1); ++cases;
 #endif
     const uint8_t *lda = &code[0xa32d - CODE_PC];
     assert(lda[0] == 0xbd);

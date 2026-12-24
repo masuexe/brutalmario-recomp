@@ -34,7 +34,6 @@ RecompReturn interp_tier_run_call_frame(CpuState *cpu,uint32_t target,uint32_t s
                                       uint8_t size,uint32_t *out) {
     (void)cpu; (void)target; (void)site; (void)size; (void)out; assert(0); return 0;
 }
-static uint16_t stop_pc=0x9234;
 static uint32_t interpret(uint32_t pc) {
     Interp816 in = BeginInterpreter(pc, g_cpu.emulation);
     unsigned steps=0;
@@ -45,7 +44,7 @@ static uint32_t interpret(uint32_t pc) {
     return FinishInterpreter(&in);
 }
 static unsigned current_x,current_y,current_db,current_dp,current_pb,current_flags;
-static unsigned current_a,current_b,current_s=0x1ed;
+static unsigned current_a,current_b,current_s=DEFAULT_STACK_S;
 static int visible_fixture;
 static void initialize(void) {
     memset(ram,(current_a^current_b)&255,sizeof(ram));
@@ -72,7 +71,7 @@ static void initialize(void) {
     ram[base+0x1b+current_y]=current_b>>8;
     ram[base+0x1a]=current_b; ram[base+0x1b]=current_b>>8;
     ram[base+0x1c]=current_b; ram[base+0x1d]=current_b>>8;
-    ram[0x1ee]=0x33; ram[0x1ef]=0x92;
+    SeedReturnFrame(DEFAULT_STACK_S);
     ResetBusTracking();
 }
 static void compare(const BusSnapshot *snapshot) {
@@ -102,11 +101,11 @@ static unsigned check_case(void) {
     initialize(); RecompReturn result=Sprite_M1X1(&g_cpu);
     compare(&expected);
     assert(result==(yielded ? (RecompReturn)(RECOMP_RETURN_LLE_UNWIND_BASE-unwind_parents) : RECOMP_RETURN_NORMAL));
-    assert((pc==((current_pb<<16)|0x9234) && !yielded) || pc==yielded);
+    assert((pc==((current_pb<<16)|FIXTURE_RETURN_PC) && !yielded) || pc==yielded);
     if(yielded) {
         assert(has_continuation);
         deadline=0; interpret(yielded);
-        assert(g_cpu.S==0x1ef && g_cpu.m_flag==1);
+        assert(g_cpu.S == DEFAULT_STACK_S + 2 && g_cpu.m_flag==1);
         compare(&resumed);
     }
     return 1;
@@ -162,10 +161,10 @@ int main(void) {
     /* Compare precise fallback boundaries with the interpreter stopped before
        the unsafe operation, including an already-pushed child frame. */
 #if SAVED_Y
-    const unsigned stacks[]={0,1,2,0x1ed,0x1ed};
+    const unsigned stacks[]={0,1,2,DEFAULT_STACK_S,DEFAULT_STACK_S};
     const unsigned guard_pc[]={0xf13e,0xf13e,0xf1a7,0xf1c2,0xf13d};
 #else
-    const unsigned stacks[]={0,1,0x1ed,0x1ed};
+    const unsigned stacks[]={0,1,DEFAULT_STACK_S,DEFAULT_STACK_S};
     const unsigned guard_pc[]={0xf06f,0xf1a7,0xf1c2,0xf06f};
 #endif
     static BusSnapshot expected;

@@ -11,10 +11,9 @@
 #define BUS_WRITE_CAPACITY 32
 #include "aot_bus_test_support.h"
 RecompReturn Probe_M0X1(CpuState *cpu);
-static unsigned low,high,index_x,dp,db,pb,flags,stack_s=0x1ed;
+static unsigned low,high,index_x,dp,db,pb,flags,stack_s=DEFAULT_STACK_S;
 static unsigned guard_pc;
 static int skip_continuation;
-static unsigned stop_pc=0x9234;
 static uint32_t interpret(uint32_t pc) {
     Interp816 in = BeginInterpreter(pc, false);
     unsigned steps=0;
@@ -36,7 +35,7 @@ static void initialize(void) {
     ++address;
     off=cpu_wram_offset(address>>16,address);
     if(off>=0) ram[off]=high>>8;
-    ram[(stack_s+1)&65535]=0x33; ram[(stack_s+2)&65535]=0x92;
+    SeedReturnFrame(stack_s);
     ResetBusTracking();
 }
 static void compare(const BusSnapshot *snapshot) {
@@ -65,7 +64,7 @@ static unsigned check(void) {
     deadline=cutoff; guard_pc=guard; initialize(); RecompReturn result=Probe_M0X1(&g_cpu);
     compare(&expected);
     assert(result==(yielded?(RecompReturn)RECOMP_RETURN_LLE_UNWIND_BASE:RECOMP_RETURN_NORMAL));
-    assert((!yielded && (pc&65535)==0x9234) || yielded==pc);
+    assert((!yielded && (pc&65535)==FIXTURE_RETURN_PC) || yielded==pc);
     if(yielded && !skip_continuation) {
         assert(has_continuation);
         deadline=0; guard_pc=0; interpret(yielded);
@@ -126,7 +125,7 @@ int main(void) {
     const unsigned values[]={0,1,0x86,0x87,0xff,0xff00};
     const unsigned dbs[]={0,0x40,0x7e,0x7f};
     const unsigned dps[]={0,0x101,0x1ffa};
-    const unsigned stacks[]={2,0x1ed,0x1ffd};
+    const unsigned stacks[]={2,DEFAULT_STACK_S,0x1ffd};
     for(unsigned fast=0;fast<2;++fast) for(unsigned mirror=0;mirror<2;++mirror)
     for(unsigned di=0;di<4;++di) for(unsigned dpi=0;dpi<3;++dpi)
     for(unsigned si=0;si<3;++si) for(unsigned vi=0;vi<6;++vi) {
@@ -134,7 +133,7 @@ int main(void) {
         low=indices[vi]; high=values[vi]; index_x=values[(vi+1)%6]&255;
         flags=(vi&1?0xc7:0)|(vi&2?8:0); g_memsel=fast; deadline=0; cases+=check();
     }
-    pb=CODE_BANK|0x80; db=0x40; dp=0x101; stack_s=0x1ed;
+    pb=CODE_BANK|0x80; db=0x40; dp=0x101; stack_s=DEFAULT_STACK_S;
     for(unsigned fast=0;fast<2;++fast) for(unsigned decimal=0;decimal<2;++decimal)
     for(unsigned vi=0;vi<6;++vi) for(unsigned cut=1;cut<=800;++cut) {
         low=vi<4?indices[vi]:1; high=values[vi]; flags=0xc7|decimal*8;
@@ -144,10 +143,10 @@ int main(void) {
     skip_continuation=1; cases+=check(); assert(yielded==((pb<<16)|0xa0ec));
     stack_s=1; guard_pc=0xa0f3; skip_continuation=0;
     cases+=check(); assert(yielded==((pb<<16)|0xa0f3));
-    guard_pc=0; stack_s=0x1ed;
-    entry_guard(0x1ffb,0x1ed,0); ++cases;
+    guard_pc=0; stack_s=DEFAULT_STACK_S;
+    entry_guard(0x1ffb,DEFAULT_STACK_S,0); ++cases;
     entry_guard(0x101,0x1ffe,0); ++cases;
-    entry_guard(0x101,0x1ed,1); ++cases;
+    entry_guard(0x101,DEFAULT_STACK_S,1); ++cases;
 #endif
     const uint8_t *lda = &code[0xa0ef - CODE_PC];
     assert(lda[0] == 0xbf);
