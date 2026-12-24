@@ -76,6 +76,23 @@ static int BusWritesMatch(const Write *expected, unsigned count) {
     }
     return 1;
 }
+
+/* A rejected entry must hand back the original PC before executing any instruction. */
+#define CHECK_ENTRY_GUARD(probe, entry_pc) do { \
+    static BusSnapshot before; \
+    const uint32_t expected_pc = (entry_pc); \
+    CaptureBusSnapshot(&before); \
+    const RecompReturn result = (probe)(&g_cpu); \
+    assert(result == (RecompReturn)RECOMP_RETURN_LLE_UNWIND_BASE); \
+    assert(yielded == expected_pc); \
+    assert(!g_cpu.cycles); \
+    assert(!g_cpu.master_cycles); \
+    assert(!write_count); \
+    assert(g_cpu.A == before.cpu.A); \
+    assert(g_cpu.P == before.cpu.P); \
+    assert(g_cpu.emulation == before.cpu.emulation); \
+    ASSERT_BUS_STATE(&before); \
+} while (0)
 #endif
 
 uint8_t cpu_read8(CpuState *cpu, uint8_t bank, uint16_t addr) {

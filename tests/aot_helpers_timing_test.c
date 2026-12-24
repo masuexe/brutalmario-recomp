@@ -138,10 +138,8 @@ int main(void) {
     }
     /* Policy entry guard: no instruction or write occurs for unsafe DP. */
     deadline=0; dp=LAST_DP+1; initialize();
-    static uint8_t memory[sizeof(ram)]; memcpy(memory,ram,sizeof(ram));
-    Probe_M1X1(&g_cpu);
-    assert(yielded==((pb<<16)|CODE_PC) && !g_cpu.master_cycles && !write_count);
-    assert(!memcmp(memory,ram,sizeof(ram)) && !g_recomp_stack_top); ++cases;
+    CHECK_ENTRY_GUARD(Probe_M1X1, (pb << 16) | CODE_PC);
+    ++cases;
 #ifdef HELPER_FRAME_PHASE
     /* The fixed table operand stays in upper ROM even for a data bank with
        no low WRAM mirror. It must remain admitted, not spuriously yield. */
