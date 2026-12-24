@@ -64,6 +64,12 @@ class Fixture(NamedTuple):
     def offset(self):
         return lorom_offset(self.bank, self.pc)
 
+    def preceding_table(self, rom, base):
+        """Read the same-bank table ending just before this entry point."""
+        if not 0x8000 <= base < self.pc <= 0xffff:
+            raise ValueError(f'invalid table base ${base:04X} for fixture ${self.bank:02X}:{self.pc:04X}')
+        return lorom_table(rom, self.bank, base, self.pc - base)
+
     def with_instruction_replaced(self, pattern, replacement):
         """Return a new fixture without moving any subsequent instructions."""
         if not pattern or len(pattern) != len(replacement):
@@ -429,7 +435,7 @@ class _TimingProbes(unittest.TestCase):
         caller = self.checked_fixture('caller')
         table_base = 0xf0c5 if saved_y else 0xefcf
         code = rom[spec.offset:caller.offset + len(caller.code)]
-        table = rom[lorom_offset(spec.bank, table_base):spec.offset]
+        table = spec.preceding_table(rom, table_base)
         (self.path / 'sprite_fixture.h').write_text(
             fixture_address_defines(spec) +
             f'#define TABLE_BASE {table_base}\n'
@@ -658,6 +664,20 @@ class ProbeInputTests(_TimingProbes):
             for rom in (None, bytes(spec.offset) + spec.code):
                 with self.subTest(fixture=fixture, has_rom=rom is not None):
                     self.assertNotIn('table_bytes', self.helper_header(fixture, rom))
+
+    def test_preceding_table_stops_at_code_and_requires_the_full_span(self):
+        spec = Fixture(1, 0x8004, b'\x60')
+        rom = bytes(0x8000) + b'abcd' + spec.code
+        self.assertEqual(spec.preceding_table(rom, 0x8000), b'abcd')
+        self.assertEqual(spec.preceding_table(rom, 0x8003), b'd')
+        with self.assertRaisesRegex(ValueError, 'expected 4 bytes, got 3'):
+            spec.preceding_table(rom[:-2], 0x8000)
+
+    def test_preceding_table_rejects_invalid_bounds_before_reading(self):
+        spec = Fixture(1, 0x8004, b'\x60')
+        for base in (0, 0x7fff, spec.pc, spec.pc + 1, 0x18000):
+            with self.subTest(base=base), self.assertRaisesRegex(ValueError, 'invalid table base'):
+                spec.preceding_table(None, base)
 
     def test_lorom_table_requires_complete_lookup_and_mask_data(self):
         # These tables precede the checked instructions, so test short reads directly.
@@ -896,7 +916,7 @@ class AotBusTimingTests(_GeneratorProbes):
         for fixture, base, count, relocated_base, cases in sweeps:
             with self.subTest(fixture=fixture, relocated_base=relocated_base):
                 spec = self.checked_fixture(fixture)
-                table = rom[lorom_offset(spec.bank, base):spec.offset]
+                table = spec.preceding_table(rom, base)
                 self.assertEqual(table.index(0), count)
                 label = ''
                 if relocated_base is not None:
