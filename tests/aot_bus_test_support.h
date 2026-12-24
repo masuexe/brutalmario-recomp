@@ -111,6 +111,19 @@ void snes_refresh_charge(void) {
 void snes_sync_master_clock(Snes *s, uint64_t master) { (void)s; last_sync = master; }
 
 #ifdef NESTED_CALL_FIXTURE
+static Interp816 BeginInterpreter(uint32_t pc, bool emulation) {
+    cpu_mirrors_to_p(&g_cpu);
+    Interp816 in = {
+        .mem = &g_cpu, .read = read_bus, .write = write_bus,
+        .a = g_cpu.A, .x = g_cpu.X, .y = g_cpu.Y, .sp = g_cpu.S,
+        .dp = g_cpu.D, .db = g_cpu.DB, .k = g_cpu.PB, .pc = (uint16_t)pc,
+        .e = emulation,
+    };
+    /* Setting P applies the mode's stack and index width rules. */
+    interp816_setFlags(&in, g_cpu.P);
+    return in;
+}
+
 static void StepInterpreter(Interp816 *in) {
     transfers = 0;
     bus_master = 0;
@@ -122,6 +135,16 @@ static void StepInterpreter(Interp816 *in) {
     snes_refresh_charge();
     g_cpu.coprocessor_master_cycles = g_cpu.master_cycles;
     snes_sync_master_clock(g_snes, g_cpu.master_cycles);
+}
+
+static uint32_t FinishInterpreter(Interp816 *in) {
+    g_cpu.A = in->a;
+    g_cpu.X = in->x;
+    g_cpu.Y = in->y;
+    g_cpu.S = in->sp;
+    g_cpu.P = interp816_getFlags(in);
+    cpu_p_to_mirrors(&g_cpu);
+    return ((uint32_t)in->k << 16) | in->pc;
 }
 #endif
 

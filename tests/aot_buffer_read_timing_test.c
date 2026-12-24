@@ -16,19 +16,13 @@ static unsigned guard_pc;
 static int skip_continuation;
 static unsigned stop_pc=0x9234;
 static uint32_t interpret(uint32_t pc) {
-    Interp816 in={0}; cpu_mirrors_to_p(&g_cpu);
-    in.mem=&g_cpu; in.read=read_bus; in.write=write_bus;
-    in.a=g_cpu.A; in.x=g_cpu.X; in.y=g_cpu.Y; in.sp=g_cpu.S;
-    in.dp=g_cpu.D; in.db=g_cpu.DB; in.k=g_cpu.PB; in.pc=pc;
-    interp816_setFlags(&in,g_cpu.P);
+    Interp816 in = BeginInterpreter(pc, false);
     unsigned steps=0;
     while(in.pc!=stop_pc && !(guard_pc && in.pc==guard_pc) && !(deadline && g_cpu.master_cycles>=deadline)) {
         assert(++steps<40);
         StepInterpreter(&in);
     }
-    g_cpu.A=in.a; g_cpu.X=in.x; g_cpu.Y=in.y; g_cpu.S=in.sp;
-    g_cpu.P=interp816_getFlags(&in); cpu_p_to_mirrors(&g_cpu);
-    return ((uint32_t)in.k<<16)|in.pc;
+    return FinishInterpreter(&in);
 }
 static void initialize(void) {
     memset(ram,low^high,sizeof(ram)); memset(&g_cpu,0,sizeof(g_cpu));
