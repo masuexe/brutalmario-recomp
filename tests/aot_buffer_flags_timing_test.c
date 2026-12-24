@@ -211,6 +211,9 @@ int main(void) {
     entry_guard(0x101,0x1ffe,0); ++cases;
     entry_guard(0x101,0x1ed,1); ++cases;
 #endif
-    printf("Buffer flags: %u state/write-order/clock/continuation cases passed\n",cases);
+    const uint8_t *cmp = &code[0xa14d - CODE_PC];
+    assert(cmp[0] == 0xcf);
+    printf("Buffer flags $%02X%02X%02X: %u state/write-order/clock/continuation cases passed\n",
+           cmp[3], cmp[2], cmp[1], cases);
     return 0;
 }
