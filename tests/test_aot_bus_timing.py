@@ -559,9 +559,11 @@ class _GeneratorProbes(_TimingProbes):
 
 class GeneratorRejectionTests(_GeneratorProbes):
     def test_unmodeled_instruction_is_rejected(self):
-        result = self.emit(self.generator, 'pointer', code=CODE[:4] + b'\xea' + CODE[5:])
+        pointer = self.checked_fixture('pointer')
+        probe = pointer.with_instruction_replaced(b'\xe8', b'\xea')  # INX -> NOP
+        result = self.emit(self.generator, 'pointer', code=probe.code)
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn('requires a supported native width/opcode combination', result.stderr)
+        self.assertIn('requires a supported native width/opcode combination: $00B987 NOP', result.stderr)
 
     def test_unqualified_nested_callee_is_rejected(self):
         code = self.checked_fixture('caller').relocate_operand('20 c2 f1', 0xf000)
