@@ -546,18 +546,38 @@ class ProbeInputTests(_TimingProbes):
                 self.helper_probe('frame_phase', max_dp=0x13)
 
 
-@unittest.skipUnless(shutil.which('cc') and (ENGINE / 'recompiler/v2/emit_function.py').is_file(),
-                     'requires the pinned engine and a C compiler')
-class AotBusTimingTests(_TimingProbes):
+@unittest.skipUnless(shutil.which('git') and (ENGINE / 'recompiler/v2/emit_function.py').is_file(),
+                     'requires the pinned engine and Git')
+class _GeneratorProbes(_TimingProbes):
     @classmethod
     def setUpClass(cls):
         path = ROOT / 'local/roms/demo-1-1.sfc'
         cls.rom = path.read_bytes() if path.is_file() else None
         cls.checked_fixture('pointer')
+        cls.generator = prepare('demo-1-1')
+
+
+class GeneratorRejectionTests(_GeneratorProbes):
+    def test_unmodeled_instruction_is_rejected(self):
+        result = self.emit(self.generator, 'pointer', code=CODE[:4] + b'\xea' + CODE[5:])
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('requires a supported native width/opcode combination', result.stderr)
+
+    def test_unqualified_nested_callee_is_rejected(self):
+        code = self.checked_fixture('caller').relocate_operand('20 c2 f1', 0xf000)
+        result = self.emit(self.generator, 'caller', code=code)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('require a qualified callee: $13F1AE -> $F000', result.stderr)
+
+
+@unittest.skipUnless(shutil.which('cc'), 'requires a C compiler')
+class AotBusTimingTests(_GeneratorProbes):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
         cls.directory = tempfile.TemporaryDirectory(prefix='aot-bus-')
         cls.addClassCleanup(cls.directory.cleanup)
         cls.path = Path(cls.directory.name)
-        cls.generator = prepare('demo-1-1')
         cls.include = ENGINE / 'runner/src'
         source = (cls.include / 'cpu_state.c').read_text()
         header = '#include "cpu_state.h"\n#include <stdio.h>\n#include <stdlib.h>\n'
@@ -573,11 +593,6 @@ class AotBusTimingTests(_TimingProbes):
         result = self.build_run(ENGINE)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('clock mismatch: AOT=200 interpreter=190', result.stderr)
-
-    def test_unmodeled_instruction_is_rejected(self):
-        result = self.emit(self.generator, 'pointer', code=CODE[:4] + b'\xea' + CODE[5:])
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn('requires a supported native width/opcode combination', result.stderr)
 
     def test_indexed_reads_branches_and_deadlines(self):
         self.check_probe('indexed')
@@ -660,12 +675,6 @@ class AotBusTimingTests(_TimingProbes):
         defines = ('BANK15_FIXTURE',) if bank15 else ()
         self.check_timing('caller', 'aot_caller_timing_test.c', *sources,
                           defines=defines, fixture_headers=False)
-
-    def test_unqualified_nested_callee_is_rejected(self):
-        code = self.checked_fixture('caller').relocate_operand('20 c2 f1', 0xf000)
-        result = self.emit(self.generator, 'caller', code=code)
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn('require a qualified callee: $13F1AE -> $F000', result.stderr)
 
     def test_coordinate_word_arithmetic_widths_flags_and_deadlines(self):
         self.coordinate_probe()
