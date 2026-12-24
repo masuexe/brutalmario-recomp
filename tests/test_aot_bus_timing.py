@@ -403,16 +403,17 @@ class _TimingProbes(unittest.TestCase):
         self.check_timing(name, harness, source, defines=defines)
 
     def build_run(self, generator, fixture='pointer'):
-        if fixture not in PROBE_HARNESSES:
-            raise ValueError(f'unsupported probe fixture: {fixture!r}')
-        harness, defines = PROBE_HARNESSES[fixture]
+        try:
+            harness, defines = PROBE_HARNESSES[fixture]
+        except KeyError:
+            raise ValueError(f'unsupported probe fixture: {fixture!r}') from None
+        # The MMIO probe redirects a store only in the generated copy.
+        self.checked_fixture('copy' if fixture == 'copy_mmio' else fixture)
         generated = self.path / 'generated.c'
         self.write_generated_source(generated, generator, fixture)
         return self.compile_and_run('probe', harness, generated, defines=defines, fixture_headers=False)
 
     def check_probe(self, fixture):
-        if fixture in PROBE_HARNESSES:
-            self.checked_fixture('copy' if fixture == 'copy_mmio' else fixture)
         self.assert_exit_code(self.build_run(self.generator, fixture))
 
     def sprite_probe(self, saved_y):
@@ -600,11 +601,9 @@ class ProbeInputTests(_TimingProbes):
             for reason, data in cases.items():
                 with (
                     self.subTest(probe=probe, reason=reason),
-                    patch.object(type(self), 'rom', bytes(offset) + data),
-                    patch.object(self, 'build_run', side_effect=AssertionError('unexpected probe build')),
-                    self.assertRaisesRegex(ValueError, re.escape(message)),
+                    self.assert_rom_rejected_before_output(bytes(offset) + data, message),
                 ):
-                    self.check_probe(probe)
+                    self.build_run(self.generator, probe)
 
     def test_sprite_probes_reject_changed_callees_before_writing(self):
         caller = FIXTURES['caller']
