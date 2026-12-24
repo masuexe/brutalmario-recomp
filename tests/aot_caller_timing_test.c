@@ -198,6 +198,8 @@ int main(void) {
             assert(writes[j].address==expected_writes[j].address && writes[j].value==expected_writes[j].value);
         ++cases;
     }
-    printf("Nested coordinate caller: %u state/write-order/clock/continuation cases passed\n",cases);
+    printf("Nested coordinate caller $%02X%04X -> $%02X%04X: "
+           "%u state/write-order/clock/continuation cases passed\n",
+           CODE_BANK, CODE_PC, CODE_BANK, CALLEE_PC, cases);
     return 0;
 }
