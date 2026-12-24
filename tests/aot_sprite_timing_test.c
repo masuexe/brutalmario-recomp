@@ -7,12 +7,13 @@
 #include "snes/snes.h"
 #include "snes/interp816.h"
 
-#define CODE_BANK 0x13
 #define SPRITE_LOOP_FIXTURE 1
 #define NESTED_CALL_FIXTURE 1
 #include "sprite_fixture.h"
+#define MIRROR_BANK (CODE_BANK | 0x80)
+
 static uint8_t FixtureRead(uint8_t bank,uint16_t addr) {
-    if((bank==CODE_BANK || bank==(CODE_BANK|0x80)) && addr>=TABLE_BASE && addr<CODE_PC)
+    if((bank==CODE_BANK || bank==MIRROR_BANK) && addr>=TABLE_BASE && addr<CODE_PC)
         return table_bytes[addr-TABLE_BASE];
     return ((uint32_t)bank*19+addr*17+(addr>>8))&255;
 }
@@ -148,7 +149,7 @@ static unsigned check_case(void) {
 int main(void) {
     unsigned cases=0;
     const unsigned indices[]={0,1,0xef,0xf0,0xff};
-    const unsigned dbs[]={0,0x3f,0x80,0xbf,0x7e,0x7f,0x13,0x93};
+    const unsigned dbs[]={0,0x3f,0x80,0xbf,0x7e,0x7f,CODE_BANK,MIRROR_BANK};
     const unsigned dps[]={0,0x101,0x1ff0};
     const unsigned values[]={0,1,0x7fff,0x8000,0xffff,0x9999};
     refresh_at=100;
@@ -158,11 +159,11 @@ int main(void) {
     for(unsigned dpi=0;dpi<3;++dpi) {
         current_a=values[cases%6]; current_b=values[(cases/6)%6];
         current_flags=0xc7|decimal*8;
-        current_pb=CODE_BANK+mirror*0x80; current_db=dbs[di]; current_dp=dps[dpi];
+        current_pb=mirror?MIRROR_BANK:CODE_BANK; current_db=dbs[di]; current_dp=dps[dpi];
         current_x=indices[xi]; current_y=indices[yi]; g_memsel=fast;
         deadline=0; cases+=check_case();
     }
-    current_pb=0x93; current_db=0; current_dp=0x101;
+    current_pb=MIRROR_BANK; current_db=0; current_dp=0x101;
     current_x=0xff; current_y=0xf0;
     for(unsigned fast=0;fast<2;++fast) for(unsigned decimal=0;decimal<2;++decimal)
     for(unsigned vi=0;vi<6;++vi) for(unsigned cut=1;cut<=18000;cut+=7) {
