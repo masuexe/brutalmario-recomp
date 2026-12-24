@@ -372,6 +372,9 @@ class _TimingProbes(unittest.TestCase):
             sources.append(source)
         return sources
 
+    def assert_exit_code(self, result, expected=0):
+        self.assertEqual(result.returncode, expected, result.stdout + result.stderr)
+
     def compile_and_run(self, name, harness, *sources, defines=(), fixture_headers=True):
         """Always check compilation. The old generator probe expects a runtime failure."""
         binary = self.path / name
@@ -383,12 +386,12 @@ class _TimingProbes(unittest.TestCase):
         command.extend([ROOT / 'tests' / harness, *sources, self.path / 'paced.c',
                         ROOT / 'recomp/aot_timing.c', self.include / 'snes/interp816.c', '-o', binary])
         build = subprocess.run(list(map(str, command)), capture_output=True, text=True)
-        self.assertEqual(build.returncode, 0, build.stdout + build.stderr)
+        self.assert_exit_code(build)
         return subprocess.run([str(binary)], capture_output=True, text=True)
 
     def check_timing(self, name, harness, *sources, **options):
         result = self.compile_and_run(name, harness, *sources, **options)
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assert_exit_code(result)
         print(result.stdout, end='')
 
     def check_leaf_timing(self, name, harness, *, fixture=None, code=None, defines=()):
@@ -410,8 +413,7 @@ class _TimingProbes(unittest.TestCase):
     def check_probe(self, fixture):
         if fixture in PROBE_HARNESSES:
             self.checked_fixture('copy' if fixture == 'copy_mmio' else fixture)
-        result = self.build_run(self.generator, fixture)
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assert_exit_code(self.build_run(self.generator, fixture))
 
     def sprite_probe(self, saved_y):
         rom = self.require_rom('sprite tables')
@@ -503,7 +505,7 @@ class _TimingProbes(unittest.TestCase):
             harness = 'aot_palette_loop_test.c'
         self.prepare_palette_bridge()
         result = self.compile_and_run('palette-events', harness, *sources)
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assert_exit_code(result)
         return result
 
     def prepare_palette_bridge(self):
@@ -713,8 +715,8 @@ class AotBusTimingTests(_GeneratorProbes):
 
     def test_old_generator_reproduces_ten_clock_error(self):
         result = self.build_run(ENGINE)
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn('clock mismatch: AOT=200 interpreter=190', result.stderr)
+        self.assert_exit_code(result, expected=1)
+        self.assertIn('clock mismatch: AOT=200 interpreter=190', result.stderr.splitlines())
 
     def test_indexed_reads_branches_and_deadlines(self):
         self.check_probe('indexed')
