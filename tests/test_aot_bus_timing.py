@@ -149,7 +149,7 @@ def relocate_palette_reads(spec, base, count, relocated_base):
 
 
 def palette_loop_header(spec, base, count, table):
-    return (f'#define CODE_BANK {spec.bank}\n#define CODE_PC {spec.pc}\n'
+    return (fixture_address_defines(spec) +
             f'#define TABLE_BASE {base}\n#define INDEX_BASE {base}\n'
             f'#define COLOR_COUNT {count}\n' +
             fixture_array('code', spec.code) + fixture_array('table_bytes', table))
@@ -455,7 +455,7 @@ class _TimingProbes(unittest.TestCase):
         spec = self.checked_fixture(fixture)
         last_dp = 0x1fff - HELPER_MAX_DP_OFFSET[fixture]
         header = (
-            f'#define CODE_BANK {spec.bank}\n#define CODE_PC {spec.pc}\n'
+            fixture_address_defines(spec) +
             f'#define LAST_DP {last_dp}\n'
             f'#define HELPER_{fixture.upper()} 1\n' +
             fixture_array('code', spec.code))
