@@ -27,8 +27,8 @@ static uint32_t interpret(uint32_t pc) {
 static void initialize(void) {
     memset(ram,low^high,sizeof(ram)); memset(&g_cpu,0,sizeof(g_cpu));
     g_cpu.A=0xab37; g_cpu.X=index_x; g_cpu.Y=0x73; g_cpu.S=stack_s;
-    g_cpu.D=dp; g_cpu.DB=db; g_cpu.PB=pb; g_cpu.P=0x10|flags;
-    cpu_p_to_mirrors(&g_cpu); g_cpu.host_return_valid=2; g_cpu.ram=ram;
+    g_cpu.D=dp; g_cpu.DB=db; g_cpu.PB=pb;
+    FinishCpuSetup(CPU_P_X | flags);
     ram[dp+4]=low; ram[dp+5]=low>>8;
     unsigned address=TABLE_BASE+low;
     int32_t off=cpu_wram_offset(address>>16,address);

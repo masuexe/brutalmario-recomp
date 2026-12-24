@@ -33,8 +33,8 @@ static uint32_t interpret(uint32_t pc) {
 static void initialize(void) {
     memset(ram,low^high,sizeof(ram)); memset(&g_cpu,0,sizeof(g_cpu));
     g_cpu.A=0xab37; g_cpu.X=index_x; g_cpu.Y=0x73; g_cpu.S=0x1ed;
-    g_cpu.D=dp; g_cpu.DB=db; g_cpu.PB=pb; g_cpu.P=0x30|flags;
-    cpu_p_to_mirrors(&g_cpu); g_cpu.host_return_valid=2; g_cpu.ram=ram;
+    g_cpu.D=dp; g_cpu.DB=db; g_cpu.PB=pb;
+    FinishCpuSetup(CPU_P_M | CPU_P_X | flags);
     /* Seed backing RAM directly, without issuing guest bus operations. */
 #ifdef HELPER_RESTORE_POINTER
     ram[dp+0x6b]=low; ram[dp+0x6c]=high;

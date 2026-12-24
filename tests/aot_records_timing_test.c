@@ -78,8 +78,8 @@ static void seed(uint32_t address,unsigned value,unsigned width) {
 static void initialize(void) {
     memset(ram,0xa7,sizeof(ram)); memset(&g_cpu,0,sizeof(g_cpu));
     g_cpu.A=0xab37; g_cpu.X=0xd3; g_cpu.Y=0x73; g_cpu.S=stack_s;
-    g_cpu.D=dp; g_cpu.DB=db; g_cpu.PB=pb; g_cpu.P=0x30|flags;
-    cpu_p_to_mirrors(&g_cpu); g_cpu.host_return_valid=2; g_cpu.ram=ram;
+    g_cpu.D=dp; g_cpu.DB=db; g_cpu.PB=pb;
+    FinishCpuSetup(CPU_P_M | CPU_P_X | flags);
     seed((db<<16)|0x6b7,selector,1);
     for(unsigned i=0;i<8;++i) seed((db<<16)|(0xa197+i),mask_bytes[i],1);
     seed(0x7f1820+(selector>>3),bit_flags,1);
