@@ -232,39 +232,44 @@ class _TimingProbes(unittest.TestCase):
             (sprite, 'Sprite'), ('caller', 'Caller'), ('coordinate', 'Callee'), prefix='sprite_')
         return self.check_timing('sprite', 'aot_sprite_timing_test.c', *sources)
 
+    def check_buffer_timing(self, name, code, **header_options):
+        """Give the interpreter and generator the same relocated instruction bytes."""
+        header = fixture_header(FIXTURES[name], code=code, **header_options)
+        (self.path / f'{name}_fixture.h').write_text(header)
+        return self.check_leaf_timing(name, f'aot_{name}_timing_test.c', code=code)
+
     def buffer_flags_probe(self, compare_address):
         validate_buffer_address('flags compare address', compare_address, (0x049082, 0x001fff, 0x7effff, 0x7efffe))
         rom = self.require_rom('lookup tables')
-        spec = self.checked_fixture('buffer_flags')
+        name = 'buffer_flags'
+        spec = self.checked_fixture(name)
         code = spec.relocate_operand('cf 82 90 04', compare_address)
         defines = {}
         if code != spec.code:
             guard = 0 if compare_address == 0x7efffe else 0xa14d
             defines = {'RELOCATED_FIXTURE': 1, 'COMPARE_GUARD': guard}
-        (self.path / 'buffer_flags_fixture.h').write_text(fixture_header(
-            spec, code=code, defines=defines, table=lorom_table(rom, 0x04, 0x9078, 14),
-            mask=lorom_table(rom, 0x15, 0xa106, 10)))
-        return self.check_leaf_timing('buffer_flags', 'aot_buffer_flags_timing_test.c', code=code)
+        return self.check_buffer_timing(
+            name, code, defines=defines, table=lorom_table(rom, 0x04, 0x9078, 14),
+            mask=lorom_table(rom, 0x15, 0xa106, 10))
 
     def buffer_read_probe(self, table_base):
         validate_buffer_address('read table base', table_base, (0x7ec800, 0x001ffe, 0x7efffe))
-        spec = self.checked_fixture('buffer_read')
+        name = 'buffer_read'
+        spec = self.checked_fixture(name)
         code = spec.relocate_operand('bf 00 c8 7e', table_base)
         defines = {'TABLE_BASE': table_base}
         if code != spec.code:
             defines['RELOCATED_FIXTURE'] = 1
-        (self.path / 'buffer_read_fixture.h').write_text(fixture_header(spec, code=code, defines=defines))
-        return self.check_leaf_timing('buffer_read', 'aot_buffer_read_timing_test.c', code=code)
+        return self.check_buffer_timing(name, code, defines=defines)
 
     def buffer_index_probe(self, operand):
         validate_buffer_address('index operand', operand, (0x1f11, 0xffff))
-        spec = self.checked_fixture('buffer_index')
-        code = spec.relocate_operand('bd 11 1f', operand)
+        name = 'buffer_index'
+        code = self.checked_fixture(name).relocate_operand('bd 11 1f', operand)
         defines = {'TABLE_OPERAND': operand}
         if operand == 0xffff:
             defines['BANK_WRAP_FIXTURE'] = 1
-        (self.path / 'buffer_index_fixture.h').write_text(fixture_header(spec, code=code, defines=defines))
-        return self.check_leaf_timing('buffer_index', 'aot_buffer_index_timing_test.c', code=code)
+        return self.check_buffer_timing(name, code, defines=defines)
 
     def helper_probe(self, fixture):
         spec = self.checked_fixture(fixture)
