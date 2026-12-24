@@ -25,6 +25,7 @@
 #define LAST_DP 0x1ffc
 #endif
 #define NESTED_CALL_FIXTURE 1
+#define BUS_WRITE_CAPACITY 32
 static const uint8_t code[] = {
 0x8a,0x18,0x69,0x10,0xaa,0xa0,0x02,0x20,
 #ifdef BANK15_FIXTURE
@@ -35,14 +36,6 @@ static const uint8_t code[] = {
 #endif
 0xbd,0x65,0x0e,0xeb,0xbd,0x35,0x0e,0xc2,0x20,0x38,0xf9,0x1a,0x00,
 0x99,0x00,0x00,0xe2,0x20,0x60};
-static int unwind_parents;
-typedef struct { uint32_t address; uint8_t value; } Write;
-static Write writes[32];
-static unsigned write_count;
-static void RecordBusWrite(uint32_t address, uint8_t value) {
-    assert(write_count < 32);
-    writes[write_count++] = (Write){address,value};
-}
 #include "aot_bus_test_support.h"
 RecompReturn Caller_M1X1(CpuState *cpu);
 RecompReturn Callee_M1X1(CpuState *cpu);
@@ -126,7 +119,7 @@ static unsigned check_case(void) {
     uint64_t cutoff=deadline;
     initialize(); uint32_t pc=interpret((current_pb<<16)|CODE_PC);
     CpuState expected=g_cpu; memcpy(expected_ram,ram,sizeof(ram));
-    Write expected_writes[32], final_writes[32];
+    Write expected_writes[BUS_WRITE_CAPACITY], final_writes[BUS_WRITE_CAPACITY];
     unsigned expected_count=write_count, final_count=write_count;
     memcpy(expected_writes,writes,sizeof(writes));
     CpuState final=expected;
@@ -187,7 +180,8 @@ int main(void) {
         current_dp=i==3?LAST_DP+1:0; deadline=0;
         stop_pc=guard_pc[i]; initialize(); interpret((current_pb<<16)|CODE_PC);
         CpuState expected=g_cpu; memcpy(expected_ram,ram,sizeof(ram));
-        Write expected_writes[32]; unsigned expected_count=write_count;
+        Write expected_writes[BUS_WRITE_CAPACITY];
+        unsigned expected_count=write_count;
         memcpy(expected_writes,writes,sizeof(writes));
         initialize(); RecompReturn result=Caller_M1X1(&g_cpu);
         compare(&expected,expected_ram);

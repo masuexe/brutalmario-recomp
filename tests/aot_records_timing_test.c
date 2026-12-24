@@ -8,14 +8,8 @@
 #include "snes/interp816.h"
 #include "records_fixture.h"
 #define NESTED_CALL_FIXTURE 1
+#define BUS_WRITE_CAPACITY 128
 #define HELPER_TABLE_FIXTURE 1
-static int unwind_parents;
-typedef struct { uint32_t address; uint8_t value; } Write;
-static Write writes[128];
-static unsigned write_count;
-static void RecordBusWrite(uint32_t address,uint8_t value) {
-    assert(write_count<128); writes[write_count++]=(Write){address,value};
-}
 static uint8_t FixtureRead(uint8_t bank,uint16_t addr) {
     if((bank==0x15 || bank==0x95) && addr>=0xa197 && addr<0xa19f)
         return mask_bytes[addr-0xa197];
@@ -134,7 +128,7 @@ static void compare(const CpuState *expected,const uint8_t *memory,
 
 static unsigned check(void) {
     static uint8_t expected_ram[sizeof(ram)],final_ram[sizeof(ram)];
-    Write expected_writes[128],final_writes[128];
+    Write expected_writes[BUS_WRITE_CAPACITY], final_writes[BUS_WRITE_CAPACITY];
     uint64_t cutoff=deadline; unsigned forced=forced_pc;
     initialize(); uint32_t pc=interpret((pb<<16)|root_pc);
     if(skip_case) return 0;
