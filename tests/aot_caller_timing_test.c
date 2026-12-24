@@ -79,9 +79,8 @@ static void initialize(void) {
     ram[base+0x1b+current_y]=current_b>>8;
     ram[base+0x1a]=current_b; ram[base+0x1b]=current_b>>8;
     ram[base+0x1c]=current_b; ram[base+0x1d]=current_b>>8;
-    write_count=0; unwind_parents=0;
     ram[0x1ee]=0x33; ram[0x1ef]=0x92;
-    yielded=0; last_sync=0; refreshed=0; g_recomp_stack_top=0;
+    ResetBusTracking();
 }
 static void compare(const BusSnapshot *snapshot) {
     const CpuState *expected = &snapshot->cpu;

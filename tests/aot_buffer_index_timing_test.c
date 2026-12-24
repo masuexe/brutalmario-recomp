@@ -36,8 +36,7 @@ static void initialize(void) {
     off=cpu_wram_offset(db+(address==65535), (address+1)&65535);
     if(off>=0) ram[off]=(layer^0x55)&255;
     ram[0x1ee]=0x33; ram[0x1ef]=0x92;
-    yielded=0; last_sync=0; refreshed=0; g_recomp_stack_top=0;
-    write_count=0; unwind_parents=0;
+    ResetBusTracking();
 }
 static void compare(const BusSnapshot *snapshot) {
     const CpuState *expected = &snapshot->cpu;

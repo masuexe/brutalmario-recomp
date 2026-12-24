@@ -19,6 +19,15 @@ typedef struct { uint32_t address; uint8_t value; } Write;
 static Write writes[BUS_WRITE_CAPACITY];
 static unsigned write_count;
 
+static void ResetBusTracking(void) {
+    yielded = 0;
+    last_sync = 0;
+    refreshed = 0;
+    g_recomp_stack_top = 0;
+    write_count = 0;
+    unwind_parents = 0;
+}
+
 /* Keep snapshots in static storage because each owns a full WRAM image. */
 typedef struct {
     CpuState cpu;

@@ -54,8 +54,7 @@ static void initialize(void) {
     seed((db<<16)|(0x1f17+slot),0x128+(kind==3),2);
     for(unsigned i=0;i<10;++i) seed((db<<16)|(0xa106+i),mask_bytes[i]^mask_salt,1);
     ram[(stack_s+1)&65535]=0x33; ram[(stack_s+2)&65535]=0x92;
-    yielded=0; last_sync=0; refreshed=0; g_recomp_stack_top=0;
-    write_count=0; unwind_parents=0;
+    ResetBusTracking();
 }
 static void compare(const BusSnapshot *snapshot) {
     const CpuState *expected = &snapshot->cpu;
