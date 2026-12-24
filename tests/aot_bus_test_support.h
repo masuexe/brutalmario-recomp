@@ -224,6 +224,17 @@ static inline uint32_t FinishInterpreter(Interp816 *in) {
     return pc;
 }
 
+static inline uint32_t InterpretSynced(uint32_t pc, uint16_t stop_pc, unsigned step_limit,
+                                       bool emulation) {
+    Interp816 in = BeginInterpreter(pc, emulation);
+    unsigned steps = 0;
+    while (in.pc != stop_pc && !(deadline && g_cpu.master_cycles >= deadline)) {
+        assert(++steps < step_limit);
+        StepInterpreter(&in);
+    }
+    return FinishInterpreter(&in);
+}
+
 /* Pointer, indexed and WRAM probes use packed P and leave host clocks untouched. */
 static inline uint32_t InterpretLeaf(uint32_t pc, uint16_t stop_pc, unsigned step_limit) {
     Interp816 in = LoadInterpreter(pc, false);

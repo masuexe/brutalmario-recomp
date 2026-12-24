@@ -35,13 +35,7 @@ RecompReturn interp_tier_run_call_frame(CpuState *cpu,uint32_t target,uint32_t s
     (void)cpu; (void)target; (void)site; (void)size; (void)out; assert(0); return 0;
 }
 static uint32_t interpret(uint32_t pc) {
-    Interp816 in = BeginInterpreter(pc, g_cpu.emulation);
-    unsigned steps=0;
-    while(in.pc!=stop_pc && !(deadline && g_cpu.master_cycles>=deadline)) {
-        assert(++steps<1500);
-        StepInterpreter(&in);
-    }
-    return FinishInterpreter(&in);
+    return InterpretSynced(pc, stop_pc, 1500, g_cpu.emulation);
 }
 static unsigned current_x,current_y,current_db,current_dp,current_pb,current_flags;
 static unsigned current_a,current_b,current_s=DEFAULT_STACK_S;
