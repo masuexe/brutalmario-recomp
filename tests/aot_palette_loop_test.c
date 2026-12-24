@@ -6,8 +6,9 @@ static unsigned pattern;
 static uint8_t FixtureRead(uint8_t bank,uint16_t addr) {
     (void)bank;
     if(addr>=TABLE_BASE && addr<TABLE_BASE+sizeof(table_bytes)) {
-        uint8_t value=table_bytes[addr-TABLE_BASE];
-        if(addr>=INDEX_BASE && addr<=INDEX_BASE+COLOR_COUNT)
+        unsigned offset=addr-TABLE_BASE;
+        uint8_t value=table_bytes[offset];
+        if(offset<=COLOR_COUNT) /* The index table includes its zero terminator. */
             return pattern==1?0:value;
         return pattern==2?(value^0xa5):value;
     }

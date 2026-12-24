@@ -150,7 +150,7 @@ def relocate_palette_reads(spec, base, count, relocated_base):
 
 def palette_loop_header(spec, base, count, table):
     return (fixture_address_defines(spec) +
-            f'#define TABLE_BASE {base}\n#define INDEX_BASE {base}\n'
+            f'#define TABLE_BASE {base}\n'
             f'#define COLOR_COUNT {count}\n' +
             fixture_array('code', spec.code) + fixture_array('table_bytes', table))
 
