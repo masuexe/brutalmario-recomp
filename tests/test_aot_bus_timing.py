@@ -447,25 +447,23 @@ class _TimingProbes(unittest.TestCase):
 
     def helper_probe(self, fixture, max_dp):
         spec = self.checked_fixture(fixture)
-        if self.rom is not None:
-            table = lorom_table(self.rom, 0x15, 0xa045, 256)
-            if fixture == 'frame_phase' and len(table) != 256:
-                raise ValueError(f'demo-1-1.sfc frame phase table at $15:A045: expected 256 bytes, got {len(table)}')
-        elif fixture == 'frame_phase':
-            self.skipTest('requires the verified local ROM for the indexed table span')
-        else:
-            table = bytes((i*17+3)&255 for i in range(256))
-        (self.path / 'helper_fixture.h').write_text(
+        header = (
             f'#define CODE_BANK {spec.bank}\n#define CODE_PC {spec.pc}\n'
             f'#define LAST_DP {0x1fff-max_dp}\n'
             f'#define HELPER_{fixture.upper()} 1\n' +
-            fixture_array('code', spec.code) +
-            fixture_array('table_bytes', table))
+            fixture_array('code', spec.code))
+        if fixture == 'frame_phase':
+            rom = self.require_rom('the indexed table span')
+            table = lorom_table(rom, 0x15, 0xa045, 256)
+            if len(table) != 256:
+                raise ValueError(f'demo-1-1.sfc frame phase table at $15:A045: expected 256 bytes, got {len(table)}')
+            header += fixture_array('table_bytes', table)
+        (self.path / 'helper_fixture.h').write_text(header)
         self.check_leaf_timing('helper', 'aot_helpers_timing_test.c', fixture=fixture)
 
 
 class ProbeInputTests(_TimingProbes):
-    """Invalid inputs must fail before any generator or compiler runs."""
+    """Check probe inputs and fixtures without running the generator or compiler."""
 
     rom = None
     generator = None
@@ -542,6 +540,19 @@ class ProbeInputTests(_TimingProbes):
                 for address in invalid:
                     with self.subTest(probe=probe.__name__, address=address), self.assertRaises(ValueError):
                         probe(address)
+
+    def test_pointer_and_row_helpers_omit_the_frame_phase_table(self):
+        for fixture, max_dp in (('restore_pointer', 0x6c), ('advance_row', 0x6f)):
+            spec = FIXTURES[fixture]
+            for rom in (None, bytes(spec.offset) + spec.code):
+                with (
+                    self.subTest(fixture=fixture, has_rom=rom is not None),
+                    patch.object(type(self), 'rom', rom),
+                    patch.object(self, 'check_leaf_timing'),
+                ):
+                    self.helper_probe(fixture, max_dp)
+                    header = (self.path / 'helper_fixture.h').read_text()
+                    self.assertNotIn('table_bytes', header)
 
     def test_frame_phase_rejects_truncated_table_before_writing(self):
         spec = FIXTURES['frame_phase']
