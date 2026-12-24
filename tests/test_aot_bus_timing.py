@@ -939,9 +939,14 @@ class AotBusTimingTests(_GeneratorProbes):
     def test_palette_write_events_match_with_legacy_counterexample(self):
         """Total-clock equality must not hide different hardware event times."""
         result = self.palette_probe()
-        self.assertIn('Palette event qualification: 412 exact-event cases; '
-                      'legacy negative control retains 72 scanline crossings',
-                      result.stdout.splitlines())
+        self.assertEqual(
+            result.stdout,
+            'write $002121=23 interpreter=16 candidate_AOT=46 delta=30\n'
+            'write $002122=34 interpreter=62 candidate_AOT=92 delta=30\n'
+            'write $002122=12 interpreter=108 candidate_AOT=138 delta=30\n'
+            'equal final master clock=180\n'
+            'Palette event qualification: 412 exact-event cases; '
+            'legacy negative control retains 72 scanline crossings\n')
         print(result.stdout, end='')
 
     def test_real_palette_loops_and_complete_deadline_sweeps(self):
@@ -968,7 +973,9 @@ class AotBusTimingTests(_GeneratorProbes):
                 header.write_text(palette_loop_header(spec, base, count, table))
                 result = self.palette_probe(fixture, code_override=spec.code)
                 cutoffs = cases - non_deadline_cases
-                self.assertIn(f'Palette loop ${spec.bank:02X}{spec.pc:04X}: '
-                              f'{cases} exact-state/event cases; {count} colors; '
-                              f'full-loop cutoffs={cutoffs}', result.stdout.splitlines())
+                self.assertEqual(
+                    result.stdout,
+                    f'Palette loop ${spec.bank:02X}{spec.pc:04X}: '
+                    f'{cases} exact-state/event cases; {count} colors; '
+                    f'full-loop cutoffs={cutoffs}\n')
                 print(label + result.stdout, end='')
