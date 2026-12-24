@@ -44,6 +44,11 @@ def lorom_offset(bank, address):
     return bank * 0x8000 + (address & 0x7fff)
 
 
+def lorom_table(rom, bank, address, size):
+    start = lorom_offset(bank, address)
+    return rom[start:start + size]
+
+
 class Fixture(NamedTuple):
     bank: int
     pc: int
@@ -416,8 +421,8 @@ class _TimingProbes(unittest.TestCase):
         (self.path / 'buffer_flags_fixture.h').write_text(
             fixture_address_defines(spec) + relocation +
             fixture_array('code', code) +
-            fixture_array('table_bytes', rom[0x21078:0x21086]) +
-            fixture_array('mask_bytes', rom[0xaa106:0xaa110]))
+            fixture_array('table_bytes', lorom_table(rom, 0x04, 0x9078, 14)) +
+            fixture_array('mask_bytes', lorom_table(rom, 0x15, 0xa106, 10)))
         self.check_leaf_timing('buffer_flags', 'aot_buffer_flags_timing_test.c', code=code)
 
     def buffer_read_probe(self, table_base):
@@ -627,7 +632,7 @@ class AotBusTimingTests(_GeneratorProbes):
         (self.path / 'records_fixture.h').write_text(
             fixture_address_defines(caller) +
             fixture_array('code', code) +
-            fixture_array('mask_bytes', rom[0xaa197:0xaa19f]))
+            fixture_array('mask_bytes', lorom_table(rom, 0x15, 0xa197, 8)))
         sources = self.call_chain_sources(
             ('records_caller', 'Caller'), ('records_leaf', 'Callee'), prefix='records_')
         self.check_timing('records', 'aot_records_timing_test.c', *sources)
