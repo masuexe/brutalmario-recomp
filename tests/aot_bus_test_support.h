@@ -19,6 +19,21 @@ typedef struct { uint32_t address; uint8_t value; } Write;
 static Write writes[BUS_WRITE_CAPACITY];
 static unsigned write_count;
 
+/* Keep snapshots in static storage because each owns a full WRAM image. */
+typedef struct {
+    CpuState cpu;
+    uint8_t memory[sizeof(ram)];
+    Write writes[BUS_WRITE_CAPACITY];
+    unsigned write_count;
+} BusSnapshot;
+
+static void CaptureBusSnapshot(BusSnapshot *snapshot) {
+    snapshot->cpu = g_cpu;
+    memcpy(snapshot->memory, ram, sizeof(ram));
+    snapshot->write_count = write_count;
+    memcpy(snapshot->writes, writes, write_count * sizeof(writes[0]));
+}
+
 static void RecordBusWrite(uint32_t address, uint8_t value) {
     assert(write_count < BUS_WRITE_CAPACITY);
     writes[write_count++] = (Write){address, value};
@@ -30,8 +45,9 @@ static int AccumulatorFlagsAndClocksMatch(const CpuState *expected) {
 }
 
 /* Keep the failing harness and field in assert diagnostics after its case-specific checks. */
-#define ASSERT_BUS_STATE(cpu, memory) do { \
-    const CpuState *const bus_expected = (cpu); \
+#define ASSERT_BUS_STATE(snapshot) do { \
+    const BusSnapshot *const bus_snapshot = (snapshot); \
+    const CpuState *const bus_expected = &bus_snapshot->cpu; \
     assert(g_cpu.X == bus_expected->X); \
     assert(g_cpu.Y == bus_expected->Y); \
     assert(g_cpu.S == bus_expected->S); \
@@ -40,9 +56,10 @@ static int AccumulatorFlagsAndClocksMatch(const CpuState *expected) {
     assert(g_cpu.PB == bus_expected->PB); \
     assert(g_cpu.m_flag == bus_expected->m_flag); \
     assert(g_cpu.x_flag == bus_expected->x_flag); \
-    assert(!memcmp(ram, (memory), sizeof(ram))); \
+    assert(!memcmp(ram, bus_snapshot->memory, sizeof(ram))); \
     assert(!g_recomp_stack_top); \
     assert(last_sync == g_cpu.master_cycles); \
+    assert(BusWritesMatch(bus_snapshot->writes, bus_snapshot->write_count)); \
 } while (0)
 
 static int BusWritesMatch(const Write *expected, unsigned count) {

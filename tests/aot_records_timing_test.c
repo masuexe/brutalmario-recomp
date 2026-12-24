@@ -88,8 +88,8 @@ static void initialize(void) {
     yielded=0; last_sync=0; refreshed=0; g_recomp_stack_top=0;
     write_count=0; unwind_parents=0; skip_case=0;
 }
-static void compare(const CpuState *expected,const uint8_t *memory,
-                    const Write *expected_writes,unsigned count) {
+static void compare(const BusSnapshot *snapshot) {
+    const CpuState *expected = &snapshot->cpu;
     cpu_mirrors_to_p(&g_cpu);
     if (!AccumulatorFlagsAndClocksMatch(expected)) {
         fprintf(stderr,"helper %06x lo=%02x hi=%02x X=%02x DB=%02x D=%04x P=%02x cutoff=%llu: A=%04x/%04x P=%02x/%02x clocks=%llu/%llu cycles=%llu/%llu\n",
@@ -103,32 +103,31 @@ static void compare(const CpuState *expected,const uint8_t *memory,
         fprintf(stderr,"register mismatch low=%04x value=%04x kind=%u DB=%02x D=%04x S=%04x guard=%04x cutoff=%llu: X=%04x/%04x Y=%04x/%04x S=%04x/%04x\n",
             pointer,status,bit_flags,db,dp,stack_s,forced_pc,(unsigned long long)deadline,
             g_cpu.X,expected->X,g_cpu.Y,expected->Y,g_cpu.S,expected->S);
-    ASSERT_BUS_STATE(expected, memory);
-    assert(BusWritesMatch(expected_writes, count));
+    ASSERT_BUS_STATE(snapshot);
 }
 
 static unsigned check(void) {
-    static uint8_t expected_ram[sizeof(ram)],final_ram[sizeof(ram)];
-    Write expected_writes[BUS_WRITE_CAPACITY], final_writes[BUS_WRITE_CAPACITY];
+    static BusSnapshot expected, resumed;
     uint64_t cutoff=deadline; unsigned forced=forced_pc;
     initialize(); uint32_t pc=interpret((pb<<16)|root_pc);
     if(skip_case) return 0;
-    CpuState expected=g_cpu,final=g_cpu; unsigned count=write_count,final_count=count;
-    memcpy(expected_ram,ram,sizeof(ram)); memcpy(expected_writes,writes,sizeof(writes));
+    CaptureBusSnapshot(&expected);
     uint32_t final_pc=pc;
-    if(!skip_continuation && (pc&65535)!=stop_pc) {
+    const bool has_continuation = !skip_continuation && (pc & 0xffff) != stop_pc;
+    if (has_continuation) {
         deadline=0; forced_pc=0; final_pc=interpret(pc);
         if(skip_case) { forced_pc=forced; deadline=cutoff; return 0; }
-        final=g_cpu; final_count=write_count;
-        memcpy(final_ram,ram,sizeof(ram)); memcpy(final_writes,writes,sizeof(writes));
+        CaptureBusSnapshot(&resumed);
     }
     deadline=cutoff; forced_pc=forced; initialize();
     RecompReturn result=root_pc==0xa19f?Caller_M1X1(&g_cpu):Callee_M1X1(&g_cpu);
-    compare(&expected,expected_ram,expected_writes,count);
+    compare(&expected);
     assert(result==(yielded?(RecompReturn)(RECOMP_RETURN_LLE_UNWIND_BASE-unwind_parents):RECOMP_RETURN_NORMAL));
     assert((!yielded && (pc&65535)==stop_pc) || yielded==pc);
     if(yielded && !skip_continuation) {
-        deadline=0; forced_pc=0; interpret(yielded); compare(&final,final_ram,final_writes,final_count);
+        assert(has_continuation);
+        deadline=0; forced_pc=0; interpret(yielded);
+        compare(&resumed);
     }
     forced_pc=forced;
     /* Independent binary record checks for bounded, non-aliasing contexts. */
