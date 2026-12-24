@@ -834,18 +834,22 @@ class AotBusTimingTests(_GeneratorProbes):
         self.helper_probe('frame_phase')
 
     def test_bank15_coordinate_caller_and_deadline_continuations(self):
-        self.caller_probe(bank15=True)
+        result = self.caller_probe(bank15=True)
+        self.assert_timing_summary(result, 'Nested coordinate caller $15A023 -> $15A032', 27604)
 
     def test_nested_coordinate_caller_and_deadline_continuations(self):
-        self.caller_probe()
+        result = self.caller_probe(bank15=False)
+        self.assert_timing_summary(result, 'Nested coordinate caller $13F1A7 -> $13F1C2', 27604)
 
-    def caller_probe(self, bank15=False):
-        caller, callee = ('caller15', 'coordinate15') if bank15 else ('caller', 'coordinate')
+    def caller_probe(self, *, bank15):
+        if bank15:
+            caller, callee, defines = 'caller15', 'coordinate15', ('BANK15_FIXTURE',)
+        else:
+            caller, callee, defines = 'caller', 'coordinate', ()
         self.checked_fixture(caller)
         sources = self.call_chain_sources((caller, 'Caller'), (callee, 'Callee'))
-        defines = ('BANK15_FIXTURE',) if bank15 else ()
-        self.check_timing('caller', 'aot_caller_timing_test.c', *sources,
-                          defines=defines, fixture_headers=False)
+        return self.check_timing('caller', 'aot_caller_timing_test.c', *sources,
+                                 defines=defines, fixture_headers=False)
 
     def test_coordinate_word_arithmetic_widths_flags_and_deadlines(self):
         self.coordinate_probe()
