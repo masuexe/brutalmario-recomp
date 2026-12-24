@@ -428,18 +428,20 @@ class _TimingProbes(unittest.TestCase):
 
     def sprite_probe(self, saved_y):
         rom = self.require_rom('sprite tables')
-        sprite = 'sprite_y' if saved_y else 'sprite'
+        if saved_y:
+            sprite, table_base, loop_count = 'sprite_y', 0xf0c5, 26
+        else:
+            sprite, table_base, loop_count = 'sprite', 0xefcf, 32
         spec = self.checked_fixture(sprite)
         # The caller ends with the coordinate routine. Check it first for a precise mismatch address.
         self.checked_fixture('coordinate')
         caller = self.checked_fixture('caller')
-        table_base = 0xf0c5 if saved_y else 0xefcf
         code = rom[spec.offset:caller.offset + len(caller.code)]
         table = spec.preceding_table(rom, table_base)
         (self.path / 'sprite_fixture.h').write_text(
             fixture_address_defines(spec) +
             f'#define TABLE_BASE {table_base}\n'
-            f'#define LOOP_COUNT {26 if saved_y else 32}\n#define SAVED_Y {int(saved_y)}\n' +
+            f'#define LOOP_COUNT {loop_count}\n#define SAVED_Y {int(saved_y)}\n' +
             fixture_array('code', code) +
             fixture_array('table_bytes', table))
         sources = self.call_chain_sources(
@@ -769,10 +771,10 @@ class AotBusTimingTests(_GeneratorProbes):
         self.check_probe('copy_mmio')
 
     def test_sprite_loop_nested_calls_stack_and_deadlines(self):
-        self.sprite_probe(False)
+        self.sprite_probe(saved_y=False)
 
     def test_sprite_saved_y_loop_and_wrapping_destinations(self):
-        self.sprite_probe(True)
+        self.sprite_probe(saved_y=True)
 
     def test_records_word_stores_decimal_pointers_nested_calls_and_deadlines(self):
         rom = self.require_rom('record masks')
