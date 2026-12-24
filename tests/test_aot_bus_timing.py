@@ -44,9 +44,13 @@ def lorom_offset(bank, address):
     return bank * 0x8000 + (address & 0x7fff)
 
 
-def lorom_table(rom, bank, address, size):
+def lorom_table(rom, bank, address, size, *, label='table'):
     start = lorom_offset(bank, address)
-    return rom[start:start + size]
+    table = rom[start:start + size]
+    if len(table) != size:
+        raise ValueError(f'demo-1-1.sfc {label} at ${bank:02X}:{address:04X}: '
+                         f'expected {size} bytes, got {len(table)}')
+    return table
 
 
 class Fixture(NamedTuple):
@@ -484,9 +488,7 @@ class _TimingProbes(unittest.TestCase):
             fixture_array('code', spec.code))
         if fixture == 'frame_phase':
             rom = self.require_rom('the indexed table span')
-            table = lorom_table(rom, 0x15, 0xa045, 256)
-            if len(table) != 256:
-                raise ValueError(f'demo-1-1.sfc frame phase table at $15:A045: expected 256 bytes, got {len(table)}')
+            table = lorom_table(rom, 0x15, 0xa045, 256, label='frame phase table')
             header += fixture_array('table_bytes', table)
         (self.path / 'helper_fixture.h').write_text(header)
         self.check_leaf_timing('helper', 'aot_helpers_timing_test.c', fixture=fixture)
@@ -656,6 +658,23 @@ class ProbeInputTests(_TimingProbes):
             for rom in (None, bytes(spec.offset) + spec.code):
                 with self.subTest(fixture=fixture, has_rom=rom is not None):
                     self.assertNotIn('table_bytes', self.helper_header(fixture, rom))
+
+    def test_lorom_table_requires_complete_lookup_and_mask_data(self):
+        # These tables precede the checked instructions, so test short reads directly.
+        for bank, address, offset, size in (
+            (0x04, 0x9078, 0x21078, 14),
+            (0x15, 0xa106, 0xaa106, 10),
+            (0x15, 0xa197, 0xaa197, 8),
+        ):
+            with self.subTest(bank=bank, address=address):
+                data = bytes(range(1, size + 1))
+                rom = bytes(offset) + data
+                for available in (0, size - 1):
+                    message = f'${bank:02X}:{address:04X}: expected {size} bytes, got {available}'
+                    with self.assertRaisesRegex(ValueError, re.escape(message)):
+                        lorom_table(rom[:offset + available], bank, address, size)
+                self.assertEqual(lorom_table(rom, bank, address, size), data)
+                self.assertEqual(lorom_table(rom + b'\xff', bank, address, size), data)
 
     def test_frame_phase_rejects_truncated_table_before_writing(self):
         spec = FIXTURES['frame_phase']
