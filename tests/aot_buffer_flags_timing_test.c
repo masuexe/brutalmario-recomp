@@ -43,8 +43,8 @@ static void seed(uint32_t address,unsigned value,unsigned width) {
 static void initialize(void) {
     memset(ram,low^high,sizeof(ram)); memset(&g_cpu,0,sizeof(g_cpu));
     g_cpu.A=0xab37; g_cpu.X=index_x; g_cpu.Y=0x73; g_cpu.S=stack_s;
-    g_cpu.D=dp; g_cpu.DB=db; g_cpu.PB=pb; g_cpu.P=0x30|flags;
-    cpu_p_to_mirrors(&g_cpu); g_cpu.host_return_valid=2; g_cpu.ram=ram;
+    g_cpu.D=dp; g_cpu.DB=db; g_cpu.PB=pb;
+    FinishCpuSetup(CPU_P_M | CPU_P_X | flags);
     ram[dp+7]=initial_bits; ram[dp+8]=low; ram[dp+9]=low>>8;
     seed(0x7ed000+low,high,2);
     seed((db<<16)|0xdb3,0x6600|player,2);

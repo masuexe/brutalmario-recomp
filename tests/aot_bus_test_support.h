@@ -19,6 +19,13 @@ typedef struct { uint32_t address; uint8_t value; } Write;
 static Write writes[BUS_WRITE_CAPACITY];
 static unsigned write_count;
 
+static void FinishCpuSetup(uint8_t status) {
+    g_cpu.P = status;
+    cpu_p_to_mirrors(&g_cpu);
+    g_cpu.host_return_valid = 2; /* Two-byte JSR return frame. */
+    g_cpu.ram = ram;
+}
+
 static void ResetBusTracking(void) {
     yielded = 0;
     last_sync = 0;
