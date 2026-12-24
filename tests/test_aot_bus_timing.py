@@ -865,6 +865,8 @@ class AotBusTimingTests(_GeneratorProbes):
 
     def test_real_palette_loops_and_complete_deadline_sweeps(self):
         rom = self.require_rom('the two palette tables')
+        # Before sweeping deadlines, the C harness varies speed, mirror, bank, pattern and DP.
+        non_deadline_cases = 2 * 2 * 6 * 3 * 2
         # docs/aot-palette.md records extra cutoff cases for the page-crossing relocation.
         sweeps = (
             ('palette80', 0x9494, 80, None, 15959),
@@ -884,6 +886,8 @@ class AotBusTimingTests(_GeneratorProbes):
                 header = self.path / 'palette_loop_fixture.h'
                 header.write_text(palette_loop_header(spec, base, count, table))
                 result = self.palette_probe(fixture, code_override=spec.code)
+                cutoffs = cases - non_deadline_cases
                 self.assertIn(f'Palette loop ${spec.bank:02X}{spec.pc:04X}: '
-                              f'{cases} exact-state/event cases; {count} colors;', result.stdout)
+                              f'{cases} exact-state/event cases; {count} colors; '
+                              f'full-loop cutoffs={cutoffs}', result.stdout.splitlines())
                 print(label + result.stdout, end='')
