@@ -38,26 +38,13 @@ static uint8_t code[] = {
 RecompReturn Probe_M1X1(CpuState *cpu);
 static uint16_t stop_pc=FIXTURE_RETURN_PC;
 static uint32_t interpret(uint32_t pc) {
-    Interp816 in={0};
-    cpu_mirrors_to_p(&g_cpu);
-    in.mem=&g_cpu; in.read=read_bus; in.write=write_bus;
-    in.a=g_cpu.A; in.x=g_cpu.X; in.y=g_cpu.Y; in.sp=g_cpu.S;
-    in.dp=g_cpu.D; in.db=g_cpu.DB; in.k=g_cpu.PB; in.pc=pc; in.e=g_cpu.emulation;
-    interp816_setFlags(&in,g_cpu.P);
-    unsigned steps=0;
-    while(in.pc!=stop_pc && !(deadline && g_cpu.master_cycles>=deadline)) {
-        assert(++steps<32); transfers=0; bus_master=0;
-        int cycles=interp816_runOpcode(&in);
-        assert((unsigned)cycles>=transfers);
-        g_cpu.cycles+=cycles;
-        g_cpu.master_cycles+=bus_master+6*(cycles-transfers);
-        snes_refresh_charge();
-        g_cpu.coprocessor_master_cycles=g_cpu.master_cycles;
-        snes_sync_master_clock(g_snes,g_cpu.master_cycles);
+    Interp816 in = BeginInterpreter(pc, g_cpu.emulation);
+    unsigned steps = 0;
+    while (in.pc != stop_pc && !(deadline && g_cpu.master_cycles >= deadline)) {
+        assert(++steps < 32);
+        StepInterpreter(&in);
     }
-    g_cpu.A=in.a; g_cpu.X=in.x; g_cpu.Y=in.y; g_cpu.S=in.sp;
-    g_cpu.P=interp816_getFlags(&in); cpu_p_to_mirrors(&g_cpu);
-    return ((uint32_t)in.k<<16)|in.pc;
+    return FinishInterpreter(&in);
 }
 static unsigned current_x,current_y,current_db,current_dp,current_pb,current_flags;
 static unsigned current_a,current_b;
