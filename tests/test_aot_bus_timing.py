@@ -13,10 +13,12 @@ from unittest.mock import patch
 # Support both package imports and unittest discovery from the tests directory.
 if __package__:
     from .aot_bus_fixtures import FIXTURES, HELPER_MAX_DP_OFFSET, Fixture, lorom_table, relocate_palette_reads
-    from .aot_bus_sources import extract_functions, extract_opcode_clocks, legacy_palette_source
+    from .aot_bus_sources import (coordinate_guard_header, extract_functions, extract_opcode_clocks,
+                                  fixture_header, legacy_palette_source)
 else:
     from aot_bus_fixtures import FIXTURES, HELPER_MAX_DP_OFFSET, Fixture, lorom_table, relocate_palette_reads
-    from aot_bus_sources import extract_functions, extract_opcode_clocks, legacy_palette_source
+    from aot_bus_sources import (coordinate_guard_header, extract_functions, extract_opcode_clocks,
+                                 fixture_header, legacy_palette_source)
 
 ROOT = Path(__file__).resolve().parents[1]
 ENGINE = ROOT / 'local/upstream/snesrecomp'
@@ -35,22 +37,6 @@ PROBE_HARNESSES = {
 def validate_buffer_address(label, address, allowed):
     if not isinstance(address, int) or address not in allowed:
         raise ValueError(f'unsupported buffer {label}: {address!r}')
-
-
-def fixture_address_defines(spec):
-    return f'#define CODE_BANK {spec.bank:#x}\n#define CODE_PC {spec.pc:#x}\n'
-
-
-def fixture_array(name, values, *, element_type='const uint8_t'):
-    items = ','.join(map(str, values))
-    return f'static {element_type} {name}[] = {{{items}}};\n'
-
-
-def palette_loop_header(spec, base, count, table):
-    return (fixture_address_defines(spec) +
-            f'#define TABLE_BASE {base}\n'
-            f'#define COLOR_COUNT {count}\n' +
-            fixture_array('code', spec.code) + fixture_array('table_bytes', table))
 
 
 class FixtureRelocationTests(unittest.TestCase):
@@ -259,12 +245,9 @@ class _TimingProbes(unittest.TestCase):
         caller = self.checked_fixture('caller')
         code = rom[spec.offset:caller.offset + len(caller.code)]
         table = spec.preceding_table(rom, table_base)
-        (self.path / 'sprite_fixture.h').write_text(
-            fixture_address_defines(spec) +
-            f'#define TABLE_BASE {table_base}\n'
-            f'#define LOOP_COUNT {loop_count}\n#define SAVED_Y {int(saved_y)}\n' +
-            fixture_array('code', code) +
-            fixture_array('table_bytes', table))
+        (self.path / 'sprite_fixture.h').write_text(fixture_header(
+            spec, code=code, table=table,
+            defines={'TABLE_BASE': table_base, 'LOOP_COUNT': loop_count, 'SAVED_Y': int(saved_y)}))
         sources = self.call_chain_sources(
             (sprite, 'Sprite'), ('caller', 'Caller'), ('coordinate', 'Callee'), prefix='sprite_')
         return self.check_timing('sprite', 'aot_sprite_timing_test.c', *sources)
@@ -274,52 +257,44 @@ class _TimingProbes(unittest.TestCase):
         rom = self.require_rom('lookup tables')
         spec = self.checked_fixture('buffer_flags')
         code = spec.relocate_operand('cf 82 90 04', compare_address)
-        relocation = ''
+        defines = {}
         if code != spec.code:
             guard = 0 if compare_address == 0x7efffe else 0xa14d
-            relocation = f'#define RELOCATED_FIXTURE 1\n#define COMPARE_GUARD {guard}\n'
-        (self.path / 'buffer_flags_fixture.h').write_text(
-            fixture_address_defines(spec) + relocation +
-            fixture_array('code', code) +
-            fixture_array('table_bytes', lorom_table(rom, 0x04, 0x9078, 14)) +
-            fixture_array('mask_bytes', lorom_table(rom, 0x15, 0xa106, 10)))
+            defines = {'RELOCATED_FIXTURE': 1, 'COMPARE_GUARD': guard}
+        (self.path / 'buffer_flags_fixture.h').write_text(fixture_header(
+            spec, code=code, defines=defines, table=lorom_table(rom, 0x04, 0x9078, 14),
+            mask=lorom_table(rom, 0x15, 0xa106, 10)))
         return self.check_leaf_timing('buffer_flags', 'aot_buffer_flags_timing_test.c', code=code)
 
     def buffer_read_probe(self, table_base):
         validate_buffer_address('read table base', table_base, (0x7ec800, 0x001ffe, 0x7efffe))
         spec = self.checked_fixture('buffer_read')
         code = spec.relocate_operand('bf 00 c8 7e', table_base)
-        (self.path / 'buffer_read_fixture.h').write_text(
-            fixture_address_defines(spec) +
-            f'#define TABLE_BASE {table_base}\n' +
-            ('#define RELOCATED_FIXTURE 1\n' if code != spec.code else '') +
-            fixture_array('code', code))
+        defines = {'TABLE_BASE': table_base}
+        if code != spec.code:
+            defines['RELOCATED_FIXTURE'] = 1
+        (self.path / 'buffer_read_fixture.h').write_text(fixture_header(spec, code=code, defines=defines))
         return self.check_leaf_timing('buffer_read', 'aot_buffer_read_timing_test.c', code=code)
 
     def buffer_index_probe(self, operand):
         validate_buffer_address('index operand', operand, (0x1f11, 0xffff))
         spec = self.checked_fixture('buffer_index')
         code = spec.relocate_operand('bd 11 1f', operand)
-        (self.path / 'buffer_index_fixture.h').write_text(
-            fixture_address_defines(spec) +
-            f'#define TABLE_OPERAND {operand}\n' +
-            ('#define BANK_WRAP_FIXTURE 1\n' if operand == 0xffff else '') +
-            fixture_array('code', code))
+        defines = {'TABLE_OPERAND': operand}
+        if operand == 0xffff:
+            defines['BANK_WRAP_FIXTURE'] = 1
+        (self.path / 'buffer_index_fixture.h').write_text(fixture_header(spec, code=code, defines=defines))
         return self.check_leaf_timing('buffer_index', 'aot_buffer_index_timing_test.c', code=code)
 
     def helper_probe(self, fixture):
         spec = self.checked_fixture(fixture)
         last_dp = 0x1fff - HELPER_MAX_DP_OFFSET[fixture]
-        header = (
-            fixture_address_defines(spec) +
-            f'#define LAST_DP {last_dp}\n'
-            f'#define HELPER_{fixture.upper()} 1\n' +
-            fixture_array('code', spec.code))
+        table = None
         if fixture == 'frame_phase':
             rom = self.require_rom('the indexed table span')
             table = lorom_table(rom, 0x15, 0xa045, 256, label='frame phase table')
-            header += fixture_array('table_bytes', table)
-        (self.path / 'helper_fixture.h').write_text(header)
+        (self.path / 'helper_fixture.h').write_text(fixture_header(
+            spec, table=table, defines={'LAST_DP': last_dp, f'HELPER_{fixture.upper()}': 1}))
         return self.check_leaf_timing('helper', 'aot_helpers_timing_test.c', fixture=fixture)
 
     def palette_probe(self, fixture='palette', *, code_override=None):
@@ -608,10 +583,8 @@ class AotBusTimingTests(_GeneratorProbes):
         leaf = self.checked_fixture('records_leaf')
         self.assertEqual(caller.offset + len(caller.code), leaf.offset)
         code = caller.code + leaf.code
-        (self.path / 'records_fixture.h').write_text(
-            fixture_address_defines(caller) +
-            fixture_array('code', code) +
-            fixture_array('mask_bytes', lorom_table(rom, 0x15, 0xa197, 8)))
+        (self.path / 'records_fixture.h').write_text(fixture_header(
+            caller, code=code, mask=lorom_table(rom, 0x15, 0xa197, 8)))
         sources = self.call_chain_sources(
             ('records_caller', 'Caller'), ('records_leaf', 'Callee'), prefix='records_')
         result = self.check_timing('records', 'aot_records_timing_test.c', *sources)
@@ -741,9 +714,7 @@ class AotBusTimingTests(_GeneratorProbes):
             pc = 0 if fallback is None else spec.pc + fallback
             code = spec.relocate_operand(instruction, address)
             (self.path / 'coordinate_guard_fixture.h').write_text(
-                f'#define EXPECTED_GUARD_PC {pc}\n#define GUARD_Y {y}\n' +
-                fixture_array('guard_dbs', dbs, element_type='const unsigned') +
-                fixture_array('code', code, element_type='uint8_t'))
+                coordinate_guard_header(code, pc=pc, y=y, dbs=dbs))
         defines = []
         if guard:
             defines.append('COORDINATE_OVERRIDE')
@@ -787,8 +758,8 @@ class AotBusTimingTests(_GeneratorProbes):
                     spec = relocate_palette_reads(spec, base, count, relocated_base)
                     base = relocated_base
                     label = 'Relocated page-crossing fixture: '
-                header = self.path / 'palette_loop_fixture.h'
-                header.write_text(palette_loop_header(spec, base, count, table))
+                (self.path / 'palette_loop_fixture.h').write_text(fixture_header(
+                    spec, table=table, defines={'TABLE_BASE': base, 'COLOR_COUNT': count}))
                 result = self.palette_probe(fixture, code_override=spec.code)
                 cutoffs = cases - non_deadline_cases
                 self.assertEqual(
