@@ -87,12 +87,7 @@ static unsigned check(void) {
 }
 static void entry_guard(unsigned bad_dp,unsigned bad_s,unsigned emulation) {
     dp=bad_dp; initialize(); g_cpu.S=bad_s; g_cpu.emulation=emulation;
-    static uint8_t memory[sizeof(ram)]; memcpy(memory,ram,sizeof(ram));
-    CpuState before=g_cpu;
-    Probe_M0X1(&g_cpu);
-    assert(yielded==((pb<<16)|CODE_PC) && !g_cpu.master_cycles && !write_count);
-    assert(!memcmp(memory,ram,sizeof(ram)) && !g_recomp_stack_top);
-    assert(g_cpu.A==before.A && g_cpu.S==before.S && g_cpu.P==before.P);
+    CHECK_ENTRY_GUARD(Probe_M0X1, (pb << 16) | CODE_PC);
 }
 int main(void) {
     unsigned cases=0;

@@ -151,13 +151,7 @@ static unsigned check(void) {
 }
 static unsigned entry_guard(unsigned bad_dp,unsigned bad_s,unsigned emulation) {
     dp=bad_dp; initialize(); g_cpu.S=bad_s; g_cpu.emulation=emulation;
-    static uint8_t memory[sizeof(ram)]; memcpy(memory,ram,sizeof(ram));
-    CpuState before=g_cpu;
-    RecompReturn result=root_pc==0xa19f?Caller_M1X1(&g_cpu):Callee_M1X1(&g_cpu);
-    assert(result==(RecompReturn)RECOMP_RETURN_LLE_UNWIND_BASE);
-    assert(yielded==((pb<<16)|root_pc) && !g_cpu.master_cycles && !write_count);
-    assert(!memcmp(memory,ram,sizeof(ram)) && !g_recomp_stack_top);
-    assert(g_cpu.A==before.A && g_cpu.S==before.S && g_cpu.P==before.P);
+    CHECK_ENTRY_GUARD(root_pc == 0xa19f ? Caller_M1X1 : Callee_M1X1, (pb << 16) | root_pc);
     return 1;
 }
 int main(void) {
