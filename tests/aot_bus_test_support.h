@@ -24,6 +24,27 @@ static void RecordBusWrite(uint32_t address, uint8_t value) {
     writes[write_count++] = (Write){address, value};
 }
 
+static int AccumulatorFlagsAndClocksMatch(const CpuState *expected) {
+    return g_cpu.A == expected->A && g_cpu.P == expected->P &&
+           g_cpu.cycles == expected->cycles && g_cpu.master_cycles == expected->master_cycles;
+}
+
+/* Keep the failing harness and field in assert diagnostics after its case-specific checks. */
+#define ASSERT_BUS_STATE(cpu, memory) do { \
+    const CpuState *const bus_expected = (cpu); \
+    assert(g_cpu.X == bus_expected->X); \
+    assert(g_cpu.Y == bus_expected->Y); \
+    assert(g_cpu.S == bus_expected->S); \
+    assert(g_cpu.D == bus_expected->D); \
+    assert(g_cpu.DB == bus_expected->DB); \
+    assert(g_cpu.PB == bus_expected->PB); \
+    assert(g_cpu.m_flag == bus_expected->m_flag); \
+    assert(g_cpu.x_flag == bus_expected->x_flag); \
+    assert(!memcmp(ram, (memory), sizeof(ram))); \
+    assert(!g_recomp_stack_top); \
+    assert(last_sync == g_cpu.master_cycles); \
+} while (0)
+
 static int BusWritesMatch(const Write *expected, unsigned count) {
     if (write_count != count) {
         fprintf(stderr, "write count: AOT %u interp %u\n", write_count, count);

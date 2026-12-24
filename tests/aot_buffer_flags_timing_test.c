@@ -70,8 +70,7 @@ static void initialize(void) {
 static void compare(const CpuState *expected,const uint8_t *memory,
                     const Write *expected_writes,unsigned count) {
     cpu_mirrors_to_p(&g_cpu);
-    if(g_cpu.A!=expected->A || g_cpu.P!=expected->P ||
-       g_cpu.cycles!=expected->cycles || g_cpu.master_cycles!=expected->master_cycles) {
+    if (!AccumulatorFlagsAndClocksMatch(expected)) {
         fprintf(stderr,"helper %06x lo=%02x hi=%02x X=%02x DB=%02x D=%04x P=%02x cutoff=%llu: A=%04x/%04x P=%02x/%02x clocks=%llu/%llu cycles=%llu/%llu\n",
             (CODE_BANK<<16)|CODE_PC,low,high,index_x,db,dp,flags,(unsigned long long)deadline,
             g_cpu.A,expected->A,g_cpu.P,expected->P,
@@ -83,11 +82,7 @@ static void compare(const CpuState *expected,const uint8_t *memory,
         fprintf(stderr,"register mismatch low=%04x value=%04x kind=%u DB=%02x D=%04x S=%04x guard=%04x cutoff=%llu: X=%04x/%04x Y=%04x/%04x S=%04x/%04x\n",
             low,high,kind,db,dp,stack_s,guard_pc,(unsigned long long)deadline,
             g_cpu.X,expected->X,g_cpu.Y,expected->Y,g_cpu.S,expected->S);
-    assert(g_cpu.X==expected->X && g_cpu.Y==expected->Y && g_cpu.S==expected->S);
-    assert(g_cpu.D==expected->D && g_cpu.DB==expected->DB && g_cpu.PB==expected->PB);
-    assert(g_cpu.m_flag==expected->m_flag && g_cpu.x_flag==expected->x_flag);
-    assert(!memcmp(ram,memory,sizeof(ram)) && !g_recomp_stack_top);
-    assert(last_sync==g_cpu.master_cycles);
+    ASSERT_BUS_STATE(expected, memory);
     assert(BusWritesMatch(expected_writes, count));
 }
 static unsigned check(void) {
