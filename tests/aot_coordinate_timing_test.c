@@ -66,8 +66,7 @@ static void initialize(void) {
     memset(&g_cpu,0,sizeof(g_cpu));
     g_cpu.A=current_a^0x8037; g_cpu.X=current_x; g_cpu.Y=current_y; g_cpu.S=DEFAULT_STACK_S;
     g_cpu.D=current_dp; g_cpu.DB=current_db; g_cpu.PB=current_pb;
-    g_cpu.P=0x30|current_flags; cpu_p_to_mirrors(&g_cpu);
-    g_cpu.host_return_valid=2; g_cpu.ram=ram;
+    FinishCpuSetup(CPU_P_M | CPU_P_X | current_flags);
     unsigned base=current_db==0x7f?0x10000:0;
     ram[base+0xe65+current_x]=current_a>>8;
     ram[base+0xe35+current_x]=current_a&255;

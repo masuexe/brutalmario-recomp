@@ -78,9 +78,9 @@ static void initialize(unsigned pb,unsigned db,uint64_t origin) {
     memset(&g_cpu,0,sizeof(g_cpu)); memset(ram,0,sizeof(ram));
     memset(events,0,sizeof(events)); event_count=0;
     g_cpu.A=0xab00; g_cpu.X=0x27; g_cpu.Y=0x56; g_cpu.S=DEFAULT_STACK_S;
-    g_cpu.DB=db; g_cpu.PB=pb; g_cpu.P=0x34;
-    g_cpu.m_flag=1; g_cpu.x_flag=1; g_cpu._flag_I=1;
-    g_cpu.master_cycles=origin; g_cpu.ram=ram; g_cpu.host_return_valid=2;
+    g_cpu.DB=db; g_cpu.PB=pb;
+    g_cpu.master_cycles=origin;
+    FinishCpuSetup(CPU_P_M | CPU_P_X | CPU_P_I);
     SeedReturnFrame(DEFAULT_STACK_S);
 #ifdef PALETTE_LOOP_FIXTURE
     FixtureInitialize(db);

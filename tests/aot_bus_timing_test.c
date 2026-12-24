@@ -17,10 +17,8 @@ static const uint8_t code[] = {0xa7,0x8a,0xa6,0x8a,0xe8,0xd0,0x05,0xa2,0x00,0x80
 static void initialize(unsigned pointer, unsigned dp, unsigned pb, unsigned flags) {
     memset(ram, 0, sizeof(ram)); memset(&g_cpu, 0, sizeof(g_cpu));
     g_cpu.A=0xab00; g_cpu.X=1234; g_cpu.Y=5678; g_cpu.S=DEFAULT_STACK_S;
-    g_cpu.D=dp; g_cpu.DB=0x7e; g_cpu.PB=pb; g_cpu.P=flags|0x20;
-    g_cpu.m_flag=1; g_cpu._flag_C=!!(flags&1); g_cpu._flag_I=!!(flags&4);
-    g_cpu._flag_D=!!(flags&8); g_cpu._flag_V=!!(flags&64);
-    g_cpu.host_return_valid=2; g_cpu.ram=ram;
+    g_cpu.D=dp; g_cpu.DB=0x7e; g_cpu.PB=pb;
+    FinishCpuSetup(CPU_P_M | flags);
     ram[dp+0x8a]=pointer; ram[dp+0x8b]=pointer>>8; ram[dp+0x8c]=pointer>>16;
     SeedReturnFrame(DEFAULT_STACK_S);
     yielded=0; last_sync=0; refreshed=0; g_recomp_stack_top=0;
