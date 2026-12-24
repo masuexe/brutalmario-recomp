@@ -109,6 +109,12 @@ FIXTURES = {
 }
 
 
+HELPER_MAX_DP_OFFSET = {
+    'restore_pointer': 0x6c,
+    'advance_row': 0x6f,
+    'frame_phase': 0x13,
+}
+
 PROBE_HARNESSES = {
     'pointer': ('aot_bus_timing_test.c', ()),
     'indexed': ('aot_indexed_timing_test.c', ()),
@@ -445,11 +451,12 @@ class _TimingProbes(unittest.TestCase):
             fixture_array('code', code))
         self.check_leaf_timing('buffer_index', 'aot_buffer_index_timing_test.c', code=code)
 
-    def helper_probe(self, fixture, max_dp):
+    def helper_probe(self, fixture):
         spec = self.checked_fixture(fixture)
+        last_dp = 0x1fff - HELPER_MAX_DP_OFFSET[fixture]
         header = (
             f'#define CODE_BANK {spec.bank}\n#define CODE_PC {spec.pc}\n'
-            f'#define LAST_DP {0x1fff-max_dp}\n'
+            f'#define LAST_DP {last_dp}\n'
             f'#define HELPER_{fixture.upper()} 1\n' +
             fixture_array('code', spec.code))
         if fixture == 'frame_phase':
@@ -465,6 +472,8 @@ class _TimingProbes(unittest.TestCase):
 class ProbeInputTests(_TimingProbes):
     """Check probe inputs and fixtures without running the generator or compiler."""
 
+    # Keep the expected file position independent of lorom_offset().
+    FRAME_PHASE_TABLE_OFFSET = 0xaa045
     rom = None
     generator = None
 
@@ -541,28 +550,37 @@ class ProbeInputTests(_TimingProbes):
                     with self.subTest(probe=probe.__name__, address=address), self.assertRaises(ValueError):
                         probe(address)
 
+    def helper_header(self, fixture, rom):
+        with patch.object(type(self), 'rom', rom), patch.object(self, 'check_leaf_timing'):
+            self.helper_probe(fixture)
+        return (self.path / 'helper_fixture.h').read_text()
+
+    def test_helper_direct_page_limits(self):
+        # Keep the documented limits independent of the operand offsets above.
+        limits = {'restore_pointer': 0x1f93, 'advance_row': 0x1f90, 'frame_phase': 0x1fec}
+        rom = bytearray(self.FRAME_PHASE_TABLE_OFFSET + 256)
+        for fixture, expected in limits.items():
+            with self.subTest(fixture=fixture):
+                spec = FIXTURES[fixture]
+                rom[spec.offset:spec.offset + len(spec.code)] = spec.code
+                header = self.helper_header(fixture, rom)
+                self.assertIn(f'#define LAST_DP {expected}', header.splitlines())
+
     def test_pointer_and_row_helpers_omit_the_frame_phase_table(self):
-        for fixture, max_dp in (('restore_pointer', 0x6c), ('advance_row', 0x6f)):
+        for fixture in ('restore_pointer', 'advance_row'):
             spec = FIXTURES[fixture]
             for rom in (None, bytes(spec.offset) + spec.code):
-                with (
-                    self.subTest(fixture=fixture, has_rom=rom is not None),
-                    patch.object(type(self), 'rom', rom),
-                    patch.object(self, 'check_leaf_timing'),
-                ):
-                    self.helper_probe(fixture, max_dp)
-                    header = (self.path / 'helper_fixture.h').read_text()
-                    self.assertNotIn('table_bytes', header)
+                with self.subTest(fixture=fixture, has_rom=rom is not None):
+                    self.assertNotIn('table_bytes', self.helper_header(fixture, rom))
 
     def test_frame_phase_rejects_truncated_table_before_writing(self):
         spec = FIXTURES['frame_phase']
-        table_offset = 0xaa045  # Keep the expected file position independent of lorom_offset().
         for size in (23, 255):
-            rom = bytearray(table_offset + size)
+            rom = bytearray(self.FRAME_PHASE_TABLE_OFFSET + size)
             rom[spec.offset:spec.offset + len(spec.code)] = spec.code
             message = f'frame phase table at $15:A045: expected 256 bytes, got {size}'
             with self.subTest(size=size), self.assert_rom_rejected_before_output(rom, message):
-                self.helper_probe('frame_phase', max_dp=0x13)
+                self.helper_probe('frame_phase')
 
 
 @unittest.skipUnless(shutil.which('git') and (ENGINE / 'recompiler/v2/emit_function.py').is_file(),
@@ -675,13 +693,13 @@ class AotBusTimingTests(_GeneratorProbes):
         self.buffer_index_probe(0xffff)
 
     def test_restore_pointer_bytes_flags_and_deadlines(self):
-        self.helper_probe('restore_pointer', max_dp=0x6c)
+        self.helper_probe('restore_pointer')
 
     def test_advance_row_carry_decimal_flags_and_deadlines(self):
-        self.helper_probe('advance_row', max_dp=0x6f)
+        self.helper_probe('advance_row')
 
     def test_frame_phase_indexed_adc_flags_and_deadlines(self):
-        self.helper_probe('frame_phase', max_dp=0x13)
+        self.helper_probe('frame_phase')
 
     def test_bank15_coordinate_caller_and_deadline_continuations(self):
         self.caller_probe(bank15=True)
