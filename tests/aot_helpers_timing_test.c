@@ -7,7 +7,6 @@
 #include "snes/snes.h"
 #include "snes/interp816.h"
 #include "helper_fixture.h"
-#define HELPER_TABLE_FIXTURE 1
 #define NESTED_CALL_FIXTURE 1
 static int unwind_parents;
 typedef struct { uint32_t address; uint8_t value; } Write;
@@ -16,11 +15,14 @@ static unsigned write_count;
 static void RecordBusWrite(uint32_t address,uint8_t value) {
     assert(write_count<16); writes[write_count++]=(Write){address,value};
 }
+#ifdef HELPER_FRAME_PHASE
+#define HELPER_TABLE_FIXTURE 1
 static uint8_t FixtureRead(uint8_t bank,uint16_t addr) {
     if((bank==0x15 || bank==0x95) && addr>=0xa045 && addr<0xa145)
         return table_bytes[addr-0xa045];
     return ((uint32_t)bank*19+addr*17+(addr>>8))&255;
 }
+#endif
 #include "aot_bus_test_support.h"
 RecompReturn Probe_M1X1(CpuState *cpu);
 static unsigned low,high,index_x,dp,db,pb,flags;
