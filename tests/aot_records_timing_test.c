@@ -85,8 +85,8 @@ static void initialize(void) {
     seed(0x7f1820+(selector>>3),bit_flags,1);
     seed(0x7fffdd,status,1); seed(0x7f837b,pointer,2);
     ram[(stack_s+1)&65535]=0x33; ram[(stack_s+2)&65535]=0x92;
-    yielded=0; last_sync=0; refreshed=0; g_recomp_stack_top=0;
-    write_count=0; unwind_parents=0; skip_case=0;
+    ResetBusTracking();
+    skip_case=0;
 }
 static void compare(const BusSnapshot *snapshot) {
     const CpuState *expected = &snapshot->cpu;
