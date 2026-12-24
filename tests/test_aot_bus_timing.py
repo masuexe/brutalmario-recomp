@@ -781,26 +781,28 @@ class AotBusTimingTests(_GeneratorProbes):
 
     def test_real_palette_loops_and_complete_deadline_sweeps(self):
         rom = self.require_rom('the two palette tables')
-        for fixture, base, count in (('palette80', 0x9494, 80), ('palette30', 0xef57, 30)):
-            with self.subTest(fixture=fixture):
+        # docs/aot-palette.md records extra cutoff cases for the page-crossing relocation.
+        sweeps = (
+            ('palette80', 0x9494, 80, None, 15959),
+            ('palette80', 0x9494, 80, 0xa0f0, 16031),
+            ('palette30', 0xef57, 30, None, 6067),
+        )
+        for fixture, base, count, relocated_base, cases in sweeps:
+            with self.subTest(fixture=fixture, relocated_base=relocated_base):
                 spec = self.checked_fixture(fixture)
                 table = rom[lorom_offset(spec.bank, base):spec.offset]
                 self.assertEqual(table.index(0), count)
+                label = ''
+                if relocated_base is not None:
+                    spec = relocate_palette_reads(spec, base, count, relocated_base)
+                    base = relocated_base
+                    label = 'Relocated page-crossing fixture: '
                 header = self.path / 'palette_loop_fixture.h'
                 header.write_text(palette_loop_header(spec, base, count, table))
-                result = self.palette_probe(fixture, loop=True)
-                self.assertIn(f'{count} colors;', result.stdout)
-                print(result.stdout, end='')
-                if fixture == 'palette80':
-                    # Synthetic relocation of the verified tables crosses an
-                    # absolute-indexed read page without changing the ROM.
-                    relocated_base = 0xa0f0
-                    relocated = relocate_palette_reads(spec, base, count, relocated_base)
-                    header.write_text(palette_loop_header(relocated, relocated_base, count, table))
-                    result = self.palette_probe(fixture, loop=True, code_override=relocated.code)
-                    # The relocated sweep in docs/aot-palette.md includes extra page-cross cycles.
-                    self.assertIn('16031 exact-state/event cases; 80 colors;', result.stdout)
-                    print('Relocated page-crossing fixture: ' + result.stdout, end='')
+                result = self.palette_probe(fixture, loop=True, code_override=spec.code)
+                self.assertIn(f'Palette loop ${spec.bank:02X}{spec.pc:04X}: '
+                              f'{cases} exact-state/event cases; {count} colors;', result.stdout)
+                print(label + result.stdout, end='')
 
     def palette_probe(self, fixture='palette', loop=False, code_override=None):
         generated = self.path / 'palette.c'
