@@ -282,25 +282,8 @@ class FunctionExtractionTests(unittest.TestCase):
                 extract_functions(source, 'void', ('probe',))
 
 
-@unittest.skipUnless(shutil.which('cc') and (ENGINE / 'recompiler/v2/emit_function.py').is_file(),
-                     'requires the pinned engine and a C compiler')
-class AotBusTimingTests(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        path = ROOT / 'local/roms/demo-1-1.sfc'
-        cls.rom = path.read_bytes() if path.is_file() else None
-        cls.checked_fixture('pointer')
-        cls.directory = tempfile.TemporaryDirectory(prefix='aot-bus-')
-        cls.addClassCleanup(cls.directory.cleanup)
-        cls.path = Path(cls.directory.name)
-        cls.generator = prepare('demo-1-1')
-        cls.include = ENGINE / 'runner/src'
-        source = (cls.include / 'cpu_state.c').read_text()
-        header = '#include "cpu_state.h"\n#include <stdio.h>\n#include <stdlib.h>\n'
-        functions = extract_functions(source, r'(?:uint\w*|void)', (
-            'cpu_region_speed', 'cpu_read8_paced', 'cpu_read16_paced',
-            'cpu_write8_paced', 'cpu_write16_paced'))
-        (cls.path / 'paced.c').write_text(header + functions)
+class _TimingProbes(unittest.TestCase):
+    """Probe paths shared by input validation and compiled timing tests."""
 
     @classmethod
     def checked_fixture(cls, name):
@@ -316,16 +299,6 @@ class AotBusTimingTests(unittest.TestCase):
         if self.rom is None:
             self.skipTest(f'requires the verified local ROM for {purpose}')
         return self.rom
-
-    @contextmanager
-    def assert_rom_rejected_before_output(self, rom, message):
-        with (
-            patch.object(type(self), 'rom', rom),
-            patch.object(Path, 'write_text', side_effect=AssertionError('unexpected fixture write')),
-            patch.object(self, 'emit', side_effect=AssertionError('unexpected code generation')),
-            self.assertRaisesRegex(ValueError, re.escape(message)),
-        ):
-            yield
 
     def emit(self, generator, fixture, *, code=None, func_name='Probe', declarations=''):
         spec = FIXTURES[fixture]
@@ -407,6 +380,102 @@ class AotBusTimingTests(unittest.TestCase):
         result = self.build_run(self.generator, fixture)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
+    def sprite_probe(self, saved_y):
+        rom = self.require_rom('sprite tables')
+        sprite = 'sprite_y' if saved_y else 'sprite'
+        spec = self.checked_fixture(sprite)
+        # The caller ends with the coordinate routine. Check it first for a precise mismatch address.
+        self.checked_fixture('coordinate')
+        caller = self.checked_fixture('caller')
+        offset = spec.bank * 32768
+        table_base = 0xf0c5 if saved_y else 0xefcf
+        code = rom[spec.offset:caller.offset + len(caller.code)]
+        table = rom[offset+(table_base&32767):spec.offset]
+        (self.path / 'sprite_fixture.h').write_text(
+            f'#define CODE_PC {spec.pc}\n#define TABLE_BASE {table_base}\n'
+            f'#define LOOP_COUNT {26 if saved_y else 32}\n#define SAVED_Y {int(saved_y)}\n' +
+            fixture_array('code', code) +
+            fixture_array('table_bytes', table))
+        sources = self.call_chain_sources(
+            (sprite, 'Sprite'), ('caller', 'Caller'), ('coordinate', 'Callee'), prefix='sprite_')
+        self.check_timing('sprite', 'aot_sprite_timing_test.c', *sources)
+
+    def buffer_flags_probe(self, compare_address):
+        validate_buffer_address('flags compare address', compare_address, (0x049082, 0x001fff, 0x7effff, 0x7efffe))
+        rom = self.require_rom('lookup tables')
+        spec = self.checked_fixture('buffer_flags')
+        code = spec.relocate_operand('cf 82 90 04', compare_address)
+        relocation = ''
+        if code != spec.code:
+            guard = 0 if compare_address == 0x7efffe else 0xa14d
+            relocation = f'#define RELOCATED_FIXTURE 1\n#define COMPARE_GUARD {guard}\n'
+        (self.path / 'buffer_flags_fixture.h').write_text(
+            fixture_address_defines(spec) + relocation +
+            fixture_array('code', code) +
+            fixture_array('table_bytes', rom[0x21078:0x21086]) +
+            fixture_array('mask_bytes', rom[0xaa106:0xaa110]))
+        self.check_leaf_timing('buffer_flags', 'aot_buffer_flags_timing_test.c', code=code)
+
+    def buffer_read_probe(self, table_base):
+        validate_buffer_address('read table base', table_base, (0x7ec800, 0x001ffe, 0x7efffe))
+        spec = self.checked_fixture('buffer_read')
+        code = spec.relocate_operand('bf 00 c8 7e', table_base)
+        (self.path / 'buffer_read_fixture.h').write_text(
+            fixture_address_defines(spec) +
+            f'#define TABLE_BASE {table_base}\n' +
+            ('#define RELOCATED_FIXTURE 1\n' if code != spec.code else '') +
+            fixture_array('code', code))
+        self.check_leaf_timing('buffer_read', 'aot_buffer_read_timing_test.c', code=code)
+
+    def buffer_index_probe(self, operand):
+        validate_buffer_address('index operand', operand, (0x1f11, 0xffff))
+        spec = self.checked_fixture('buffer_index')
+        code = spec.relocate_operand('bd 11 1f', operand)
+        (self.path / 'buffer_index_fixture.h').write_text(
+            fixture_address_defines(spec) +
+            f'#define TABLE_OPERAND {operand}\n' +
+            ('#define BANK_WRAP_FIXTURE 1\n' if operand == 0xffff else '') +
+            fixture_array('code', code))
+        self.check_leaf_timing('buffer_index', 'aot_buffer_index_timing_test.c', code=code)
+
+    def helper_probe(self, fixture, max_dp):
+        spec = self.checked_fixture(fixture)
+        if self.rom is not None:
+            table = self.rom[FRAME_PHASE_TABLE_OFFSET:FRAME_PHASE_TABLE_OFFSET + 256]
+            if fixture == 'frame_phase' and len(table) != 256:
+                raise ValueError(f'demo-1-1.sfc frame phase table at $15:A045: expected 256 bytes, got {len(table)}')
+        elif fixture == 'frame_phase':
+            self.skipTest('requires the verified local ROM for the indexed table span')
+        else:
+            table = bytes((i*17+3)&255 for i in range(256))
+        (self.path / 'helper_fixture.h').write_text(
+            f'#define CODE_BANK {spec.bank}\n#define CODE_PC {spec.pc}\n'
+            f'#define LAST_DP {0x1fff-max_dp}\n'
+            f'#define HELPER_{fixture.upper()} 1\n' +
+            fixture_array('code', spec.code) +
+            fixture_array('table_bytes', table))
+        self.check_leaf_timing('helper', 'aot_helpers_timing_test.c', fixture=fixture)
+
+
+class ProbeInputTests(_TimingProbes):
+    """Invalid inputs must fail before any generator or compiler runs."""
+
+    rom = None
+    generator = None
+
+    def setUp(self):
+        self.path = Path(self.enterContext(tempfile.TemporaryDirectory()))
+
+    @contextmanager
+    def assert_rom_rejected_before_output(self, rom, message):
+        with (
+            patch.object(type(self), 'rom', rom),
+            patch.object(Path, 'write_text', side_effect=AssertionError('unexpected fixture write')),
+            patch.object(self, 'emit', side_effect=AssertionError('unexpected code generation')),
+            self.assertRaisesRegex(ValueError, re.escape(message)),
+        ):
+            yield
+
     def test_probe_rejects_unsupported_fixtures_before_emission(self):
         with patch.object(self, 'emit') as emit:
             for fixture in ('palette', 'unknown'):
@@ -437,6 +506,65 @@ class AotBusTimingTests(unittest.TestCase):
                     self.assertRaisesRegex(ValueError, re.escape(message)),
                 ):
                     self.check_probe(probe)
+
+    def test_sprite_probes_reject_changed_callees_before_writing(self):
+        caller = FIXTURES['caller']
+        rom = bytearray(caller.offset + len(caller.code))
+        for spec in (FIXTURES['sprite'], FIXTURES['sprite_y'], caller):
+            rom[spec.offset:spec.offset + len(spec.code)] = spec.code
+        for saved_y in (False, True):
+            for name in ('caller', 'coordinate'):
+                target = FIXTURES[name]
+                changed = rom.copy()
+                changed[target.offset] ^= 1
+                message = f'code mismatch at ${target.bank:02X}:{target.pc:04X}'
+                with (
+                    self.subTest(saved_y=saved_y, callee=name),
+                    self.assert_rom_rejected_before_output(changed, message),
+                ):
+                    self.sprite_probe(saved_y)
+
+    def test_buffer_probes_reject_invalid_addresses_before_lookup(self):
+        cases = (
+            (self.buffer_flags_probe, 0x001ffe, float(0x049082)),
+            (self.buffer_read_probe, 0x001fff, float(0x7ec800)),
+            (self.buffer_index_probe, 0xfffe, float(0x1f11)),
+        )
+        with patch.object(self, 'require_rom', self.fail), patch.object(self, 'checked_fixture', self.fail):
+            for probe, *invalid in cases:
+                for address in invalid:
+                    with self.subTest(probe=probe.__name__, address=address), self.assertRaises(ValueError):
+                        probe(address)
+
+    def test_frame_phase_rejects_truncated_table_before_writing(self):
+        spec = FIXTURES['frame_phase']
+        for size in (23, 255):
+            rom = bytearray(FRAME_PHASE_TABLE_OFFSET + size)
+            rom[spec.offset:spec.offset + len(spec.code)] = spec.code
+            message = f'expected 256 bytes, got {size}'
+            with self.subTest(size=size), self.assert_rom_rejected_before_output(rom, message):
+                self.helper_probe('frame_phase', max_dp=0x13)
+
+
+@unittest.skipUnless(shutil.which('cc') and (ENGINE / 'recompiler/v2/emit_function.py').is_file(),
+                     'requires the pinned engine and a C compiler')
+class AotBusTimingTests(_TimingProbes):
+    @classmethod
+    def setUpClass(cls):
+        path = ROOT / 'local/roms/demo-1-1.sfc'
+        cls.rom = path.read_bytes() if path.is_file() else None
+        cls.checked_fixture('pointer')
+        cls.directory = tempfile.TemporaryDirectory(prefix='aot-bus-')
+        cls.addClassCleanup(cls.directory.cleanup)
+        cls.path = Path(cls.directory.name)
+        cls.generator = prepare('demo-1-1')
+        cls.include = ENGINE / 'runner/src'
+        source = (cls.include / 'cpu_state.c').read_text()
+        header = '#include "cpu_state.h"\n#include <stdio.h>\n#include <stdlib.h>\n'
+        functions = extract_functions(source, r'(?:uint\w*|void)', (
+            'cpu_region_speed', 'cpu_read8_paced', 'cpu_read16_paced',
+            'cpu_write8_paced', 'cpu_write16_paced'))
+        (cls.path / 'paced.c').write_text(header + functions)
 
     def test_register_memory_clock_and_deadline_equivalence(self):
         self.check_probe('pointer')
@@ -469,43 +597,6 @@ class AotBusTimingTests(unittest.TestCase):
     def test_sprite_saved_y_loop_and_wrapping_destinations(self):
         self.sprite_probe(True)
 
-    def test_sprite_probes_reject_changed_callees_before_writing(self):
-        caller = FIXTURES['caller']
-        rom = bytearray(caller.offset + len(caller.code))
-        for spec in (FIXTURES['sprite'], FIXTURES['sprite_y'], caller):
-            rom[spec.offset:spec.offset + len(spec.code)] = spec.code
-        for saved_y in (False, True):
-            for name in ('caller', 'coordinate'):
-                target = FIXTURES[name]
-                changed = rom.copy()
-                changed[target.offset] ^= 1
-                message = f'code mismatch at ${target.bank:02X}:{target.pc:04X}'
-                with (
-                    self.subTest(saved_y=saved_y, callee=name),
-                    self.assert_rom_rejected_before_output(changed, message),
-                ):
-                    self.sprite_probe(saved_y)
-
-    def sprite_probe(self, saved_y):
-        rom = self.require_rom('sprite tables')
-        sprite = 'sprite_y' if saved_y else 'sprite'
-        spec = self.checked_fixture(sprite)
-        # The caller ends with the coordinate routine. Check it first for a precise mismatch address.
-        self.checked_fixture('coordinate')
-        caller = self.checked_fixture('caller')
-        offset = spec.bank * 32768
-        table_base = 0xf0c5 if saved_y else 0xefcf
-        code = rom[spec.offset:caller.offset + len(caller.code)]
-        table = rom[offset+(table_base&32767):spec.offset]
-        (self.path / 'sprite_fixture.h').write_text(
-            f'#define CODE_PC {spec.pc}\n#define TABLE_BASE {table_base}\n'
-            f'#define LOOP_COUNT {26 if saved_y else 32}\n#define SAVED_Y {int(saved_y)}\n' +
-            fixture_array('code', code) +
-            fixture_array('table_bytes', table))
-        sources = self.call_chain_sources(
-            (sprite, 'Sprite'), ('caller', 'Caller'), ('coordinate', 'Callee'), prefix='sprite_')
-        self.check_timing('sprite', 'aot_sprite_timing_test.c', *sources)
-
     def test_records_word_stores_decimal_pointers_nested_calls_and_deadlines(self):
         rom = self.require_rom('record masks')
         caller = self.checked_fixture('records_caller')
@@ -520,18 +611,6 @@ class AotBusTimingTests(unittest.TestCase):
             ('records_caller', 'Caller'), ('records_leaf', 'Callee'), prefix='records_')
         self.check_timing('records', 'aot_records_timing_test.c', *sources)
 
-    def test_buffer_probes_reject_invalid_addresses_before_lookup(self):
-        cases = (
-            (self.buffer_flags_probe, 0x001ffe, float(0x049082)),
-            (self.buffer_read_probe, 0x001fff, float(0x7ec800)),
-            (self.buffer_index_probe, 0xfffe, float(0x1f11)),
-        )
-        with patch.object(self, 'require_rom', self.fail), patch.object(self, 'checked_fixture', self.fail):
-            for probe, *invalid in cases:
-                for address in invalid:
-                    with self.subTest(probe=probe.__name__, address=address), self.assertRaises(ValueError):
-                        probe(address)
-
     def test_buffer_flags_lookup_predicate_masks_and_deadlines(self):
         self.buffer_flags_probe(0x049082)
 
@@ -544,22 +623,6 @@ class AotBusTimingTests(unittest.TestCase):
     def test_buffer_flags_long_compare_last_safe_word(self):
         self.buffer_flags_probe(0x7efffe)
 
-    def buffer_flags_probe(self, compare_address):
-        validate_buffer_address('flags compare address', compare_address, (0x049082, 0x001fff, 0x7effff, 0x7efffe))
-        rom = self.require_rom('lookup tables')
-        spec = self.checked_fixture('buffer_flags')
-        code = spec.relocate_operand('cf 82 90 04', compare_address)
-        relocation = ''
-        if code != spec.code:
-            guard = 0 if compare_address == 0x7efffe else 0xa14d
-            relocation = f'#define RELOCATED_FIXTURE 1\n#define COMPARE_GUARD {guard}\n'
-        (self.path / 'buffer_flags_fixture.h').write_text(
-            fixture_address_defines(spec) + relocation +
-            fixture_array('code', code) +
-            fixture_array('table_bytes', rom[0x21078:0x21086]) +
-            fixture_array('mask_bytes', rom[0xaa106:0xaa110]))
-        self.check_leaf_timing('buffer_flags', 'aot_buffer_flags_timing_test.c', code=code)
-
     def test_buffer_read_width_stack_predicate_and_deadlines(self):
         self.buffer_read_probe(0x7ec800)
 
@@ -569,33 +632,11 @@ class AotBusTimingTests(unittest.TestCase):
     def test_buffer_read_bank_endpoint_yields_with_saved_x(self):
         self.buffer_read_probe(0x7efffe)
 
-    def buffer_read_probe(self, table_base):
-        validate_buffer_address('read table base', table_base, (0x7ec800, 0x001ffe, 0x7efffe))
-        spec = self.checked_fixture('buffer_read')
-        code = spec.relocate_operand('bf 00 c8 7e', table_base)
-        (self.path / 'buffer_read_fixture.h').write_text(
-            fixture_address_defines(spec) +
-            f'#define TABLE_BASE {table_base}\n' +
-            ('#define RELOCATED_FIXTURE 1\n' if code != spec.code else '') +
-            fixture_array('code', code))
-        self.check_leaf_timing('buffer_read', 'aot_buffer_read_timing_test.c', code=code)
-
     def test_buffer_index_words_flags_and_deadlines(self):
         self.buffer_index_probe(0x1f11)
 
     def test_buffer_index_bank_endpoint_yields_before_word_read(self):
         self.buffer_index_probe(0xffff)
-
-    def buffer_index_probe(self, operand):
-        validate_buffer_address('index operand', operand, (0x1f11, 0xffff))
-        spec = self.checked_fixture('buffer_index')
-        code = spec.relocate_operand('bd 11 1f', operand)
-        (self.path / 'buffer_index_fixture.h').write_text(
-            fixture_address_defines(spec) +
-            f'#define TABLE_OPERAND {operand}\n' +
-            ('#define BANK_WRAP_FIXTURE 1\n' if operand == 0xffff else '') +
-            fixture_array('code', code))
-        self.check_leaf_timing('buffer_index', 'aot_buffer_index_timing_test.c', code=code)
 
     def test_restore_pointer_bytes_flags_and_deadlines(self):
         self.helper_probe('restore_pointer', max_dp=0x6c)
@@ -605,33 +646,6 @@ class AotBusTimingTests(unittest.TestCase):
 
     def test_frame_phase_indexed_adc_flags_and_deadlines(self):
         self.helper_probe('frame_phase', max_dp=0x13)
-
-    def test_frame_phase_rejects_truncated_table_before_writing(self):
-        spec = FIXTURES['frame_phase']
-        for size in (23, 255):
-            rom = bytearray(FRAME_PHASE_TABLE_OFFSET + size)
-            rom[spec.offset:spec.offset + len(spec.code)] = spec.code
-            message = f'expected 256 bytes, got {size}'
-            with self.subTest(size=size), self.assert_rom_rejected_before_output(rom, message):
-                self.helper_probe('frame_phase', max_dp=0x13)
-
-    def helper_probe(self, fixture, max_dp):
-        spec = self.checked_fixture(fixture)
-        if self.rom is not None:
-            table = self.rom[FRAME_PHASE_TABLE_OFFSET:FRAME_PHASE_TABLE_OFFSET + 256]
-            if fixture == 'frame_phase' and len(table) != 256:
-                raise ValueError(f'demo-1-1.sfc frame phase table at $15:A045: expected 256 bytes, got {len(table)}')
-        elif fixture == 'frame_phase':
-            self.skipTest('requires the verified local ROM for the indexed table span')
-        else:
-            table = bytes((i*17+3)&255 for i in range(256))
-        (self.path / 'helper_fixture.h').write_text(
-            f'#define CODE_BANK {spec.bank}\n#define CODE_PC {spec.pc}\n'
-            f'#define LAST_DP {0x1fff-max_dp}\n'
-            f'#define HELPER_{fixture.upper()} 1\n' +
-            fixture_array('code', spec.code) +
-            fixture_array('table_bytes', table))
-        self.check_leaf_timing('helper', 'aot_helpers_timing_test.c', fixture=fixture)
 
     def test_bank15_coordinate_caller_and_deadline_continuations(self):
         self.caller_probe(bank15=True)
