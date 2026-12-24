@@ -469,6 +469,41 @@ class _TimingProbes(unittest.TestCase):
         (self.path / 'helper_fixture.h').write_text(header)
         self.check_leaf_timing('helper', 'aot_helpers_timing_test.c', fixture=fixture)
 
+    def palette_probe(self, fixture='palette', *, code_override=None):
+        if fixture not in ('palette', 'palette80', 'palette30'):
+            raise ValueError(f'unsupported palette fixture: {fixture!r}')
+        generated = self.path / 'palette.c'
+        source = self.write_generated_source(generated, self.generator, fixture, code=code_override)
+        sources = [generated]
+        if fixture == 'palette':
+            harness = 'aot_mmio_event_test.c'
+            legacy = self.path / 'legacy-palette.c'
+            legacy.write_text(source.replace('Probe_M1X1', 'LegacyProbe_M1X1').replace(
+                'M1AotPaletteWrite8', 'LegacyPaletteWrite8').replace(
+                'M1AotPaletteWriteSupported', 'LegacyPaletteWriteSupported'))
+            sources.append(legacy)
+        else:
+            harness = 'aot_palette_loop_test.c'
+        self.prepare_palette_bridge()
+        result = self.compile_and_run('palette-events', harness, *sources)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        return result
+
+    def prepare_palette_bridge(self):
+        bridge = self.path / 'bridge_write.inc'
+        if bridge.is_file():
+            return
+        source = (self.include / 'snes/interp_bridge.c').read_text()
+        functions = extract_functions(source, r'static\s+\w+', (
+            'bridge_region_speed', 'bridge_timing_bus', 'bridge_is_apu_port',
+            'bridge_apu_port_diag_enabled', 'bridge_bus_write'))
+        finish = ('static void bridge_finish_opcode(CpuState *cpu, int _cyc) {\n' +
+                  extract_opcode_clocks(source) + '}\n')
+        # Only a complete include can be reused by later probes.
+        pending = bridge.with_suffix('.tmp')
+        pending.write_text(functions + finish)
+        pending.replace(bridge)
+
 
 class ProbeInputTests(_TimingProbes):
     """Check probe inputs and fixtures without running the generator or compiler."""
@@ -496,6 +531,13 @@ class ProbeInputTests(_TimingProbes):
             for fixture in ('palette', 'unknown'):
                 with self.subTest(fixture=fixture), self.assertRaisesRegex(ValueError, fixture):
                     self.build_run(self.generator, fixture)
+            emit.assert_not_called()
+
+    def test_palette_probe_rejects_unsupported_fixtures_before_emission(self):
+        with patch.object(self, 'emit') as emit:
+            for fixture in ('pointer', 'palette99', 'unknown'):
+                with self.subTest(fixture=fixture), self.assertRaisesRegex(ValueError, fixture):
+                    self.palette_probe(fixture)
             emit.assert_not_called()
 
     def test_changed_or_truncated_rom_instructions_are_rejected(self):
@@ -799,40 +841,7 @@ class AotBusTimingTests(_GeneratorProbes):
                     label = 'Relocated page-crossing fixture: '
                 header = self.path / 'palette_loop_fixture.h'
                 header.write_text(palette_loop_header(spec, base, count, table))
-                result = self.palette_probe(fixture, loop=True, code_override=spec.code)
+                result = self.palette_probe(fixture, code_override=spec.code)
                 self.assertIn(f'Palette loop ${spec.bank:02X}{spec.pc:04X}: '
                               f'{cases} exact-state/event cases; {count} colors;', result.stdout)
                 print(label + result.stdout, end='')
-
-    def palette_probe(self, fixture='palette', loop=False, code_override=None):
-        generated = self.path / 'palette.c'
-        source = self.write_generated_source(generated, self.generator, fixture, code=code_override)
-        sources = [generated]
-        if loop:
-            harness = 'aot_palette_loop_test.c'
-        else:
-            harness = 'aot_mmio_event_test.c'
-            legacy = self.path / 'legacy-palette.c'
-            legacy.write_text(source.replace('Probe_M1X1', 'LegacyProbe_M1X1').replace(
-                'M1AotPaletteWrite8', 'LegacyPaletteWrite8').replace(
-                'M1AotPaletteWriteSupported', 'LegacyPaletteWriteSupported'))
-            sources.append(legacy)
-        self.prepare_palette_bridge()
-        result = self.compile_and_run('palette-events', harness, *sources)
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        return result
-
-    def prepare_palette_bridge(self):
-        bridge = self.path / 'bridge_write.inc'
-        if bridge.is_file():
-            return
-        source = (self.include / 'snes/interp_bridge.c').read_text()
-        functions = extract_functions(source, r'static\s+\w+', (
-            'bridge_region_speed', 'bridge_timing_bus', 'bridge_is_apu_port',
-            'bridge_apu_port_diag_enabled', 'bridge_bus_write'))
-        finish = ('static void bridge_finish_opcode(CpuState *cpu, int _cyc) {\n' +
-                  extract_opcode_clocks(source) + '}\n')
-        # Only a complete include can be reused by later probes.
-        pending = bridge.with_suffix('.tmp')
-        pending.write_text(functions + finish)
-        pending.replace(bridge)
