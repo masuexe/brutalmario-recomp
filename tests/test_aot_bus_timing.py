@@ -39,6 +39,11 @@ BUFFER_READ_CODE = bytes.fromhex('a5 04 c9 00 08 b0 18 c2 30 da a6 04 bf 00 c8 7
 BUFFER_INDEX_CODE = bytes.fromhex('a5 00 29 0f 00 85 04 a5 00 29 10 00 0a 0a 0a 0a 65 04 85 04 a5 02 0a 0a 0a 0a 29 ff 00 65 04 85 04 a5 02 29 10 00 f0 08 a5 04 18 69 00 02 85 04 bd 11 1f 29 ff 00 f0 08 a5 04 18 69 00 04 85 04 60')
 
 
+def lorom_offset(bank, address):
+    """Map an unmirrored fixture bank and CPU address to a headerless ROM offset."""
+    return bank * 0x8000 + (address & 0x7fff)
+
+
 class Fixture(NamedTuple):
     bank: int
     pc: int
@@ -48,7 +53,7 @@ class Fixture(NamedTuple):
 
     @property
     def offset(self):
-        return self.bank * 32768 + (self.pc & 0x7fff)
+        return lorom_offset(self.bank, self.pc)
 
     def with_instruction_replaced(self, pattern, replacement):
         """Return a new fixture without moving any subsequent instructions."""
@@ -69,7 +74,7 @@ class Fixture(NamedTuple):
         return self.with_instruction_replaced(pattern, pattern[:1] + operand).code
 
 
-FRAME_PHASE_TABLE_OFFSET = 0x15 * 32768 + 0x2045
+FRAME_PHASE_TABLE_OFFSET = lorom_offset(0x15, 0xa045)
 
 COPY_FIXTURE = Fixture(0x0d, 0xa6ba, bytes.fromhex(
     'a5 04 85 6b 85 6e a5 05 85 6c 85 6f ad 28 19 8d a1 1b 60'))
@@ -387,10 +392,9 @@ class _TimingProbes(unittest.TestCase):
         # The caller ends with the coordinate routine. Check it first for a precise mismatch address.
         self.checked_fixture('coordinate')
         caller = self.checked_fixture('caller')
-        offset = spec.bank * 32768
         table_base = 0xf0c5 if saved_y else 0xefcf
         code = rom[spec.offset:caller.offset + len(caller.code)]
-        table = rom[offset+(table_base&32767):spec.offset]
+        table = rom[lorom_offset(spec.bank, table_base):spec.offset]
         (self.path / 'sprite_fixture.h').write_text(
             f'#define CODE_PC {spec.pc}\n#define TABLE_BASE {table_base}\n'
             f'#define LOOP_COUNT {26 if saved_y else 32}\n#define SAVED_Y {int(saved_y)}\n' +
@@ -746,7 +750,7 @@ class AotBusTimingTests(_GeneratorProbes):
         for fixture, base, count in (('palette80', 0x9494, 80), ('palette30', 0xef57, 30)):
             with self.subTest(fixture=fixture):
                 spec = self.checked_fixture(fixture)
-                table = rom[spec.bank*32768+(base&32767):spec.offset]
+                table = rom[lorom_offset(spec.bank, base):spec.offset]
                 self.assertEqual(table.index(0), count)
                 header = self.path / 'palette_loop_fixture.h'
                 header.write_text(palette_loop_header(spec, base, count, table))
