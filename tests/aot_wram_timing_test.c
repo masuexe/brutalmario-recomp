@@ -35,10 +35,8 @@ static void initialize(unsigned value, unsigned index, unsigned dp, unsigned pb,
     for(unsigned i=0;i<sizeof(ram);++i) ram[i]=(i*17+(i>>8)+value)&255;
     memset(&g_cpu,0,sizeof(g_cpu));
     g_cpu.A=0xab80; g_cpu.X=index; g_cpu.Y=0x76; g_cpu.S=DEFAULT_STACK_S;
-    g_cpu.D=dp; g_cpu.DB=db; g_cpu.PB=pb; g_cpu.P=0x7d;
-    g_cpu.m_flag=1; g_cpu.x_flag=1; g_cpu._flag_C=1;
-    g_cpu._flag_I=1; g_cpu._flag_D=1; g_cpu._flag_V=1;
-    g_cpu.host_return_valid=2; g_cpu.ram=ram;
+    g_cpu.D=dp; g_cpu.DB=db; g_cpu.PB=pb;
+    FinishCpuSetup(CPU_P_M | CPU_P_X | CPU_P_V | CPU_P_D | CPU_P_I | CPU_P_C);
     unsigned offset = db==0x7f ? 0x10000 : 0;
     ram[offset+0x1f11]=value;
     ram[dp+4]=value; ram[dp+5]=value^0xff;

@@ -20,10 +20,8 @@ static void initialize(unsigned scenario, unsigned index, unsigned dp, unsigned 
     memset(ram, 0, sizeof(ram)); memset(&g_cpu, 0, sizeof(g_cpu));
     memset(table, 0, sizeof(table));
     g_cpu.A=0xab80; g_cpu.X=index; g_cpu.Y=0x76; g_cpu.S=DEFAULT_STACK_S;
-    g_cpu.D=dp; g_cpu.DB=db; g_cpu.PB=pb; g_cpu.P=0x7d;
-    g_cpu.m_flag=1; g_cpu.x_flag=1; g_cpu._flag_C=1;
-    g_cpu._flag_I=1; g_cpu._flag_D=1; g_cpu._flag_V=1;
-    g_cpu.host_return_valid=2; g_cpu.ram=ram;
+    g_cpu.D=dp; g_cpu.DB=db; g_cpu.PB=pb;
+    FinishCpuSetup(CPU_P_M | CPU_P_X | CPU_P_V | CPU_P_D | CPU_P_I | CPU_P_C);
     unsigned bank_offset = db == 0x7f ? 0x10000 : 0;
     unsigned lookup = (index & 1) ? 0xe0 : 0x10;
     ram[bank_offset+0xde5+index]=lookup;

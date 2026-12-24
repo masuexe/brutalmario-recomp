@@ -15,6 +15,13 @@ static uint64_t bus_master;
 
 enum { DEFAULT_STACK_S = 0x1ed, FIXTURE_RETURN_PC = 0x9234 };
 
+static void FinishCpuSetup(uint8_t status) {
+    g_cpu.P = status;
+    cpu_p_to_mirrors(&g_cpu);
+    g_cpu.host_return_valid = 2; /* Two-byte JSR return frame. */
+    g_cpu.ram = ram;
+}
+
 static void SeedReturnFrame(uint16_t stack_s) {
     /* RTS increments the saved PC. Guard probes may stop before reaching it. */
     const uint16_t saved_pc = FIXTURE_RETURN_PC - 1;
@@ -28,13 +35,6 @@ static int unwind_parents;
 typedef struct { uint32_t address; uint8_t value; } Write;
 static Write writes[BUS_WRITE_CAPACITY];
 static unsigned write_count;
-
-static void FinishCpuSetup(uint8_t status) {
-    g_cpu.P = status;
-    cpu_p_to_mirrors(&g_cpu);
-    g_cpu.host_return_valid = 2; /* Two-byte JSR return frame. */
-    g_cpu.ram = ram;
-}
 
 static void ResetBusTracking(void) {
     yielded = 0;
