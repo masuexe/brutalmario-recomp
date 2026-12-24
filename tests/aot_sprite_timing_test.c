@@ -9,6 +9,7 @@
 
 #define SPRITE_LOOP_FIXTURE 1
 #define NESTED_CALL_FIXTURE 1
+#define BUS_WRITE_CAPACITY 512
 #include "sprite_fixture.h"
 #define MIRROR_BANK (CODE_BANK | 0x80)
 
@@ -16,14 +17,6 @@ static uint8_t FixtureRead(uint8_t bank,uint16_t addr) {
     if((bank==CODE_BANK || bank==MIRROR_BANK) && addr>=TABLE_BASE && addr<CODE_PC)
         return table_bytes[addr-TABLE_BASE];
     return ((uint32_t)bank*19+addr*17+(addr>>8))&255;
-}
-static int unwind_parents;
-typedef struct { uint32_t address; uint8_t value; } Write;
-static Write writes[512];
-static unsigned write_count;
-static void RecordBusWrite(uint32_t address, uint8_t value) {
-    assert(write_count < 512);
-    writes[write_count++] = (Write){address,value};
 }
 #include "aot_bus_test_support.h"
 RecompReturn Sprite_M1X1(CpuState *cpu);
@@ -120,7 +113,7 @@ static unsigned check_case(void) {
     uint64_t cutoff=deadline;
     initialize(); uint32_t pc=interpret((current_pb<<16)|CODE_PC);
     CpuState expected=g_cpu; memcpy(expected_ram,ram,sizeof(ram));
-    Write expected_writes[512], final_writes[512];
+    Write expected_writes[BUS_WRITE_CAPACITY], final_writes[BUS_WRITE_CAPACITY];
     unsigned expected_count=write_count, final_count=write_count;
     memcpy(expected_writes,writes,sizeof(writes));
     CpuState final=expected;
@@ -209,7 +202,8 @@ int main(void) {
         current_dp=i==(SAVED_Y?4:3)?0x1ff1:0; deadline=0;
         stop_pc=guard_pc[i]; initialize(); interpret((current_pb<<16)|CODE_PC);
         CpuState expected=g_cpu; memcpy(expected_ram,ram,sizeof(ram));
-        Write expected_writes[512]; unsigned expected_count=write_count;
+        Write expected_writes[BUS_WRITE_CAPACITY];
+        unsigned expected_count=write_count;
         memcpy(expected_writes,writes,sizeof(writes));
         initialize(); RecompReturn result=Sprite_M1X1(&g_cpu);
         compare(&expected,expected_ram);

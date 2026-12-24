@@ -13,6 +13,18 @@ static int refresh_at, refreshed;
 static unsigned transfers;
 static uint64_t bus_master;
 
+#ifdef NESTED_CALL_FIXTURE
+static int unwind_parents;
+typedef struct { uint32_t address; uint8_t value; } Write;
+static Write writes[BUS_WRITE_CAPACITY];
+static unsigned write_count;
+
+static void RecordBusWrite(uint32_t address, uint8_t value) {
+    assert(write_count < BUS_WRITE_CAPACITY);
+    writes[write_count++] = (Write){address, value};
+}
+#endif
+
 uint8_t cpu_read8(CpuState *cpu, uint8_t bank, uint16_t addr) {
     (void)cpu;
     int32_t offset = cpu_wram_offset(bank, addr);

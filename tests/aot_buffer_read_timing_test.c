@@ -8,13 +8,7 @@
 #include "snes/interp816.h"
 #include "buffer_read_fixture.h"
 #define NESTED_CALL_FIXTURE 1
-static int unwind_parents;
-typedef struct { uint32_t address; uint8_t value; } Write;
-static Write writes[32];
-static unsigned write_count;
-static void RecordBusWrite(uint32_t address,uint8_t value) {
-    assert(write_count<32); writes[write_count++]=(Write){address,value};
-}
+#define BUS_WRITE_CAPACITY 32
 #include "aot_bus_test_support.h"
 RecompReturn Probe_M0X1(CpuState *cpu);
 static unsigned low,high,index_x,dp,db,pb,flags,stack_s=0x1ed;
@@ -82,7 +76,7 @@ static void compare(const CpuState *expected,const uint8_t *memory,
 }
 static unsigned check(void) {
     static uint8_t expected_ram[sizeof(ram)],final_ram[sizeof(ram)];
-    Write expected_writes[32],final_writes[32];
+    Write expected_writes[BUS_WRITE_CAPACITY], final_writes[BUS_WRITE_CAPACITY];
     uint64_t cutoff=deadline; unsigned guard=guard_pc;
     initialize(); uint32_t pc=interpret((pb<<16)|CODE_PC);
     CpuState expected=g_cpu,final=g_cpu; unsigned count=write_count,final_count=count;
