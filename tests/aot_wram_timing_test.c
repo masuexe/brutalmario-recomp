@@ -30,11 +30,11 @@ static const uint8_t code[] = {0xa5,0x04,0x85,0x6b,0x85,0x6e,0xa5,0x05,0x85,0x6c
 #endif
 #include "aot_bus_test_support.h"
 
-static uint16_t stop_pc=0x9234;
+static uint16_t stop_pc=FIXTURE_RETURN_PC;
 static void initialize(unsigned value, unsigned index, unsigned dp, unsigned pb, unsigned db) {
     for(unsigned i=0;i<sizeof(ram);++i) ram[i]=(i*17+(i>>8)+value)&255;
     memset(&g_cpu,0,sizeof(g_cpu));
-    g_cpu.A=0xab80; g_cpu.X=index; g_cpu.Y=0x76; g_cpu.S=0x1ed;
+    g_cpu.A=0xab80; g_cpu.X=index; g_cpu.Y=0x76; g_cpu.S=DEFAULT_STACK_S;
     g_cpu.D=dp; g_cpu.DB=db; g_cpu.PB=pb; g_cpu.P=0x7d;
     g_cpu.m_flag=1; g_cpu.x_flag=1; g_cpu._flag_C=1;
     g_cpu._flag_I=1; g_cpu._flag_D=1; g_cpu._flag_V=1;
@@ -43,7 +43,7 @@ static void initialize(unsigned value, unsigned index, unsigned dp, unsigned pb,
     ram[offset+0x1f11]=value;
     ram[dp+4]=value; ram[dp+5]=value^0xff;
     ram[offset+0x1928]=value^0x5a;
-    ram[0x1ee]=0x33; ram[0x1ef]=0x92;
+    SeedReturnFrame(DEFAULT_STACK_S);
     yielded=0; last_sync=0; refreshed=0; g_recomp_stack_top=0;
 }
 static uint32_t interpret(uint32_t pc) {
@@ -86,7 +86,7 @@ int main(void) {
     CpuState state=g_cpu; memcpy(expected,ram,sizeof(ram));
     initialize(0xa5,0xff,0x101,CODE_BANK,0);
     Probe_M1X1(&g_cpu); compare(&state,expected);
-    assert(yielded==0x0da6c9 && g_cpu.S==0x1ed);
+    assert(yielded==0x0da6c9 && g_cpu.S==DEFAULT_STACK_S);
     const uint8_t *store = &code[stop_pc - CODE_PC];
     assert(store[0] == 0x8d);
     printf("WRAM write guard: yielded at $%06X before MMIO store to $%02X%02X\n",
@@ -124,9 +124,9 @@ int main(void) {
         CpuState state=g_cpu; memcpy(expected,ram,sizeof(ram));
         initialize(values[vi],0xff,0x101,CODE_BANK|0x80,0x7f);
         Probe_M1X1(&g_cpu); compare(&state,expected);
-        assert((pc==(((CODE_BANK|0x80)<<16)|0x9234) && !yielded) || yielded==pc);
-        if(yielded) { deadline=0; assert(interpret(yielded)==(((CODE_BANK|0x80)<<16)|0x9234)); }
-        assert(g_cpu.S==0x1ef); ++cases;
+        assert((pc==(((CODE_BANK|0x80)<<16)|FIXTURE_RETURN_PC) && !yielded) || yielded==pc);
+        if(yielded) { deadline=0; assert(interpret(yielded)==(((CODE_BANK|0x80)<<16)|FIXTURE_RETURN_PC)); }
+        assert(g_cpu.S == DEFAULT_STACK_S + 2); ++cases;
     }
     deadline=0; refresh_at=0; g_memsel=0;
     initialize(0,0,0,CODE_BANK,0x40);
@@ -142,7 +142,7 @@ int main(void) {
     /* One byte beyond the last safe DP placement must fall back at entry. */
     initialize(0xa5,0,0x1f91,CODE_BANK,0);
     memcpy(expected,ram,sizeof(ram)); Probe_M1X1(&g_cpu);
-    assert(yielded==0x0da6ba && g_cpu.master_cycles==0 && g_cpu.S==0x1ed);
+    assert(yielded==0x0da6ba && g_cpu.master_cycles==0 && g_cpu.S==DEFAULT_STACK_S);
     assert(!memcmp(ram,expected,sizeof(ram)) && g_recomp_stack_top==0);
 #endif
     extern bool M1AotBusWriteSupported(uint32_t,unsigned);

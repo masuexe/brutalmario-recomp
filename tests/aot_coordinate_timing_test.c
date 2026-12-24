@@ -36,7 +36,7 @@ static uint8_t code[] = {
 #include "aot_bus_test_support.h"
 
 RecompReturn Probe_M1X1(CpuState *cpu);
-static uint16_t stop_pc=0x9234;
+static uint16_t stop_pc=FIXTURE_RETURN_PC;
 static uint32_t interpret(uint32_t pc) {
     Interp816 in={0};
     cpu_mirrors_to_p(&g_cpu);
@@ -64,7 +64,7 @@ static unsigned current_a,current_b;
 static void initialize(void) {
     memset(ram,(current_a^current_b)&255,sizeof(ram));
     memset(&g_cpu,0,sizeof(g_cpu));
-    g_cpu.A=current_a^0x8037; g_cpu.X=current_x; g_cpu.Y=current_y; g_cpu.S=0x1ed;
+    g_cpu.A=current_a^0x8037; g_cpu.X=current_x; g_cpu.Y=current_y; g_cpu.S=DEFAULT_STACK_S;
     g_cpu.D=current_dp; g_cpu.DB=current_db; g_cpu.PB=current_pb;
     g_cpu.P=0x30|current_flags; cpu_p_to_mirrors(&g_cpu);
     g_cpu.host_return_valid=2; g_cpu.ram=ram;
@@ -73,7 +73,7 @@ static void initialize(void) {
     ram[base+0xe35+current_x]=current_a&255;
     ram[base+0x1a+current_y]=current_b&255;
     ram[base+0x1b+current_y]=current_b>>8;
-    ram[0x1ee]=0x33; ram[0x1ef]=0x92;
+    SeedReturnFrame(DEFAULT_STACK_S);
     yielded=0; last_sync=0; refreshed=0; g_recomp_stack_top=0;
 }
 static void compare(const CpuState *expected,const uint8_t *expected_ram) {
@@ -100,16 +100,16 @@ static unsigned check_case(void) {
     initialize(); uint32_t pc=interpret((current_pb<<16)|CODE_PC);
     CpuState expected=g_cpu; memcpy(expected_ram,ram,sizeof(ram));
     CpuState final=expected;
-    if((pc&0xffff)!=0x9234) {
+    if((pc&0xffff)!=FIXTURE_RETURN_PC) {
         deadline=0; interpret(pc); final=g_cpu;
         memcpy(final_ram,ram,sizeof(ram));
     }
     deadline=cutoff;
     initialize(); Probe_M1X1(&g_cpu); compare(&expected,expected_ram);
-    assert((pc==((current_pb<<16)|0x9234) && !yielded) || pc==yielded);
+    assert((pc==((current_pb<<16)|FIXTURE_RETURN_PC) && !yielded) || pc==yielded);
     if(yielded) {
         deadline=0; interpret(yielded);
-        assert(g_cpu.S==0x1ef && g_cpu.m_flag==1);
+        assert(g_cpu.S == DEFAULT_STACK_S + 2 && g_cpu.m_flag==1);
         compare(&final,final_ram);
     } else if(!(current_flags&8)) {
 #ifdef NARROW_FIXTURE
@@ -135,7 +135,7 @@ int main(void) {
     for(unsigned di=0;di<sizeof(guard_dbs)/sizeof(guard_dbs[0]);++di) {
         current_pb=CODE_BANK+mirror*0x80; current_db=guard_dbs[di];
         current_flags=0xc7|decimal*8; g_memsel=fast;
-        stop_pc=EXPECTED_GUARD_PC?EXPECTED_GUARD_PC:0x9234;
+        stop_pc=EXPECTED_GUARD_PC?EXPECTED_GUARD_PC:FIXTURE_RETURN_PC;
         initialize(); interpret((current_pb<<16)|CODE_PC);
         CpuState expected=g_cpu; memcpy(expected_ram,ram,sizeof(ram));
         initialize(); Probe_M1X1(&g_cpu); compare(&expected,expected_ram);
