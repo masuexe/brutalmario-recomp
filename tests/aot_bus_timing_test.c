@@ -45,6 +45,7 @@ static uint32_t interpret(uint32_t pc) {
 }
 int main(void) {
     static uint8_t expected[sizeof(ram)];
+    unsigned executions=0, cutoffs=0, guards=0;
     for (unsigned fast=0;fast<2;++fast) for(unsigned pb=0;pb<=0x80;pb+=0x80)
     for(unsigned wrap=0;wrap<2;++wrap) for(unsigned dp=0;dp<=0x101;dp+=0x101)
     for(unsigned flags=0;flags<=0x4d;flags+=0x4d) for(unsigned memory=0;memory<3;++memory) {
@@ -67,6 +68,7 @@ int main(void) {
         }
         assert(!memcmp(ram,expected,sizeof(ram)) && g_recomp_stack_top==0);
         assert(last_sync==g_cpu.master_cycles);
+        ++executions;
     }
     /* Every clock cutoff yields at the same opcode boundary with live state. */
     for(unsigned wrap=0;wrap<2;++wrap) for(unsigned cut=1;cut<=310;++cut) {
@@ -81,6 +83,7 @@ int main(void) {
         assert((pc==0x9234 && !yielded) || yielded==pc);
         if (yielded) { deadline=0; assert(interpret(yielded)==0x9234); }
         assert(g_cpu.master_cycles==(wrap?286:230) && g_cpu.S==0x1ef);
+        ++cutoffs;
     }
     deadline=0; refresh_at=0;
     for(unsigned scenario=0;scenario<4;++scenario) {
@@ -92,7 +95,9 @@ int main(void) {
         before=g_cpu.S;
         Probe_M1X0(&g_cpu);
         assert(yielded==0xb983 && g_cpu.master_cycles==0 && g_cpu.S==before);
+        ++guards;
     }
-    puts("instruction bus: generated C matches interpreter state, memory, cycles and deadlines");
+    printf("Pointer $%02X%04X: %u full executions, %u deadline cutoffs, %u entry guards passed\n",
+           CODE_BANK, CODE_PC, executions, cutoffs, guards);
     return 0;
 }
