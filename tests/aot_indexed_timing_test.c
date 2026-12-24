@@ -37,7 +37,7 @@ static void initialize(unsigned scenario, unsigned index, unsigned dp, unsigned 
     ram[bank_offset+0x1f11]=lookup;
     ram[bank_offset+0x1f50]=0; /* scenario 4: zero-mask path */
     SeedReturnFrame(DEFAULT_STACK_S);
-    yielded=0; last_sync=0; refreshed=0; g_recomp_stack_top=0;
+    ResetBusTracking();
 }
 static uint32_t interpret(uint32_t pc) {
     Interp816 in = {0};

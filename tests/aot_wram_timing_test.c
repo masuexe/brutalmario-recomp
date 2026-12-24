@@ -42,7 +42,7 @@ static void initialize(unsigned value, unsigned index, unsigned dp, unsigned pb,
     ram[dp+4]=value; ram[dp+5]=value^0xff;
     ram[offset+0x1928]=value^0x5a;
     SeedReturnFrame(DEFAULT_STACK_S);
-    yielded=0; last_sync=0; refreshed=0; g_recomp_stack_top=0;
+    ResetBusTracking();
 }
 static uint32_t interpret(uint32_t pc) {
     Interp816 in={0};
