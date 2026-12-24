@@ -1,7 +1,6 @@
 """Differential tests of generated leaf code against the pinned interpreter."""
 from contextlib import contextmanager
 from pathlib import Path
-import os
 import re
 import shutil
 import subprocess
@@ -15,10 +14,12 @@ if __package__:
     from .aot_bus_fixtures import FIXTURES, HELPER_MAX_DP_OFFSET, Fixture, lorom_table, relocate_palette_reads
     from .aot_bus_sources import (coordinate_guard_header, extract_functions, extract_opcode_clocks,
                                   fixture_header, legacy_palette_source)
+    from .aot_bus_toolchain import compile_probe, emit_source
 else:
     from aot_bus_fixtures import FIXTURES, HELPER_MAX_DP_OFFSET, Fixture, lorom_table, relocate_palette_reads
     from aot_bus_sources import (coordinate_guard_header, extract_functions, extract_opcode_clocks,
                                  fixture_header, legacy_palette_source)
+    from aot_bus_toolchain import compile_probe, emit_source
 
 ROOT = Path(__file__).resolve().parents[1]
 ENGINE = ROOT / 'local/upstream/snesrecomp'
@@ -147,23 +148,8 @@ class _TimingProbes(unittest.TestCase):
             self.skipTest(f'requires the verified local ROM for {purpose}')
         return self.rom
 
-    def emit(self, generator, fixture, *, code=None, func_name='Probe', declarations=''):
-        spec = FIXTURES[fixture]
-        if code is None:
-            code = spec.code
-        offset = spec.offset
-        header = (f'#include "cpu_state.h"\n{declarations}'
-                  '#include "common_cpu_infra.h"\n#include "cpu_trace.h"\n')
-        script = ('from snes65816 import set_rom_image_size\n'
-                  'from v2.emit_function import emit_function\n'
-                  f'rom=bytearray(0x100000);rom[{offset}:{offset}+{len(code)}]={code!r}\n'
-                  'set_rom_image_size(len(rom))\n'
-                  f'print({header!r} + emit_function(bytes(rom),{spec.bank},{spec.pc},'
-                  f'{spec.m},{spec.x},func_name={func_name!r}))\n')
-        env = os.environ.copy()
-        env['PYTHONPATH'] = str(generator / 'recompiler')
-        return subprocess.run([sys.executable, '-c', script], cwd=ROOT, env=env,
-                              capture_output=True, text=True)
+    def emit(self, generator, fixture, **options):
+        return emit_source(ROOT, generator, FIXTURES[fixture], **options)
 
     def write_generated_source(self, path, generator, fixture, **options):
         """Write a successful emission and return its text for derived sources."""
@@ -189,17 +175,11 @@ class _TimingProbes(unittest.TestCase):
     def assert_exit_code(self, result, expected=0):
         self.assertEqual(result.returncode, expected, result.stdout + result.stderr)
 
-    def compile_and_run(self, name, harness, *sources, defines=(), fixture_headers=True):
+    def compile_and_run(self, name, harness, *sources, **options):
         """Always check compilation. The old generator probe expects a runtime failure."""
         binary = self.path / name
-        command = ['cc', *(f'-D{define}=1' for define in defines), '-std=c11', '-O2',
-                   '-DSNESRECOMP_TRACE=0', '-DSNESRECOMP_REVERSE_DEBUG=0',
-                   f'-I{self.include}', '-I' + str(self.include / 'snes')]
-        if fixture_headers:
-            command.append(f'-I{self.path}')
-        command.extend([ROOT / 'tests' / harness, *sources, self.path / 'paced.c',
-                        ROOT / 'recomp/aot_timing.c', self.include / 'snes/interp816.c', '-o', binary])
-        build = subprocess.run(list(map(str, command)), capture_output=True, text=True)
+        build = compile_probe(harness, *sources, root=ROOT, include=self.include,
+                              workdir=self.path, binary=binary, **options)
         self.assert_exit_code(build)
         return subprocess.run([str(binary)], capture_output=True, text=True)
 
