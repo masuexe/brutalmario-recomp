@@ -21,13 +21,7 @@ static uint8_t FixtureRead(uint8_t bank,uint16_t addr) {
 RecompReturn Probe_M1X1(CpuState *cpu);
 static unsigned low,high,index_x,dp,db,pb,flags;
 static uint32_t interpret(uint32_t pc) {
-    Interp816 in = BeginInterpreter(pc, false);
-    unsigned steps=0;
-    while(in.pc!=stop_pc && !(deadline && g_cpu.master_cycles>=deadline)) {
-        assert(++steps<32);
-        StepInterpreter(&in);
-    }
-    return FinishInterpreter(&in);
+    return InterpretSynced(pc, stop_pc, 32, false);
 }
 static void initialize(void) {
     memset(ram,low^high,sizeof(ram)); memset(&g_cpu,0,sizeof(g_cpu));
