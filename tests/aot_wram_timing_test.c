@@ -87,7 +87,10 @@ int main(void) {
     initialize(0xa5,0xff,0x101,CODE_BANK,0);
     Probe_M1X1(&g_cpu); compare(&state,expected);
     assert(yielded==0x0da6c9 && g_cpu.S==0x1ed);
-    puts("WRAM write guard: yields at MMIO store with live state and no write");
+    const uint8_t *store = &code[stop_pc - CODE_PC];
+    assert(store[0] == 0x8d);
+    printf("WRAM write guard: yielded at $%06X before MMIO store to $%02X%02X\n",
+           yielded, store[2], store[1]);
 #else
     unsigned cases=0, values[]={0,1,6,0x80,0xff}, dps[]={0,0x101,0x1f90};
     unsigned dbs[]={0,0x80,0x7e,0x7f};
@@ -150,7 +153,8 @@ int main(void) {
     assert(!M1AotBusWriteSupported(0x008000,1));
     assert(!M1AotBusWriteSupported(0x002000,1));
     assert(M1AotBusWriteSupported(0x7e2121,1));
-    printf("WRAM instruction bus: %u interpreter differential cases passed\n",cases);
+    printf("WRAM $%02X%04X: %u interpreter differential cases passed\n",
+           CODE_BANK, CODE_PC, cases);
 #endif
     return 0;
 }

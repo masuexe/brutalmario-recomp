@@ -107,6 +107,7 @@ int main(void) {
     assert(!M1AotBusAddressSupported(0x001fff,2));
     assert(!M1AotBusAddressSupported(0x002100,1));
     assert(M1AotBusAddressSupported(0x7e2100,1));
-    printf("indexed instruction bus: %u interpreter differential cases passed\n",cases);
+    printf("Indexed $%02X%04X: %u interpreter differential cases passed\n",
+           CODE_BANK, CODE_PC, cases);
     return 0;
 }

@@ -424,8 +424,10 @@ class _TimingProbes(unittest.TestCase):
         self.write_generated_source(generated, generator, fixture)
         return self.compile_and_run('probe', harness, generated, defines=defines, fixture_headers=False)
 
-    def check_probe(self, fixture):
-        self.assert_exit_code(self.build_run(self.generator, fixture))
+    def check_probe(self, fixture, expected):
+        result = self.build_run(self.generator, fixture)
+        self.assert_exit_code(result)
+        self.assertEqual(result.stdout, expected + '\n')
 
     def sprite_probe(self, saved_y):
         rom = self.require_rom('sprite tables')
@@ -752,7 +754,7 @@ class AotBusTimingTests(_GeneratorProbes):
         (cls.path / 'paced.c').write_text(header + functions)
 
     def test_register_memory_clock_and_deadline_equivalence(self):
-        self.check_probe('pointer')
+        self.check_probe('pointer', 'Pointer $00B983: 96 full executions, 620 deadline cutoffs, 4 entry guards passed')
 
     def test_old_generator_reproduces_ten_clock_error(self):
         result = self.build_run(ENGINE)
@@ -760,16 +762,16 @@ class AotBusTimingTests(_GeneratorProbes):
         self.assertIn('clock mismatch: AOT=200 interpreter=190', result.stderr.splitlines())
 
     def test_indexed_reads_branches_and_deadlines(self):
-        self.check_probe('indexed')
+        self.check_probe('indexed', 'Indexed $04F87C: 3510 interpreter differential cases passed')
 
     def test_long_indexed_wram_clear_and_deadlines(self):
-        self.check_probe('clear')
+        self.check_probe('clear', 'WRAM $169F2B: 9480 interpreter differential cases passed')
 
     def test_direct_page_wram_copy_and_deadlines(self):
-        self.check_probe('copy')
+        self.check_probe('copy', 'WRAM $0DA6BA: 9480 interpreter differential cases passed')
 
     def test_mmio_store_yields_before_effects(self):
-        self.check_probe('copy_mmio')
+        self.check_probe('copy_mmio', 'WRAM write guard: yielded at $0DA6C9 before MMIO store to $2100')
 
     def assert_timing_summary(self, result, label, cases, checks='state/write-order/clock/continuation'):
         self.assertEqual(result.stdout, f'{label}: {cases} {checks} cases passed\n')
