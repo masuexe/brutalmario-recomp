@@ -14,6 +14,8 @@ static unsigned transfers;
 static uint64_t bus_master;
 
 #ifdef NESTED_CALL_FIXTURE
+enum { DEFAULT_STACK_S = 0x1ed, FIXTURE_RETURN_PC = 0x9234 };
+static uint16_t stop_pc = FIXTURE_RETURN_PC;
 static int unwind_parents;
 typedef struct { uint32_t address; uint8_t value; } Write;
 static Write writes[BUS_WRITE_CAPACITY];
@@ -24,6 +26,13 @@ static void FinishCpuSetup(uint8_t status) {
     cpu_p_to_mirrors(&g_cpu);
     g_cpu.host_return_valid = 2; /* Two-byte JSR return frame. */
     g_cpu.ram = ram;
+}
+
+static void SeedReturnFrame(uint16_t stack_s) {
+    /* RTS increments the saved PC. Guard probes may stop before reaching it. */
+    const uint16_t saved_pc = FIXTURE_RETURN_PC - 1;
+    ram[(uint16_t)(stack_s + 1)] = (uint8_t)saved_pc;
+    ram[(uint16_t)(stack_s + 2)] = (uint8_t)(saved_pc >> 8);
 }
 
 static void ResetBusTracking(void) {

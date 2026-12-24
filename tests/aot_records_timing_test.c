@@ -26,10 +26,9 @@ RecompReturn interp_tier_run_call_frame(CpuState *cpu,uint32_t target,uint32_t s
                                       uint8_t size,uint32_t *out) {
     (void)cpu; (void)target; (void)site; (void)size; (void)out; assert(0); return 0;
 }
-static unsigned pointer,status,selector,bit_flags,dp,db,pb,flags,stack_s=0x1ed;
+static unsigned pointer,status,selector,bit_flags,dp,db,pb,flags,stack_s=DEFAULT_STACK_S;
 static unsigned root_pc=0xa19f,forced_pc;
 static int skip_case,skip_continuation;
-static unsigned stop_pc=0x9234;
 /* Independently stop the oracle before unsupported data accesses. The test
    bus has no MMIO/cartridge writes; a guard hands back ownership at this PC.
    Word-bank endpoints also differ between the two underlying accessors. */
@@ -84,7 +83,7 @@ static void initialize(void) {
     for(unsigned i=0;i<8;++i) seed((db<<16)|(0xa197+i),mask_bytes[i],1);
     seed(0x7f1820+(selector>>3),bit_flags,1);
     seed(0x7fffdd,status,1); seed(0x7f837b,pointer,2);
-    ram[(stack_s+1)&65535]=0x33; ram[(stack_s+2)&65535]=0x92;
+    SeedReturnFrame(stack_s);
     ResetBusTracking();
     skip_case=0;
 }
@@ -170,7 +169,7 @@ int main(void) {
     }
     const unsigned dbs[]={0,0x80,0x15,0x95,0x7e,0x7f};
     const unsigned dps[]={0,0x101,0x1fff};
-    const unsigned stacks[]={2,0x1ed,0x1ffd};
+    const unsigned stacks[]={2,DEFAULT_STACK_S,0x1ffd};
     for(unsigned leaf=0;leaf<2;++leaf) for(unsigned fast=0;fast<2;++fast)
     for(unsigned mirror=0;mirror<2;++mirror) for(unsigned di=0;di<6;++di)
     for(unsigned dpi=0;dpi<3;++dpi) for(unsigned si=0;si<3;++si)
@@ -182,7 +181,7 @@ int main(void) {
         g_memsel=fast; deadline=0; cases+=check();
     }
     /* Both writers, both status gates, parent/child cutoffs and pointer edges. */
-    pb=CODE_BANK|0x80; db=0x7e; dp=0x101; stack_s=0x1ed; selector=0;
+    pb=CODE_BANK|0x80; db=0x7e; dp=0x101; stack_s=DEFAULT_STACK_S; selector=0;
     const unsigned ptrs[]={0,0xd0,0x7c60,0xffff,0x7c81,0x9999};
     for(unsigned path=0;path<6;++path) for(unsigned fast=0;fast<2;++fast)
     for(unsigned decimal=0;decimal<2;++decimal) for(unsigned cut=1;cut<=4000;++cut) {
@@ -197,12 +196,12 @@ int main(void) {
         stack_s=stacks_guard[i]; forced_pc=i?0xa25b:0xa1b5;
         skip_continuation=i==0; cases+=check();
     }
-    skip_continuation=0; forced_pc=0; stack_s=0x1ed; db=0x40; cases+=check();
+    skip_continuation=0; forced_pc=0; stack_s=DEFAULT_STACK_S; db=0x40; cases+=check();
     for(unsigned leaf=0;leaf<2;++leaf) {
         root_pc=leaf?0xa25b:0xa19f; db=0x7e;
-        cases+=entry_guard(0x2000,0x1ed,0);
+        cases+=entry_guard(0x2000,DEFAULT_STACK_S,0);
         cases+=entry_guard(0,0x1ffe,0);
-        cases+=entry_guard(0,0x1ed,1);
+        cases+=entry_guard(0,DEFAULT_STACK_S,1);
     }
     printf("Record writers: %u state/write-order/clock/continuation cases passed\n",cases);
     return 0;

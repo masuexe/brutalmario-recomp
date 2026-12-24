@@ -19,11 +19,10 @@ static uint8_t FixtureRead(uint8_t bank,uint16_t addr) {
 }
 #include "aot_bus_test_support.h"
 RecompReturn Probe_M1X1(CpuState *cpu);
-static unsigned low,high,index_x,dp,db,pb,flags,stack_s=0x1ed;
+static unsigned low,high,index_x,dp,db,pb,flags,stack_s=DEFAULT_STACK_S;
 static unsigned kind,initial_bits,player,slot,mask_salt;
 static unsigned guard_pc;
 static int skip_continuation;
-static unsigned stop_pc=0x9234;
 static uint32_t interpret(uint32_t pc) {
     Interp816 in = BeginInterpreter(pc, false);
     unsigned steps=0;
@@ -53,7 +52,7 @@ static void initialize(void) {
     seed((db<<16)|(0x1f19+slot),0x178+(kind==2),2);
     seed((db<<16)|(0x1f17+slot),0x128+(kind==3),2);
     for(unsigned i=0;i<10;++i) seed((db<<16)|(0xa106+i),mask_bytes[i]^mask_salt,1);
-    ram[(stack_s+1)&65535]=0x33; ram[(stack_s+2)&65535]=0x92;
+    SeedReturnFrame(stack_s);
     ResetBusTracking();
 }
 static void compare(const BusSnapshot *snapshot) {
@@ -86,7 +85,7 @@ static unsigned check(void) {
     deadline=cutoff; guard_pc=guard; initialize(); RecompReturn result=Probe_M1X1(&g_cpu);
     compare(&expected);
     assert(result==(yielded?(RecompReturn)RECOMP_RETURN_LLE_UNWIND_BASE:RECOMP_RETURN_NORMAL));
-    assert((!yielded && (pc&65535)==0x9234) || yielded==pc);
+    assert((!yielded && (pc&65535)==FIXTURE_RETURN_PC) || yielded==pc);
     if(yielded && !skip_continuation) {
         assert(has_continuation);
         deadline=0; guard_pc=0; interpret(yielded);
@@ -95,7 +94,7 @@ static unsigned check(void) {
     guard_pc=guard;
     /* Independent binary result checks supplement the interpreter oracle. */
 #ifndef RELOCATED_FIXTURE
-    if(!skip_continuation && dp==0 && stack_s==0x1ed && db==0x7e &&
+    if(!skip_continuation && dp==0 && stack_s==DEFAULT_STACK_S && db==0x7e &&
        !player && !slot) {
         int hit=-1;
         for(int i=9;i>=0;--i) {
@@ -143,7 +142,7 @@ int main(void) {
     }
     const unsigned dbs[]={0,0x80,0x15,0x95,0x7e,0x7f};
     const unsigned dps[]={0,0x101,0x1ff6};
-    const unsigned stacks[]={1,0x1ed,0x1ffd};
+    const unsigned stacks[]={1,DEFAULT_STACK_S,0x1ffd};
     for(unsigned fast=0;fast<2;++fast) for(unsigned mirror=0;mirror<2;++mirror)
     for(unsigned di=0;di<6;++di) for(unsigned dpi=0;dpi<3;++dpi)
     for(unsigned si=0;si<3;++si) for(unsigned state=0;state<4;++state) {
@@ -157,7 +156,7 @@ int main(void) {
     /* All four sentinel outcomes, ordinary matches and complete no-match. */
     const unsigned values[]={0x31,0x30,0xfe,0x35,0x37,0,0,0,0};
     const unsigned kinds[]={0,0,1,1,1,0,1,2,3};
-    pb=CODE_BANK|0x80; db=0x7e; dp=0x101; stack_s=0x1ed;
+    pb=CODE_BANK|0x80; db=0x7e; dp=0x101; stack_s=DEFAULT_STACK_S;
     for(unsigned fast=0;fast<2;++fast) for(unsigned decimal=0;decimal<2;++decimal)
     for(unsigned vi=0;vi<9;++vi) for(unsigned cut=1;cut<=3500;++cut) {
         low=0x101; high=0xaa00|values[vi]; kind=kinds[vi]; initial_bits=0x55;
@@ -174,10 +173,10 @@ int main(void) {
     player=0; slot=0xe6; guard_pc=0xa14a; cases+=check();
     slot=0; stack_s=0; kind=1; guard_pc=0xa12e; cases+=check();
     kind=0; guard_pc=0xa12e; cases+=check();
-    stack_s=0x1ed; guard_pc=0;
-    entry_guard(0x1ff7,0x1ed,0); ++cases;
+    stack_s=DEFAULT_STACK_S; guard_pc=0;
+    entry_guard(0x1ff7,DEFAULT_STACK_S,0); ++cases;
     entry_guard(0x101,0x1ffe,0); ++cases;
-    entry_guard(0x101,0x1ed,1); ++cases;
+    entry_guard(0x101,DEFAULT_STACK_S,1); ++cases;
 #endif
     const uint8_t *cmp = &code[0xa14d - CODE_PC];
     assert(cmp[0] == 0xcf);
