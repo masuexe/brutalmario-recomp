@@ -67,11 +67,8 @@ static uint32_t interpret(uint32_t pc) {
     while(in.pc!=stop_pc && !(forced_pc && in.pc==forced_pc) &&
           !(deadline && g_cpu.master_cycles>=deadline)) {
         if(unsafe_next(&in)) break;
-        assert(++steps<160); transfers=0; bus_master=0;
-        int cycles=interp816_runOpcode(&in); assert((unsigned)cycles>=transfers);
-        g_cpu.cycles+=cycles; g_cpu.master_cycles+=bus_master+6*(cycles-transfers);
-        snes_refresh_charge(); g_cpu.coprocessor_master_cycles=g_cpu.master_cycles;
-        snes_sync_master_clock(g_snes,g_cpu.master_cycles);
+        assert(++steps<160);
+        StepInterpreter(&in);
     }
     g_cpu.A=in.a; g_cpu.X=in.x; g_cpu.Y=in.y; g_cpu.S=in.sp;
     g_cpu.P=interp816_getFlags(&in); cpu_p_to_mirrors(&g_cpu);

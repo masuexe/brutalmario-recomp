@@ -109,6 +109,22 @@ void snes_refresh_charge(void) {
     }
 }
 void snes_sync_master_clock(Snes *s, uint64_t master) { (void)s; last_sync = master; }
+
+#ifdef NESTED_CALL_FIXTURE
+static void StepInterpreter(Interp816 *in) {
+    transfers = 0;
+    bus_master = 0;
+    int cycles = interp816_runOpcode(in);
+    assert((unsigned)cycles >= transfers);
+    g_cpu.cycles += cycles;
+    /* Bus callbacks count clocks by address. Add six clocks per internal cycle. */
+    g_cpu.master_cycles += bus_master + 6 * (cycles - transfers);
+    snes_refresh_charge();
+    g_cpu.coprocessor_master_cycles = g_cpu.master_cycles;
+    snes_sync_master_clock(g_snes, g_cpu.master_cycles);
+}
+#endif
+
 void WatchdogCheck(void) { snes_refresh_charge(); }
 void RecompStackPush(const char *name) { (void)name; ++g_recomp_stack_top; }
 void RecompStackPop(void) { assert(g_recomp_stack_top > 0); --g_recomp_stack_top; }
