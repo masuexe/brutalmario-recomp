@@ -403,6 +403,7 @@ class _TimingProbes(unittest.TestCase):
         result = self.compile_and_run(name, harness, *sources, **options)
         self.assert_exit_code(result)
         print(result.stdout, end='')
+        return result
 
     def check_leaf_timing(self, name, harness, *, fixture=None, code=None, defines=()):
         """Generate one C source for a timing harness shared by one or more fixtures."""
@@ -446,7 +447,7 @@ class _TimingProbes(unittest.TestCase):
             fixture_array('table_bytes', table))
         sources = self.call_chain_sources(
             (sprite, 'Sprite'), ('caller', 'Caller'), ('coordinate', 'Callee'), prefix='sprite_')
-        self.check_timing('sprite', 'aot_sprite_timing_test.c', *sources)
+        return self.check_timing('sprite', 'aot_sprite_timing_test.c', *sources)
 
     def buffer_flags_probe(self, compare_address):
         validate_buffer_address('flags compare address', compare_address, (0x049082, 0x001fff, 0x7effff, 0x7efffe))
@@ -771,10 +772,14 @@ class AotBusTimingTests(_GeneratorProbes):
         self.check_probe('copy_mmio')
 
     def test_sprite_loop_nested_calls_stack_and_deadlines(self):
-        self.sprite_probe(saved_y=False)
+        result = self.sprite_probe(saved_y=False)
+        self.assertEqual(result.stdout, 'Indexed sprite loop (reset Y): 138536 '
+                         'state/write-order/clock/continuation cases passed\n')
 
     def test_sprite_saved_y_loop_and_wrapping_destinations(self):
-        self.sprite_probe(saved_y=True)
+        result = self.sprite_probe(saved_y=True)
+        self.assertEqual(result.stdout, 'Indexed sprite loop (saved Y): 498557 '
+                         'state/write-order/clock/continuation cases passed\n')
 
     def test_records_word_stores_decimal_pointers_nested_calls_and_deadlines(self):
         rom = self.require_rom('record masks')
