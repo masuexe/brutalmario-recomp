@@ -771,15 +771,16 @@ class AotBusTimingTests(_GeneratorProbes):
     def test_mmio_store_yields_before_effects(self):
         self.check_probe('copy_mmio')
 
+    def assert_timing_summary(self, result, label, cases):
+        self.assertEqual(result.stdout, f'{label}: {cases} state/write-order/clock/continuation cases passed\n')
+
     def test_sprite_loop_nested_calls_stack_and_deadlines(self):
         result = self.sprite_probe(saved_y=False)
-        self.assertEqual(result.stdout, 'Indexed sprite loop (reset Y): 138536 '
-                         'state/write-order/clock/continuation cases passed\n')
+        self.assert_timing_summary(result, 'Indexed sprite loop (reset Y)', 138536)
 
     def test_sprite_saved_y_loop_and_wrapping_destinations(self):
         result = self.sprite_probe(saved_y=True)
-        self.assertEqual(result.stdout, 'Indexed sprite loop (saved Y): 498557 '
-                         'state/write-order/clock/continuation cases passed\n')
+        self.assert_timing_summary(result, 'Indexed sprite loop (saved Y)', 498557)
 
     def test_records_word_stores_decimal_pointers_nested_calls_and_deadlines(self):
         rom = self.require_rom('record masks')
@@ -793,7 +794,8 @@ class AotBusTimingTests(_GeneratorProbes):
             fixture_array('mask_bytes', lorom_table(rom, 0x15, 0xa197, 8)))
         sources = self.call_chain_sources(
             ('records_caller', 'Caller'), ('records_leaf', 'Callee'), prefix='records_')
-        self.check_timing('records', 'aot_records_timing_test.c', *sources)
+        result = self.check_timing('records', 'aot_records_timing_test.c', *sources)
+        self.assert_timing_summary(result, 'Record writers', 424913)
 
     def test_buffer_flags_lookup_predicate_masks_and_deadlines(self):
         self.buffer_flags_probe(0x049082)
