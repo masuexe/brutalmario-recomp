@@ -79,8 +79,6 @@ class Fixture(NamedTuple):
         return self.with_instruction_replaced(pattern, pattern[:1] + operand).code
 
 
-FRAME_PHASE_TABLE_OFFSET = lorom_offset(0x15, 0xa045)
-
 COPY_FIXTURE = Fixture(0x0d, 0xa6ba, bytes.fromhex(
     'a5 04 85 6b 85 6e a5 05 85 6c 85 6f ad 28 19 8d a1 1b 60'))
 
@@ -450,7 +448,7 @@ class _TimingProbes(unittest.TestCase):
     def helper_probe(self, fixture, max_dp):
         spec = self.checked_fixture(fixture)
         if self.rom is not None:
-            table = self.rom[FRAME_PHASE_TABLE_OFFSET:FRAME_PHASE_TABLE_OFFSET + 256]
+            table = lorom_table(self.rom, 0x15, 0xa045, 256)
             if fixture == 'frame_phase' and len(table) != 256:
                 raise ValueError(f'demo-1-1.sfc frame phase table at $15:A045: expected 256 bytes, got {len(table)}')
         elif fixture == 'frame_phase':
@@ -547,10 +545,11 @@ class ProbeInputTests(_TimingProbes):
 
     def test_frame_phase_rejects_truncated_table_before_writing(self):
         spec = FIXTURES['frame_phase']
+        table_offset = 0xaa045  # Keep the expected file position independent of lorom_offset().
         for size in (23, 255):
-            rom = bytearray(FRAME_PHASE_TABLE_OFFSET + size)
+            rom = bytearray(table_offset + size)
             rom[spec.offset:spec.offset + len(spec.code)] = spec.code
-            message = f'expected 256 bytes, got {size}'
+            message = f'frame phase table at $15:A045: expected 256 bytes, got {size}'
             with self.subTest(size=size), self.assert_rom_rejected_before_output(rom, message):
                 self.helper_probe('frame_phase', max_dp=0x13)
 
