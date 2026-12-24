@@ -405,7 +405,8 @@ class _TimingProbes(unittest.TestCase):
         code = rom[spec.offset:caller.offset + len(caller.code)]
         table = rom[lorom_offset(spec.bank, table_base):spec.offset]
         (self.path / 'sprite_fixture.h').write_text(
-            f'#define CODE_PC {spec.pc}\n#define TABLE_BASE {table_base}\n'
+            fixture_address_defines(spec) +
+            f'#define TABLE_BASE {table_base}\n'
             f'#define LOOP_COUNT {26 if saved_y else 32}\n#define SAVED_Y {int(saved_y)}\n' +
             fixture_array('code', code) +
             fixture_array('table_bytes', table))
