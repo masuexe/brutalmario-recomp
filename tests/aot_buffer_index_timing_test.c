@@ -160,6 +160,9 @@ int main(void) {
     entry_guard(0x101,0x1ffe,0); ++cases;
     entry_guard(0x101,0x1ed,1); ++cases;
 #endif
-    printf("Buffer index: %u state/write-order/clock/continuation cases passed\n",cases);
+    const uint8_t *lda = &code[0xa32d - CODE_PC];
+    assert(lda[0] == 0xbd);
+    printf("Buffer index $%02X%02X: %u state/write-order/clock/continuation cases passed\n",
+           lda[2], lda[1], cases);
     return 0;
 }

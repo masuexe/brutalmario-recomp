@@ -463,7 +463,7 @@ class _TimingProbes(unittest.TestCase):
             fixture_array('code', code) +
             fixture_array('table_bytes', lorom_table(rom, 0x04, 0x9078, 14)) +
             fixture_array('mask_bytes', lorom_table(rom, 0x15, 0xa106, 10)))
-        self.check_leaf_timing('buffer_flags', 'aot_buffer_flags_timing_test.c', code=code)
+        return self.check_leaf_timing('buffer_flags', 'aot_buffer_flags_timing_test.c', code=code)
 
     def buffer_read_probe(self, table_base):
         validate_buffer_address('read table base', table_base, (0x7ec800, 0x001ffe, 0x7efffe))
@@ -474,7 +474,7 @@ class _TimingProbes(unittest.TestCase):
             f'#define TABLE_BASE {table_base}\n' +
             ('#define RELOCATED_FIXTURE 1\n' if code != spec.code else '') +
             fixture_array('code', code))
-        self.check_leaf_timing('buffer_read', 'aot_buffer_read_timing_test.c', code=code)
+        return self.check_leaf_timing('buffer_read', 'aot_buffer_read_timing_test.c', code=code)
 
     def buffer_index_probe(self, operand):
         validate_buffer_address('index operand', operand, (0x1f11, 0xffff))
@@ -485,7 +485,7 @@ class _TimingProbes(unittest.TestCase):
             f'#define TABLE_OPERAND {operand}\n' +
             ('#define BANK_WRAP_FIXTURE 1\n' if operand == 0xffff else '') +
             fixture_array('code', code))
-        self.check_leaf_timing('buffer_index', 'aot_buffer_index_timing_test.c', code=code)
+        return self.check_leaf_timing('buffer_index', 'aot_buffer_index_timing_test.c', code=code)
 
     def helper_probe(self, fixture):
         spec = self.checked_fixture(fixture)
@@ -798,31 +798,40 @@ class AotBusTimingTests(_GeneratorProbes):
         self.assert_timing_summary(result, 'Record writers', 424913)
 
     def test_buffer_flags_lookup_predicate_masks_and_deadlines(self):
-        self.buffer_flags_probe(0x049082)
+        result = self.buffer_flags_probe(0x049082)
+        self.assert_timing_summary(result, 'Buffer flags $049082', 519995)
 
     def test_buffer_flags_long_compare_hardware_guard(self):
-        self.buffer_flags_probe(0x001fff)
+        result = self.buffer_flags_probe(0x001fff)
+        self.assert_timing_summary(result, 'Buffer flags $001FFF', 1)
 
     def test_buffer_flags_long_compare_bank_endpoint_guard(self):
-        self.buffer_flags_probe(0x7effff)
+        result = self.buffer_flags_probe(0x7effff)
+        self.assert_timing_summary(result, 'Buffer flags $7EFFFF', 1)
 
     def test_buffer_flags_long_compare_last_safe_word(self):
-        self.buffer_flags_probe(0x7efffe)
+        result = self.buffer_flags_probe(0x7efffe)
+        self.assert_timing_summary(result, 'Buffer flags $7EFFFE', 1)
 
     def test_buffer_read_width_stack_predicate_and_deadlines(self):
-        self.buffer_read_probe(0x7ec800)
+        result = self.buffer_read_probe(0x7ec800)
+        self.assert_timing_summary(result, 'Buffer read $7EC800', 740965)
 
     def test_buffer_read_hardware_boundary_yields_with_saved_x(self):
-        self.buffer_read_probe(0x001ffe)
+        result = self.buffer_read_probe(0x001ffe)
+        self.assert_timing_summary(result, 'Buffer read $001FFE', 4)
 
     def test_buffer_read_bank_endpoint_yields_with_saved_x(self):
-        self.buffer_read_probe(0x7efffe)
+        result = self.buffer_read_probe(0x7efffe)
+        self.assert_timing_summary(result, 'Buffer read $7EFFFE', 4)
 
     def test_buffer_index_words_flags_and_deadlines(self):
-        self.buffer_index_probe(0x1f11)
+        result = self.buffer_index_probe(0x1f11)
+        self.assert_timing_summary(result, 'Buffer index $1F11', 291524)
 
     def test_buffer_index_bank_endpoint_yields_before_word_read(self):
-        self.buffer_index_probe(0xffff)
+        result = self.buffer_index_probe(0xffff)
+        self.assert_timing_summary(result, 'Buffer index $FFFF', 1)
 
     def test_restore_pointer_bytes_flags_and_deadlines(self):
         result = self.helper_probe('restore_pointer')
