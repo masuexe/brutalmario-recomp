@@ -73,7 +73,7 @@ static void initialize(void) {
     ram[base+0x1a+current_y]=current_b&255;
     ram[base+0x1b+current_y]=current_b>>8;
     SeedReturnFrame(DEFAULT_STACK_S);
-    yielded=0; last_sync=0; refreshed=0; g_recomp_stack_top=0;
+    ResetBusTracking();
 }
 static void compare(const CpuState *expected,const uint8_t *expected_ram) {
     cpu_mirrors_to_p(&g_cpu);

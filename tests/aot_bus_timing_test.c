@@ -21,7 +21,7 @@ static void initialize(unsigned pointer, unsigned dp, unsigned pb, unsigned flag
     FinishCpuSetup(CPU_P_M | flags);
     ram[dp+0x8a]=pointer; ram[dp+0x8b]=pointer>>8; ram[dp+0x8c]=pointer>>16;
     SeedReturnFrame(DEFAULT_STACK_S);
-    yielded=0; last_sync=0; refreshed=0; g_recomp_stack_top=0;
+    ResetBusTracking();
 }
 static uint32_t interpret(uint32_t pc) {
     Interp816 in = {0};

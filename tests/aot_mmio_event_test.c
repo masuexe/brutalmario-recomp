@@ -85,7 +85,7 @@ static void initialize(unsigned pb,unsigned db,uint64_t origin) {
 #ifdef PALETTE_LOOP_FIXTURE
     FixtureInitialize(db);
 #endif
-    yielded=0; last_sync=0; refreshed=0; g_recomp_stack_top=0;
+    ResetBusTracking();
 }
 static void compare_state(CpuState expected, const uint8_t *expected_ram) {
     cpu_mirrors_to_p(&g_cpu);

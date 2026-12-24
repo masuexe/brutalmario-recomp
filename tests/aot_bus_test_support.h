@@ -15,6 +15,14 @@ static uint64_t bus_master;
 
 enum { DEFAULT_STACK_S = 0x1ed, FIXTURE_RETURN_PC = 0x9234 };
 
+#ifdef NESTED_CALL_FIXTURE
+static uint16_t stop_pc = FIXTURE_RETURN_PC;
+static int unwind_parents;
+typedef struct { uint32_t address; uint8_t value; } Write;
+static Write writes[BUS_WRITE_CAPACITY];
+static unsigned write_count;
+#endif
+
 static void FinishCpuSetup(uint8_t status) {
     g_cpu.P = status;
     cpu_p_to_mirrors(&g_cpu);
@@ -29,22 +37,18 @@ static void SeedReturnFrame(uint16_t stack_s) {
     ram[(uint16_t)(stack_s + 2)] = (uint8_t)(saved_pc >> 8);
 }
 
-#ifdef NESTED_CALL_FIXTURE
-static uint16_t stop_pc = FIXTURE_RETURN_PC;
-static int unwind_parents;
-typedef struct { uint32_t address; uint8_t value; } Write;
-static Write writes[BUS_WRITE_CAPACITY];
-static unsigned write_count;
-
 static void ResetBusTracking(void) {
     yielded = 0;
     last_sync = 0;
     refreshed = 0;
     g_recomp_stack_top = 0;
+#ifdef NESTED_CALL_FIXTURE
     write_count = 0;
     unwind_parents = 0;
+#endif
 }
 
+#ifdef NESTED_CALL_FIXTURE
 /* Keep snapshots in static storage because each owns a full WRAM image. */
 typedef struct {
     CpuState cpu;
