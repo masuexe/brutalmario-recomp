@@ -404,10 +404,28 @@ class AotBusTimingTests(unittest.TestCase):
             emit.assert_not_called()
 
     def test_changed_or_truncated_rom_instructions_are_rejected(self):
-        for data in (CODE[:-1], CODE[:-1] + bytes([CODE[-1] ^ 1])):
-            with self.subTest(size=len(data)), patch.object(type(self), 'rom', bytes(0x3983) + data):
-                with self.assertRaisesRegex(ValueError, '00:B983 .*0x3983'):
-                    self.checked_fixture('pointer')
+        copy_source = (COPY_FIXTURE.code, '0D:A6BA', 0x6a6ba)
+        sources = {
+            'pointer': (CODE, '00:B983', 0x3983),
+            'indexed': (INDEXED_CODE, '04:F87C', 0x2787c),
+            'clear': (FIXTURES['clear'].code, '16:9F2B', 0xb1f2b),
+            'copy': copy_source,
+            'copy_mmio': copy_source,
+        }
+        self.assertEqual(sources.keys(), PROBE_HARNESSES.keys())
+        for probe, (code, address, offset) in sources.items():
+            message = f'code mismatch at ${address} (offset {offset:#x})'
+            cases = {'truncated': code[:-1], 'changed': code[:-1] + bytes([code[-1] ^ 1])}
+            if probe == 'copy_mmio':
+                cases['relocated'] = FIXTURES['copy_mmio'].code
+            for reason, data in cases.items():
+                with (
+                    self.subTest(probe=probe, reason=reason),
+                    patch.object(type(self), 'rom', bytes(offset) + data),
+                    patch.object(self, 'build_run', side_effect=AssertionError('unexpected probe build')),
+                    self.assertRaisesRegex(ValueError, re.escape(message)),
+                ):
+                    self.check_probe(probe)
 
     def test_register_memory_clock_and_deadline_equivalence(self):
         self.check_probe('pointer')
@@ -433,17 +451,6 @@ class AotBusTimingTests(unittest.TestCase):
 
     def test_mmio_store_yields_before_effects(self):
         self.check_probe('copy_mmio')
-
-    def test_copy_mmio_rejects_relocated_or_truncated_rom_before_build(self):
-        original = FIXTURES['copy']
-        for code in (FIXTURES['copy_mmio'].code, original.code[:-1]):
-            with (
-                self.subTest(size=len(code)),
-                patch.object(type(self), 'rom', bytes(original.offset) + code),
-                patch.object(self, 'build_run', side_effect=AssertionError('unexpected probe build')),
-                self.assertRaisesRegex(ValueError, 'code mismatch at .*0D:A6BA'),
-            ):
-                self.check_probe('copy_mmio')
 
     def test_sprite_loop_nested_calls_stack_and_deadlines(self):
         self.sprite_probe(False)
