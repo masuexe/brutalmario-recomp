@@ -14,8 +14,10 @@ parity only for the sampled scene.
 import argparse
 import json
 import subprocess
-import sys
 from pathlib import Path
+
+from recipe_checks import require, write_report
+from survey_capture import capture, capture_dir, fresh_name, sample_bytes, verify_capture
 
 ROOT = Path(__file__).resolve().parents[1]
 PROBE_DIR = ROOT / 'local/probes/demo11-course-survey'
@@ -26,12 +28,13 @@ def load(path):
 
 
 def scene(directory, tag):
-    wram = (directory / (tag + '.wram.bin')).read_bytes()
+    wram = sample_bytes(directory, tag, 'wram.bin')
     info = load(directory / (tag + '.info.json'))
-    framebuffer = (directory / (tag + '.fb.bgrx')).read_bytes()
+    framebuffer = sample_bytes(directory, tag, 'fb.bgrx')
     return {
         'frame': info['frame'],
         'mode': wram[0x100],
+        'translevel': wram[0x13bf],
         'level': int.from_bytes(wram[0x10B:0x10D], 'little'),
         'player_x': int.from_bytes(wram[0x94:0x96], 'little'),
         'player_y': int.from_bytes(wram[0x96:0x98], 'little'),
@@ -56,9 +59,7 @@ def compare(left, right):
     width, height = 256, 224
     expected = width * height * 4
     left_fb, right_fb = left['framebuffer'], right['framebuffer']
-    if len(left_fb) != expected or len(right_fb) != expected:
-        result['framebuffer'] = 'size mismatch'
-        return result
+    require(len(left_fb) == len(right_fb) == expected, 'unexpected framebuffer size')
     exact = 0
     small = 0
     mid = 0
@@ -106,6 +107,21 @@ def classify(tag, rows):
     return mismatches
 
 
+def world_capture(host, target, script, name, force):
+    directory = capture_dir(name)
+    if directory.exists() and not force:
+        try:
+            verify_capture(directory, host, target, script)
+            for tag in ('entry240', 'entry600'):
+                scene(directory, tag)
+            return directory
+        except (OSError, KeyError, TypeError, ValueError) as error:
+            print(f'Preserving unusable {name} and retrying in a fresh directory: {error}')
+    if force or directory.exists() or directory.is_symlink():
+        name = fresh_name(name)
+    return capture(host, target, script, name)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--world', required=True)
@@ -134,48 +150,42 @@ def main():
             report['rooms'][room_hex] = {'status': 'no-script', 'translevel': translevel}
             continue
         captures = {}
-        for host in ('reference', 'native'):
-            capture_name = 'world-%s-%s-%s' % (args.world, translevel, host)
-            directory = ROOT / 'local/captures' / capture_name
-            info_path = directory / 'entry240.info.json'
-            ready = (directory / 'entry240.wram.bin').exists() and info_path.exists()                 and info_path.stat().st_size > 0
-            need = args.force or not ready
-            if need:
-                if directory.exists():
-                    import shutil
-                    shutil.rmtree(directory)
-                result = subprocess.run([sys.executable, str(ROOT / 'tools/m1.py'), host,
-                                         '--target', args.target, '--script', str(script),
-                                         '--capture', capture_name],
-                                        cwd=ROOT, capture_output=True, text=True, timeout=300)
-                if result.returncode != 0:
-                    captures[host] = None
-                    continue
-            captures[host] = directory
-        if captures.get('reference') is None or captures.get('native') is None:
-            report['rooms'][room_hex] = {'status': 'capture-failed', 'translevel': translevel}
+        try:
+            for host in ('reference', 'native'):
+                name = f'world-{args.world}-{translevel}-{host}'
+                captures[host] = world_capture(host, args.target, script, name, args.force)
+        except (OSError, KeyError, ValueError, TypeError, subprocess.SubprocessError) as error:
+            report['rooms'][room_hex] = {'status': 'capture-failed', 'translevel': translevel,
+                                         'error': str(error)}
             continue
         rows = {}
         try:
             for tag in ('entry240', 'entry600'):
                 left = scene(captures['reference'], tag)
                 right = scene(captures['native'], tag)
+                for state in (left, right):
+                    require(state['mode'] == 0x14, f'{tag} outside gameplay, mode {state["mode"]:02X}')
+                    require(state['translevel'] == int(translevel, 16),
+                            f'{tag} reached translevel {state["translevel"]:03X} instead of {translevel}')
                 rows[tag] = compare(left, right)
         except (OSError, ValueError, KeyError) as error:
-            report['rooms'][room_hex] = {'status': 'dump-missing', 'translevel': translevel,
+            report['rooms'][room_hex] = {'status': 'invalid-sample', 'translevel': translevel,
                                          'error': str(error)[:120]}
             continue
         mismatches = classify(translevel, rows)
         report['rooms'][room_hex] = {
             'status': 'divergence' if mismatches else 'parity',
             'translevel': translevel,
+            'captures': {host: path.name for host, path in captures.items()},
             'entry240': rows['entry240'],
             'entry600': rows['entry600'],
             'mismatches': mismatches,
         }
 
     output = ROOT / 'local/reports' / ('world-parity-%s.json' % args.world)
-    output.write_text(json.dumps(report, indent=2) + '\n')
+    if output.exists() or output.is_symlink():
+        output = output.with_name(fresh_name(output.stem) + '.json')
+    write_report(output, report)
     for room_hex, row in report['rooms'].items():
         if row['status'] == 'parity':
             print(' room', room_hex, 'parity', 'translevel', row['translevel'])

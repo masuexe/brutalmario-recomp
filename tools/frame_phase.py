@@ -8,22 +8,21 @@ large residual at every offset means a real rendering difference.
 """
 import argparse
 import json
-import subprocess
-import sys
+import re
 from pathlib import Path
+
+from prepare_rom import write_new_or_verify
+from recipe_checks import require, write_report
+from survey_capture import capture, fresh_name, sample_bytes
 
 ROOT = Path(__file__).resolve().parents[1]
 PROBE_DIR = ROOT / 'local/probes/demo11-course-survey'
 
 
-def load(path):
-    return json.loads(Path(path).read_text())
-
-
 def scene(directory, tag):
-    wram = (directory / (tag + '.wram.bin')).read_bytes()
-    framebuffer = (directory / (tag + '.fb.bgrx')).read_bytes()
-    return {'mode': wram[0x100],
+    wram = sample_bytes(directory, tag, 'wram.bin')
+    framebuffer = sample_bytes(directory, tag, 'fb.bgrx')
+    return {'mode': wram[0x100], 'translevel': wram[0x13bf],
             'player': (int.from_bytes(wram[0x94:0x96], 'little'),
                        int.from_bytes(wram[0x96:0x98], 'little')),
             'framebuffer': framebuffer}
@@ -31,33 +30,19 @@ def scene(directory, tag):
 
 def rgb5_difference(left, right, width=256, height=224):
     expected = width * height * 4
-    if len(left) != expected or len(right) != expected:
-        return expected
+    require(len(left) == len(right) == expected, 'unexpected framebuffer size')
     return sum(any(left[i + k] >> 3 != right[i + k] >> 3 for k in range(3))
                for i in range(0, expected, 4))
 
 
 def dense_script(translevel, frames, step):
     source = (PROBE_DIR / ('course-%s.script' % translevel)).read_text()
-    head = source.split('dump entry240')[0]
+    head, marker, _ = source.partition('dump entry240')
+    require(marker, 'source script has no entry240 dump')
     body = head
     for index in range(frames):
         body += 'wait %d\ndump d%02d\n' % (step, index)
     return body + 'quit\n'
-
-
-def capture(host, target, script_path, name):
-    directory = ROOT / 'local/captures' / name
-    if directory.exists():
-        import shutil
-        shutil.rmtree(directory)
-    result = subprocess.run([sys.executable, str(ROOT / 'tools/m1.py'), host,
-                             '--target', target, '--script', str(script_path),
-                             '--capture', name],
-                            cwd=ROOT, capture_output=True, text=True, timeout=300)
-    if result.returncode != 0:
-        raise SystemExit(host + ' capture failed: ' + result.stderr[-200:])
-    return directory
 
 
 def main():
@@ -68,16 +53,29 @@ def main():
     parser.add_argument('--step', type=int, default=20)
     args = parser.parse_args()
 
-    script_path = ROOT / 'local/probes' / ('phase-%s.script' % args.translevel)
-    script_path.write_text(dense_script(args.translevel, args.frames, args.step))
+    if not re.fullmatch(r'[0-9a-fA-F]{3}', args.translevel) or int(args.translevel, 16) > 255:
+        parser.error('use a three-digit translevel in 000-0FF')
+    if args.frames < 1 or args.step < 1:
+        parser.error('frames and step must be positive')
+    args.translevel = args.translevel.upper()
+    stem = fresh_name('phase-' + args.translevel)
+    script_path = ROOT / 'local/probes' / (stem + '.script')
+    write_new_or_verify(script_path, dense_script(args.translevel, args.frames, args.step).encode())
 
     captures = {}
     for host, suffix in (('reference', 'ref'), ('native', 'nat')):
-        name = 'phase-%s-%s' % (args.translevel, suffix)
+        name = f'{stem}-{suffix}'
         captures[host] = capture(host, args.target, script_path, name)
 
     reference = [scene(captures['reference'], 'd%02d' % index) for index in range(args.frames)]
     native = [scene(captures['native'], 'd%02d' % index) for index in range(args.frames)]
+
+    for host, states in (('reference', reference), ('native', native)):
+        require(any(state['mode'] == 0x14 for state in states), f'{host} never reached gameplay')
+        for state in states:
+            if state['mode'] in (0x12, 0x14):
+                require(state['translevel'] == int(args.translevel, 16),
+                        f'{host} reached a different translevel {state["translevel"]:03X}')
 
     matrix = []
     best = None
@@ -94,9 +92,6 @@ def main():
 
     def row_differences(left, right, width=256):
         rows = []
-        expected = width * 224 * 4
-        if len(left) != expected or len(right) != expected:
-            return [224]
         for y in range(224):
             changed = 0
             for i in range(y * width * 4, (y + 1) * width * 4, 4):
@@ -122,6 +117,9 @@ def main():
         verdict = 'rendering'
     result = {
         'translevel': args.translevel,
+        'target': args.target,
+        'script': str(script_path.relative_to(ROOT)),
+        'captures': {host: path.name for host, path in captures.items()},
         'frames': args.frames,
         'step': args.step,
         'best_residual_pixels': best[0],
@@ -133,8 +131,8 @@ def main():
         'matrix': matrix,
         'verdict': verdict,
     }
-    output = ROOT / 'local/reports' / ('phase-%s.json' % args.translevel)
-    output.write_text(json.dumps(result, indent=2) + '\n')
+    output = ROOT / 'local/reports' / (stem + '.json')
+    write_report(output, result)
     print(json.dumps({key: result[key] for key in
                       ('translevel', 'best_residual_pixels', 'offset', 'verdict',
                        'player_state_equal_at_same_index')}, indent=2))

@@ -28,6 +28,12 @@ Tool: `tools/survey_demo11_courses.py`. Report:
 `local/reports/demo11-course-survey.json`. Captures:
 `local/captures/d11-survey-<TTT>`.
 
+Use the same `--target`, `--host` and `--prefix` for `run` and `report`.
+The default host is `reference`. Use `--host native` for native builds.
+A retry reuses only completed captures with matching identities and full
+scripted WRAM sets. For incomplete or changed inputs, use a fresh prefix
+and a new `--report PATH`. Existing captures and differing reports are preserved.
+
 ## Reading the result
 
 | Mode | Meaning |
@@ -37,7 +43,8 @@ Tool: `tools/survey_demo11_courses.py`. Report:
 | other | Unexpected load state or failure |
 
 The sample also records the room number, the translevel echo, the player
-position and the remaining lives. Room and translevel can differ, because the
+position and the remaining lives. For modes `12` and `14`, a mismatched
+translevel echo at entry600 yields `wrong-translevel`. Room and translevel can differ, because the
 recipient maps translevels to rooms through its own table.
 
 ## Pilot result (translevels `001`-`008`)

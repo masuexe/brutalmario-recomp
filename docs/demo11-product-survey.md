@@ -28,15 +28,18 @@ run uses the native runtime with the product packs.
 - Captures: `local/captures/r12-survey-TTT`, 255 directories.
 - Report: `local/reports/demo11-course-survey-r12.json`.
 - Text table: `local/reports/demo11-course-survey-r12.txt`.
-- Reproduction:
+
+The archived JSON labels the host as `reference` because the old reporter
+hardcoded that field. Use the capture receipts to establish host identity.
+For a replay, choose a fresh prefix and a fresh report path. Use the same
+host, target and prefix for both steps after preparing the survey scripts.
 
 ```sh
-python3 tools/m1.py native --target demo11-native-product-r12 \
-  --script local/probes/demo11-course-survey/course-094.script \
-  --capture r12-survey-094
+python3 tools/survey_demo11_courses.py run --first 0x001 --last 0x0FF \
+  --target demo11-native-product-r12 --host native --prefix r12-recheck-
 python3 tools/survey_demo11_courses.py report --first 0x001 --last 0x0FF \
-  --target demo11-native-product-r12 --prefix r12-survey- \
-  --report local/reports/demo11-course-survey-r12.json
+  --target demo11-native-product-r12 --host native --prefix r12-recheck- \
+  --report local/reports/demo11-course-survey-r12-recheck.json
 ```
 
 ## Comparison with the reference survey
