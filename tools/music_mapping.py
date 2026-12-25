@@ -12,7 +12,6 @@ Provides:
 """
 import argparse
 import json
-import re
 import sys
 from pathlib import Path
 
@@ -395,12 +394,15 @@ def verify_against_roms():
         target_id = int(target_id_str, 16)
         raw = d11[t + target_id * 3 : t + target_id * 3 + 3]
         addr = int.from_bytes(raw, "big")
-        assert addr != 0, f"Slot {target_id_str} in demo1-1 is empty!"
+        if not (addr != 0):
+            raise ValueError(f"Slot {target_id_str} in demo1-1 is empty!")
         off = lorom(addr)
         count = int.from_bytes(d11[off : off + 2], "little")
         dest = int.from_bytes(d11[off + 2 : off + 4], "little")
-        assert dest == 0x5400, f"Slot {target_id_str} dest is {dest:04X}, expected 5400!"
-        assert count > 64, f"Slot {target_id_str} count {count} is too small!"
+        if not (dest == 0x5400):
+            raise ValueError(f"Slot {target_id_str} dest is {dest:04X}, expected 5400!")
+        if not (count > 64):
+            raise ValueError(f"Slot {target_id_str} count {count} is too small!")
         verified_count += 1
 
     print(f"Verified {verified_count} demo 1-1 slots directly in ROM: all valid and upload to $5400.")

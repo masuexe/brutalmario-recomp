@@ -22,6 +22,7 @@ from pathlib import Path
 TOOLS_DIR = Path(__file__).resolve().parent
 ROOT = TOOLS_DIR.parent
 sys.path.insert(0, str(TOOLS_DIR))
+from recipe_checks import require, write_report  # noqa: E402
 from restore_star_world_1 import graphics_pointer, lorom, lz2, sha  # noqa: E402
 
 DEFAULT_OUTPUT = ROOT / "config/native-content/localization-audit-r49.json"
@@ -184,7 +185,7 @@ def decode_en_bytes(data: bytes) -> str:
 def read_ow_table(rom: bytes) -> tuple[int, list[bytes]]:
     """Read the 96 x 19-byte Overworld level name table pointed to by $03:BB56."""
     off = lorom(0x03BB56)
-    assert rom[off] == 0xBF, f"expected LDA long ($BF) at $03:BB56, got {rom[off]:02X}"
+    require(rom[off] == 0xBF, f"expected LDA long ($BF) at $03:BB56, got {rom[off]:02X}")
     base = rom[off + 1] | (rom[off + 2] << 8) | (rom[off + 3] << 16)
     f_base = lorom(base)
     return base, [rom[f_base + i * 19 : f_base + (i + 1) * 19] for i in range(96)]
@@ -193,7 +194,7 @@ def read_ow_table(rom: bytes) -> tuple[int, list[bytes]]:
 def read_msg_table(rom: bytes) -> tuple[int, list[tuple[int, bytes]]]:
     """Read the 144 SMW message boxes ($03:BE80 offsets + $03:BC0A 24-bit base)."""
     off = lorom(0x03BC0A)
-    assert rom[off] == 0xBF, f"expected LDA long ($BF) at $03:BC0A, got {rom[off]:02X}"
+    require(rom[off] == 0xBF, f"expected LDA long ($BF) at $03:BC0A, got {rom[off]:02X}")
     base = rom[off + 1] | (rom[off + 2] << 8) | (rom[off + 3] << 16)
     tbl = lorom(0x03BE80)
     out: list[tuple[int, bytes]] = []
@@ -212,9 +213,7 @@ def read_msg_table(rom: bytes) -> tuple[int, list[tuple[int, bytes]]]:
 def read_custom_room_msg_remap(rom: bytes) -> list[dict]:
     """Extract the $10:B6A6 custom room -> $13BF message level remap table."""
     hook_off = lorom(0x03BB90)
-    assert rom[hook_off : hook_off + 4] == bytes.fromhex("5ca6b610"), (
-        f"unexpected $03:BB90 bytes: {rom[hook_off:hook_off+4].hex()}"
-    )
+    require(rom[hook_off : hook_off + 4] == bytes.fromhex("5ca6b610"), f"unexpected $03:BB90 bytes: {rom[hook_off:hook_off+4].hex()}")
     lo_off = lorom(0x10B6DF)
     hi_off = lorom(0x10B6E3)
     lv_off = lorom(0x10B6E6)
@@ -257,7 +256,7 @@ def parse_room_sprites(rom: bytes, room: int) -> list[tuple[int, int]]:
 
 def diff_gfx_tiles(a: bytes, b: bytes) -> list[int]:
     """Return sorted tile indices (`0x00..0x7F`) whose 16B 2bpp data differs."""
-    assert len(a) == 2048 and len(b) == 2048
+    require(len(a) == 2048 and len(b) == 2048, 'glyph tables must be 2048 bytes')
     return [t for t in range(128) if a[t * 16 : (t + 1) * 16] != b[t * 16 : (t + 1) * 16]]
 
 
@@ -298,26 +297,24 @@ def build_en_tile_translator() -> dict:
 def load_demo7_en_ow_recipe(local_dir: Path) -> dict[int, dict]:
     """Load, validate, and optionally ROM-verify the pinned Demo 7 English OW name recipe."""
     cfg = json.loads(DEMO7_EN_OW_CFG_PATH.read_text())
-    assert cfg.get("schema") == 1, f"unexpected schema in {DEMO7_EN_OW_CFG_PATH}"
+    require(cfg.get("schema") == 1, f"unexpected schema in {DEMO7_EN_OW_CFG_PATH}")
     donor = cfg["donor"]
-    assert donor["headerless_sha256"] == DEMO7_EN_SHA
-    assert donor["ow_table_base"] == "$13E1D7"
+    require(donor["headerless_sha256"] == DEMO7_EN_SHA, 'Demo 7 English ROM differs')
+    require(donor["ow_table_base"] == "$13E1D7", 'Demo 7 overworld table moved')
 
     excluded = tuple(sorted(int(e["slot"]) for e in cfg["excluded_post_demo7_slots"]))
-    assert excluded == POST_DEMO7_JP_OW_SLOTS, (excluded, POST_DEMO7_JP_OW_SLOTS)
+    require(excluded == POST_DEMO7_JP_OW_SLOTS, (excluded, POST_DEMO7_JP_OW_SLOTS))
 
     by_slot: dict[int, dict] = {}
     for entry in cfg["slots"]:
         slot = int(entry["slot"])
-        assert slot not in by_slot, f"duplicate slot 0x{slot:02X}"
-        assert entry["slot_hex"] == f"0x{slot:02X}"
+        require(slot not in by_slot, f"duplicate slot 0x{slot:02X}")
+        require(entry["slot_hex"] == f"0x{slot:02X}", 'slot and slot_hex disagree')
         donor_bytes = bytes.fromhex(entry["donor_hex"])
         adapted_bytes = bytes.fromhex(entry["adapted_hex"])
-        assert len(donor_bytes) == 19 and len(adapted_bytes) == 19
+        require(len(donor_bytes) == 19 and len(adapted_bytes) == 19, 'overworld names must occupy 19 bytes')
         for b in adapted_bytes:
-            assert b < 0x80 and b in EN_GFX02A_CHARS, (
-                f"demo7-en adapted slot 0x{slot:02X} uses unsupported tile 0x{b:02X}"
-            )
+            require(b < 0x80 and b in EN_GFX02A_CHARS, f"demo7-en adapted slot 0x{slot:02X} uses unsupported tile 0x{b:02X}")
         by_slot[slot] = entry
 
     covered = (
@@ -327,16 +324,14 @@ def load_demo7_en_ow_recipe(local_dir: Path) -> dict[int, dict]:
         | set(POST_DEMO7_JP_OW_SLOTS)
         | set(by_slot.keys())
     )
-    assert len(by_slot) == 71, len(by_slot)
-    assert len(covered) == 96 and covered == set(range(96)), len(covered)
-    assert (
-        len(DEMO_1_1_EN_OW_SLOTS)
+    require(len(by_slot) == 71, len(by_slot))
+    require(len(covered) == 96 and covered == set(range(96)), len(covered))
+    require(len(DEMO_1_1_EN_OW_SLOTS)
         + len(DEMO_ONLY_1_EN_OW_SLOTS)
         + len(BLANK_OW_SLOTS)
         + len(POST_DEMO7_JP_OW_SLOTS)
         + len(by_slot)
-        == 96
-    )
+        == 96, 'overworld slot groups overlap')
 
     # Cross-check against extracted local ROM or archival .smc if present on disk.
     rom_candidates = [
@@ -349,14 +344,12 @@ def load_demo7_en_ow_recipe(local_dir: Path) -> dict[int, dict]:
             raw = cand.read_bytes()
             if len(raw) % 1024 == 512:
                 raw = raw[512:]
-            assert len(raw) == 4194304, (cand, len(raw))
-            assert sha(raw) == DEMO7_EN_SHA, (cand, sha(raw))
+            require(len(raw) == 4194304, (cand, len(raw)))
+            require(sha(raw) == DEMO7_EN_SHA, f"unexpected Demo 7 digest in {cand}")
             base, table = read_ow_table(raw)
-            assert base == 0x13E1D7, hex(base)
+            require(base == 0x13E1D7, hex(base))
             for slot, entry in by_slot.items():
-                assert table[slot].hex() == entry["donor_hex"], (
-                    f"demo7-en ROM mismatch at slot 0x{slot:02X}"
-                )
+                require(table[slot].hex() == entry["donor_hex"], f"demo7-en ROM mismatch at slot 0x{slot:02X}")
             break
 
     return by_slot
@@ -401,19 +394,19 @@ def assemble_bmlg_pack(audit: dict, boss_rom: bytes, r46_rom: bytes) -> bytes:
     ja_ow = b"".join(bytes.fromhex(e["hex"]) for e in audit["ja"]["ow_names"])
     en_ow = b"".join(bytes.fromhex(e["hex"]) for e in audit["en"]["ow_names"])
     ow_flags = bytes(e["needs_jp_font"] for e in audit["en"]["ow_names"])
-    assert len(ja_ow) == 96 * 19 and len(en_ow) == 96 * 19 and len(ow_flags) == 96
+    require(len(ja_ow) == 96 * 19 and len(en_ow) == 96 * 19 and len(ow_flags) == 96, 'overworld name table sizes differ')
 
     ja_ptrs, ja_blob = pack_messages([bytes.fromhex(e["hex"]) for e in audit["ja"]["messages"]])
     en_ptrs, en_blob = pack_messages([bytes.fromhex(e["hex"]) for e in audit["en"]["messages"]])
     msg_flags = bytes(e["needs_jp_font"] for e in audit["en"]["messages"])
-    assert len(ja_ptrs) == 144 and len(en_ptrs) == 144 and len(msg_flags) == 144
+    require(len(ja_ptrs) == 144 and len(en_ptrs) == 144 and len(msg_flags) == 144, 'message pointer table sizes differ')
 
     mazo_192 = bytes.fromhex(audit["mazo_messages"]["0x192"]["hex"])
     mazo_191 = bytes.fromhex(audit["mazo_messages"]["0x191"]["hex"])
-    assert len(mazo_192) == 70 and len(mazo_191) == 86
+    require(len(mazo_192) == 70 and len(mazo_191) == 86, 'Mazo message sizes differ')
 
     room_policy = bytes(e["persistent_jp_font"] for e in audit["rooms"])
-    assert len(room_policy) == 512
+    require(len(room_policy) == 512, 'room policy requires 512 entries')
 
     remap_entries = audit["custom_room_messages"]["entries"]
     remap_bytes = bytearray([len(remap_entries)])
@@ -454,7 +447,7 @@ def assemble_bmlg_pack(audit: dict, boss_rom: bytes, r46_rom: bytes) -> bytes:
     ja_title_off, c19 = place(ja_title_stripe)
 
     total_size = cursor
-    assert total_size <= 32768, f"BMLG pack exceeds 32 KiB LoROM bank: {total_size}"
+    require(total_size <= 32768, f"BMLG pack exceeds 32 KiB LoROM bank: {total_size}")
 
     header = struct.pack(
         "<4sHHI22H8x",
@@ -485,9 +478,9 @@ def assemble_bmlg_pack(audit: dict, boss_rom: bytes, r46_rom: bytes) -> bytes:
         ja_title_off,
         len(ja_title_stripe),
     )
-    assert len(header) == HEADER_SIZE
+    require(len(header) == HEADER_SIZE, 'BMLG header size differs')
     pack = header + c1 + c2 + c3 + c4 + c5 + c6 + c7 + c8 + c9 + c10 + c11 + c12 + c13 + c14 + c15 + c16 + c17 + c18 + c19
-    assert len(pack) == total_size
+    require(len(pack) == total_size, 'BMLG payload size differs')
     return pack
 
 
@@ -501,8 +494,8 @@ def generate_audit(local_dir: Path | None = None, include_demo7_en_ow: bool = Tr
         fpath = ldir / rel_path
         blob = fpath.read_bytes()
         actual_sha = sha(blob)
-        assert len(blob) == 4194304, f"{name} unexpected size {len(blob)}"
-        assert actual_sha == expected_sha, f"{name} sha mismatch: {actual_sha} != {expected_sha}"
+        require(len(blob) == 4194304, f"{name} unexpected size {len(blob)}")
+        require(actual_sha == expected_sha, f"{name} sha mismatch: {actual_sha} != {expected_sha}")
         roms[name] = blob
         rom_records[name] = {
             "relative_path": rel_path,
@@ -519,7 +512,7 @@ def generate_audit(local_dir: Path | None = None, include_demo7_en_ow: bool = Tr
         for gfx_id in (0x28, 0x29, 0x2A, 0x2B):
             ptr = graphics_pointer(rom, gfx_id)
             dec, comp = lz2(rom, ptr, 2048)
-            assert len(dec) == 2048
+            require(len(dec) == 2048, 'decoded GFX size differs')
             gfx_decoded[name][gfx_id] = dec
             entry[f"0x{gfx_id:02X}"] = {
                 "pointer": f"${ptr:06X}",
@@ -531,8 +524,8 @@ def generate_audit(local_dir: Path | None = None, include_demo7_en_ow: bool = Tr
         gfx_audit[name] = entry
 
     for name in ("cheap-demo", "ow", "mazo", "7hero", "boss", "demo-only-1", "demo-1-1", "r46"):
-        assert gfx_decoded[name][0x29] == gfx_decoded["boss"][0x29]
-        assert sha(gfx_decoded[name][0x29]) == GFX_029_SHA
+        require(gfx_decoded[name][0x29] == gfx_decoded["boss"][0x29], 'GFX 029 differs from Boss')
+        require(sha(gfx_decoded[name][0x29]) == GFX_029_SHA, 'GFX 029 digest differs')
 
     # Per-tile comparisons across demo6, demo7, boss, r46.
     tile_diffs = {}
@@ -550,12 +543,12 @@ def generate_audit(local_dir: Path | None = None, include_demo7_en_ow: bool = Tr
         if gfx_decoded["boss"][0x2A][t * 16 : (t + 1) * 16]
         == gfx_decoded["r46"][0x2A][t * 16 : (t + 1) * 16]
     ]
-    assert all(t in same_2a for t in range(0x22, 0x2C)), "digits 0x22..0x2B must match between boss and r46"
-    assert 0x1F in same_2a, "space 0x1F must match between boss and r46"
+    require(all(t in same_2a for t in range(0x22, 0x2C)), "digits 0x22..0x2B must match between boss and r46")
+    require(0x1F in same_2a, "space 0x1F must match between boss and r46")
 
     # Overworld level names across ROMs.
     ow_tables = {name: read_ow_table(rom) for name, rom in roms.items()}
-    assert ow_tables["r46"][1] == ow_tables["demo-1-1"][1]
+    require(ow_tables["r46"][1] == ow_tables["demo-1-1"][1], 'r46 overworld differs from Demo 1-1')
     demo7_en_by_slot = load_demo7_en_ow_recipe(ldir) if include_demo7_en_ow else {}
 
     ja_ow_names = []
@@ -593,16 +586,16 @@ def generate_audit(local_dir: Path | None = None, include_demo7_en_ow: bool = Tr
                 else "demo7-en (adapted)"
             )
             text = decode_en_bytes(en_raw).rstrip()
-            assert text == d7e_entry["text"], f"slot 0x{slot:02X}: {text!r} != {d7e_entry['text']!r}"
+            require(text == d7e_entry["text"], f"slot 0x{slot:02X}: {text!r} != {d7e_entry['text']!r}")
             needs_jp = 0
         elif slot in BLANK_OW_SLOTS:
             en_raw = d11_raw
-            assert en_raw == b"\x1f" * 19
+            require(en_raw == b"\x1f" * 19, 'expected blank overworld name')
             source = "demo-1-1"
             text = ""
             needs_jp = 0
         elif include_demo7_en_ow:
-            assert slot in POST_DEMO7_JP_OW_SLOTS, f"unclassified OW slot 0x{slot:02X}"
+            require(slot in POST_DEMO7_JP_OW_SLOTS, f"unclassified OW slot 0x{slot:02X}")
             en_raw = boss_raw
             source = "boss (post-demo7 JP fallback)"
             text = None
@@ -615,9 +608,7 @@ def generate_audit(local_dir: Path | None = None, include_demo7_en_ow: bool = Tr
 
         if needs_jp == 0:
             for b in en_raw:
-                assert b < 0x80 and b in EN_GFX02A_CHARS, (
-                    f"OW slot 0x{slot:02X} uses non-English tile 0x{b:02X}"
-                )
+                require(b < 0x80 and b in EN_GFX02A_CHARS, f"OW slot 0x{slot:02X} uses non-English tile 0x{b:02X}")
 
         en_ow_names.append(
             {
@@ -632,7 +623,7 @@ def generate_audit(local_dir: Path | None = None, include_demo7_en_ow: bool = Tr
 
     # Message boxes across ROMs.
     msg_tables = {name: read_msg_table(rom) for name, rom in roms.items()}
-    assert msg_tables["r46"][1] == msg_tables["demo-1-1"][1]
+    require(msg_tables["r46"][1] == msg_tables["demo-1-1"][1], 'r46 messages differ from Demo 1-1')
 
     ja_messages = []
     en_messages = []
@@ -691,8 +682,8 @@ def generate_audit(local_dir: Path | None = None, include_demo7_en_ow: bool = Tr
         addr = int(entry["source_address"], 16)
         size = entry["size"]
         raw = mazo_rom[lorom(addr) : lorom(addr) + size]
-        assert sha(raw) == entry["sha256"], f"mazo msg {entry['room']} sha mismatch"
-        assert raw[-1] == 0xFE
+        require(sha(raw) == entry["sha256"], f"mazo msg {entry['room']} sha mismatch")
+        require(raw[-1] == 0xFE, 'Mazo message terminator missing')
         mazo_msgs[f"0x{int(entry['room'], 16):03X}"] = {
             "room": f"0x{int(entry['room'], 16):03X}",
             "request": entry["request"],
@@ -757,7 +748,7 @@ def generate_audit(local_dir: Path | None = None, include_demo7_en_ow: bool = Tr
 
     # Audit Stripe images ($00:84D0..85BC covering $00:84F9 and $10:E207 Title stripe).
     boss_title_rats = lorom(0x10E1FF)
-    assert roms["boss"][boss_title_rats : boss_title_rats + 4] == b"STAR"
+    require(roms["boss"][boss_title_rats : boss_title_rats + 4] == b"STAR", 'Boss title block signature differs')
     sz = (roms["boss"][boss_title_rats + 4] | (roms["boss"][boss_title_rats + 5] << 8)) + 1
     boss_title_stripe = roms["boss"][lorom(0x10E207) : lorom(0x10E207) + sz]
 
@@ -769,7 +760,7 @@ def generate_audit(local_dir: Path | None = None, include_demo7_en_ow: bool = Tr
         pr = roms["r46"][o] | (roms["r46"][o + 1] << 8) | (roms["r46"][o + 2] << 16)
         if pb != pr:
             stripe_diffs_pre_credits.append((a, pb, pr))
-    assert not stripe_diffs_pre_credits, f"unexpected pre-credits stripe pointer diff: {stripe_diffs_pre_credits}"
+    require(not stripe_diffs_pre_credits, f"unexpected pre-credits stripe pointer diff: {stripe_diffs_pre_credits}")
 
     credits_ptr_diffs = 0
     for k in range(0x21, 0xC9, 3):
@@ -988,8 +979,7 @@ def main() -> None:
         include_demo7_en_ow=not args.legacy_r47,
     )
     out_path = Path(args.output)
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    out_path.write_text(json.dumps(audit, indent=2) + "\n")
+    write_report(out_path, audit)
     print(
         f"Wrote {out_path} (BMLG pack={audit['bmlg_pack']['total_size']} B, "
         f"sha256={audit['bmlg_pack']['sha256'][:16]})"

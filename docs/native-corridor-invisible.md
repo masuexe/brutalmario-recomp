@@ -1,5 +1,13 @@
 # Room 191 invisible graphics adaptation
 
+These are historical r5–r10 fixtures. Preparation verifies existing packs and
+recipes and refuses to replace different bytes. Use `--output PATH` for a fresh
+qualification report. Keep each original receipt, executed script and log with
+its dumps. The r8–r10 unchanged-room comparisons check the complete scripted
+dump set, including sizes. New r9 audio durations count sample frames across
+channels. Older stereo reports counted individual samples and doubled the
+duration. The signal levels and the archived reports are unchanged.
+
 > Correction: the user found that r5 also hid the rightmost question orb.
 > The SP4 suppression was incorrect. Use the r6 correction below; the r5
 > qualification did not test that the orb remained visible.
