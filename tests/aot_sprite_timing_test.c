@@ -49,30 +49,11 @@ static void initialize(void) {
     FinishNestedSetup(bank);
 }
 int main(void) {
-    unsigned cases=0;
-    const unsigned indices[]={0,1,0xef,0xf0,0xff};
-    const unsigned dbs[]={0,0x3f,0x80,0xbf,0x7e,0x7f,CODE_BANK,MIRROR_BANK};
-    const unsigned dps[]={0,0x101,0x1ff0};
-    const unsigned values[]={0,1,0x7fff,0x8000,0xffff,0x9999};
-    refresh_at=100;
-    for(unsigned fast=0;fast<2;++fast) for(unsigned mirror=0;mirror<2;++mirror)
-    for(unsigned di=0;di<8;++di) for(unsigned xi=0;xi<5;++xi)
-    for(unsigned yi=0;yi<5;++yi) for(unsigned decimal=0;decimal<2;++decimal)
-    for(unsigned dpi=0;dpi<3;++dpi) {
-        current_a=values[cases%6]; current_b=values[(cases/6)%6];
-        current_flags=0xc7|decimal*8;
-        current_pb=mirror?MIRROR_BANK:CODE_BANK; current_db=dbs[di]; current_dp=dps[dpi];
-        current_x=indices[xi]; current_y=indices[yi]; g_memsel=fast;
-        deadline=0; cases += CheckNestedCase(Sprite_M1X1);
-    }
-    current_pb=MIRROR_BANK; current_db=0; current_dp=0x101;
-    current_x=0xff; current_y=0xf0;
-    for(unsigned fast=0;fast<2;++fast) for(unsigned decimal=0;decimal<2;++decimal)
-    for(unsigned vi=0;vi<6;++vi) for(unsigned cut=1;cut<=18000;cut+=7) {
-        current_a=values[vi]; current_b=values[(vi+3)%6];
-        current_flags=0xc7|decimal*8; g_memsel=fast;
-        deadline=cut; cases += CheckNestedCase(Sprite_M1X1);
-    }
+    const unsigned banks[] = {0, 0x3f, 0x80, 0xbf, 0x7e, 0x7f, CODE_BANK, MIRROR_BANK};
+    refresh_at = 100;
+    unsigned cases = CheckNestedContexts(Sprite_M1X1, banks, countof(banks), 0x1ff0);
+    cases += CheckNestedDeadlines(Sprite_M1X1, 18000, 7);
+
     /* Force every candidate through output writes, including unaligned Y
        and wrapping Y for the append loop. Y arithmetic wraps at eight bits;
        absolute indexed store addresses still include the full operand. */
