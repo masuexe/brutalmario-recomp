@@ -14,7 +14,9 @@ Actions:
 import argparse
 from pathlib import Path
 
+from practice_script import FAST_STARTUP
 from prepare_rom import write_new_or_verify
+from restoration_targets import ACTIVE_PRODUCT
 from recipe_checks import write_report
 from survey_capture import capture_dir, run_survey, verify_capture
 
@@ -32,15 +34,22 @@ def node_tile_address(x, y):
     return 0xD400 + (y >> 4) * 16 + ((x >> 4) & 15) + (x >> 8) * 0x200
 
 
-def startup():
+def probe_dir(target):
+    return PROBE_DIR / target if target == ACTIVE_PRODUCT else PROBE_DIR
+
+
+def startup(target=TARGET):
+    if target == ACTIVE_PRODUCT:
+        # M1 adds turbo itself. Let the map settle after the four intro rooms.
+        return FAST_STARTUP.removeprefix('turbo on\n') + 'wait 60\n'
     return (ROOT / 'recomp/inputs/m1-route.script').read_text().split('dump map')[0]
 
 
-def script_for(translevel):
+def script_for(translevel, target=TARGET):
     coordinates = (NODE_X.to_bytes(2, 'little') + NODE_Y.to_bytes(2, 'little')) * 2
     tiles = ((NODE_X >> 4).to_bytes(2, 'little') + (NODE_Y >> 4).to_bytes(2, 'little')) * 2
     address = node_tile_address(NODE_X, NODE_Y)
-    return (startup() +
+    return (startup(target) +
             '# Survey: override the map 6 lower-left node level and enter it.\n'
             f'poke 1f11 {MAP:02x}{MAP:02x}\n'
             f'poke 1f17 {coordinates.hex()}\n'
@@ -53,15 +62,15 @@ def script_for(translevel):
             'quit\n')
 
 
-def prepare(first, last):
-    PROBE_DIR.mkdir(parents=True, exist_ok=True)
+def prepare(first, last, target=TARGET):
+    directory = probe_dir(target)
     total = 0
     for translevel in range(first, last + 1):
-        path = PROBE_DIR / f'course-{translevel:03X}.script'
-        content = script_for(translevel)
+        path = directory / f'course-{translevel:03X}.script'
+        content = script_for(translevel, target)
         write_new_or_verify(path, content.encode())
         total += 1
-    print(f'Prepared {total} scripts in {PROBE_DIR.relative_to(ROOT)}')
+    print(f'Prepared {total} scripts in {directory.relative_to(ROOT)}')
 
 
 def capture_name(prefix, translevel):
@@ -69,7 +78,7 @@ def capture_name(prefix, translevel):
 
 
 def run(first, last, target=TARGET, prefix=CAPTURE_PREFIX, host='reference'):
-    cases = ((level, PROBE_DIR / f'course-{level:03X}.script', capture_name(prefix, level))
+    cases = ((level, probe_dir(target) / f'course-{level:03X}.script', capture_name(prefix, level))
              for level in range(first, last + 1))
     return int(bool(run_survey(host, target, cases)))
 
@@ -98,7 +107,7 @@ def report(first, last, target=TARGET, prefix=CAPTURE_PREFIX, report_path=REPORT
         if not directory.exists():
             entry['result'] = 'missing'
         else:
-            script = PROBE_DIR / f'course-{translevel:03X}.script'
+            script = probe_dir(target) / f'course-{translevel:03X}.script'
             receipt = verify_capture(directory, host, target, script)
             entry['rom_sha256'] = receipt['rom_sha256']
             early = sample(directory, 'entry240')
@@ -136,7 +145,7 @@ def main():
     if not 0x000 <= args.first <= args.last <= 0x0FF:
         parser.error('the translevel range must stay within 0x000-0x0FF')
     if args.action == 'prepare':
-        prepare(args.first, args.last)
+        prepare(args.first, args.last, args.target)
     elif args.action == 'run':
         raise SystemExit(run(args.first, args.last, args.target, args.prefix, args.host))
     else:
