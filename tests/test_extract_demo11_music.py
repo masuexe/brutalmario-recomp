@@ -13,6 +13,49 @@ def silent(seconds, rate=music.REFERENCE_RATE):
     return array('h', [0]) * (int(seconds * rate) * 2)
 
 
+class OutputDirectoryTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+
+    def test_force_preserves_original_and_prior_retries(self):
+        path = self.root / 'nested' / 'run'
+        self.assertEqual(music.create_output_directory(path, False), path)
+        original = path / 'keep'
+        original.write_bytes(b'original')
+        with self.assertRaisesRegex(SystemExit, 'exists'):
+            music.create_output_directory(path, False)
+        retry = music.create_output_directory(path, True)
+        (retry / 'keep').write_bytes(b'retry')
+        again = music.create_output_directory(path, True)
+        self.assertEqual(len({path, retry, again}), 3)
+        self.assertEqual({retry.parent, again.parent}, {path.parent})
+        self.assertEqual(original.read_bytes(), b'original')
+        self.assertEqual((retry / 'keep').read_bytes(), b'retry')
+
+    def test_force_refuses_files_and_ambiguous_directories(self):
+        original = self.root / 'keep'
+        original.write_bytes(b'original')
+        for path in (original, Path('.'), self.root / '..', Path(self.root.anchor)):
+            with self.subTest(path=path), self.assertRaises(SystemExit):
+                music.create_output_directory(path, True)
+        self.assertEqual(original.read_bytes(), b'original')
+
+    def test_force_never_follows_a_live_or_dangling_link(self):
+        link = self.root / 'link'
+        target = self.root / 'previous'
+        link.symlink_to(target, target_is_directory=True)
+        with self.assertRaises(SystemExit):
+            music.create_output_directory(link, True)
+        target.mkdir()
+        (target / 'keep').write_bytes(b'original')
+        with self.assertRaises(SystemExit):
+            music.create_output_directory(link, True)
+        self.assertTrue(link.is_symlink())
+        self.assertEqual((target / 'keep').read_bytes(), b'original')
+
+
 class MusicTableTests(unittest.TestCase):
     def test_table_reader_returns_the_pinned_upload_block(self):
         rom = bytearray(0x90000)
