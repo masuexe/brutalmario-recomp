@@ -9,6 +9,37 @@ static void initialize(void);
 static uint32_t interpret(uint32_t pc);
 static void compare(const BusSnapshot *snapshot);
 
+static void InitializeBufferCpu(uint16_t stack, uint8_t widths) {
+    memset(ram, low ^ high, sizeof(ram));
+    memset(&g_cpu, 0, sizeof(g_cpu));
+    g_cpu.A = 0xab37;
+    g_cpu.X = index_x;
+    g_cpu.Y = 0x73;
+    g_cpu.S = stack;
+    g_cpu.D = dp;
+    g_cpu.DB = db;
+    g_cpu.PB = pb;
+    FinishCpuSetup(widths | flags);
+}
+
+static inline unsigned CheckBufferEntryGuards(RecompReturn (*probe)(CpuState *), uint16_t first_invalid_dp) {
+    const struct { uint16_t direct_page, stack; bool emulation; } entries[] = {
+        {first_invalid_dp, DEFAULT_STACK_S, false},
+        {0x101, 0x1ffe, false},
+        {0x101, DEFAULT_STACK_S, true},
+    };
+    const unsigned count = sizeof(entries) / sizeof(entries[0]);
+    for (unsigned i = 0; i < count; ++i) {
+        dp = entries[i].direct_page;
+        initialize();
+        /* Keep the seeded return frame in place when testing a rejected stack. */
+        g_cpu.S = entries[i].stack;
+        g_cpu.emulation = entries[i].emulation;
+        CHECK_ENTRY_GUARD(probe, (pb << 16) | CODE_PC);
+    }
+    return count;
+}
+
 static void CheckBufferAccumulatorFlagsAndClocks(const BusSnapshot *snapshot) {
     const CpuState *expected = &snapshot->cpu;
     cpu_mirrors_to_p(&g_cpu);
