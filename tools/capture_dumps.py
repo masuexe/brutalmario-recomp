@@ -2,6 +2,7 @@
 import json
 import re
 
+from recipe_checks import require
 from restore_star_world_1 import sha
 
 ROUTES = (
@@ -17,11 +18,6 @@ PRESERVED_ROUTES = (
 SIZES = {'wram.bin': 0x20000, 'vram.bin': 0x10000, 'cgram.bin': 512,
          'oam.bin': 544, 'sram.bin': 32768, 'fb.bgrx': 256 * 224 * 4}
 SUFFIXES = {**SIZES, 'apu.tsv': None, 'ppuw.tsv': None, 'regs.json': None, 'dma.tsv': None}
-
-
-def require(value, reason):
-    if not value:
-        raise ValueError(reason)
 
 
 def read(path):

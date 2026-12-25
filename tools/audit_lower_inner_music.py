@@ -10,6 +10,7 @@ import json
 from pathlib import Path
 
 from prepare_rom import verify
+from recipe_checks import write_report
 from restore_star_world_1 import lorom, sha
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -84,7 +85,8 @@ def audit():
     verify(group, {'size': 6136, 'sha256':
                   'da36affbc31a2ddcdd647334f4413509d79bba3f801e22730997b741704d840f'},
            'room117 donor music bank')
-    assert group[:4] == bytes.fromhex('f0170068') and group[-4:] == bytes(4)
+    if not (group[:4] == bytes.fromhex('f0170068') and group[-4:] == bytes(4)):
+        raise ValueError('unexpected block boundaries')
     comparisons = []
     for cue, sequence, song_id in (('course', 0x6800, 0x60), ('cap', 0x6808, 0x79)):
         left = song_graph(group[4:-4], 0x6800, sequence)
@@ -92,11 +94,13 @@ def audit():
         address = int.from_bytes(recipient[entry:entry+3], 'big')
         offset = lorom(address)
         count = int.from_bytes(recipient[offset:offset+2], 'little')
-        assert recipient[offset+2:offset+4] == bytes.fromhex('0054')
+        if not (recipient[offset+2:offset+4] == bytes.fromhex('0054')):
+            raise ValueError('recipient destination differs')
         right = song_graph(recipient[offset+4:offset+4+count], 0x5400, 0x5400)
         matches = [[part, channel] for part in range(2) for channel in range(8)
                    if left[part][channel] == right[part][channel]]
-        assert len(matches) == (16 if cue == 'cap' else 12)
+        if not (len(matches) == (16 if cue == 'cap' else 12)):
+            raise ValueError('unexpected match count')
         comparisons.append({
             'cue': cue, 'donor_sequence': f'{sequence:04X}',
             'recipient_song': f'{song_id:02X}', 'recipient_pointer': f'{address:06X}',
@@ -118,8 +122,7 @@ def main():
                         default=ROOT / 'local/reports/lower-inner-music-identity.json')
     args = parser.parse_args()
     report = audit()
-    args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_text(json.dumps(report, indent=2) + '\n')
+    write_report(args.output, report)
     for item in report['comparisons']:
         print(f"{item['cue']}: recipient ${item['recipient_song']}, "
               f"{len(item['matching_part_channels'])}/16 matching part/channels; "

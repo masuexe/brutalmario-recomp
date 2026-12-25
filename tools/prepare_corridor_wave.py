@@ -2,6 +2,8 @@
 """Restore mazo extended graphics 0x27D for the room 151 tidal-wave background."""
 import json
 from pathlib import Path
+from prepare_rom import write_new_or_verify
+from recipe_checks import require, write_recipe
 from restore_star_world_1 import graphics_pointer, lz2, pointer_offset, sha
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -13,13 +15,13 @@ PACK_ADDRESS = 0xD18000
 def prepare():
     cfg = json.loads((ROOT / 'config/restorations/demo11-native-product-r7.json').read_text())
     rom = bytearray((ROOT / 'local/restoration/demo11-native-product-r7/rom.sfc').read_bytes())
-    assert sha(rom) == cfg['output']['sha256'] == R7_SHA
+    require(sha(rom) == cfg['output']['sha256'] == R7_SHA, 'r7 parent differs')
     mazo = (ROOT / 'local/content-versions/mazo/rom.sfc').read_bytes()
-    assert sha(mazo) == MAZO_SHA
+    require(sha(mazo) == MAZO_SHA, 'Mazo ROM differs')
     data, stream = lz2(mazo, graphics_pointer(mazo, GFX), limit=0x10000)
-    assert len(data) == 4096, len(data)
+    require(len(data) == 4096, len(data))
     off = pointer_offset(GFX)
-    assert rom[off:off+3] == b'\xff' * 3, rom[off:off+3].hex()
+    require(rom[off:off+3] == b'\xff' * 3, rom[off:off+3].hex())
     ptr = PACK_ADDRESS.to_bytes(3, 'little').hex()
     cfg['native_sprite_gap']['extra_patches'].append(dict(
         offset=off, before='ffffff', after=ptr,
@@ -27,7 +29,7 @@ def prepare():
     source = 'local/native-modules/corridor-wave-v1'
     directory = ROOT / source
     directory.mkdir(parents=True, exist_ok=True)
-    (directory / 'corridor-wave.bin').write_bytes(stream)
+    write_new_or_verify(directory / 'corridor-wave.bin', stream)
     cfg['native_sprite_gap']['extra_packs'].append(dict(
         variable='BM_CORRIDOR_WAVE_PACK', pack_file='corridor-wave.bin',
         address=f'{PACK_ADDRESS:06X}', size=len(stream), sha256=sha(stream),
@@ -35,8 +37,7 @@ def prepare():
     rom[off:off+3] = bytes.fromhex(ptr)
     cfg['id'] = 'demo11-native-product-r8'
     cfg['output']['sha256'] = sha(rom)
-    (ROOT / 'config/restorations/demo11-native-product-r8.json').write_text(
-        json.dumps(cfg, separators=(', ', ': ')) + '\n')
+    write_recipe(ROOT, cfg)
     print(cfg['output'], sha(stream))
 
 if __name__ == '__main__':

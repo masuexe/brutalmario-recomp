@@ -8,7 +8,8 @@ from mazo_second_route import second_route
 
 def ending_route(donor=False, observe_only=False):
     text = second_route(donor, 'highhop', 120 if donor else 240)
-    assert text.endswith('quit\n')
+    if not (text.endswith('quit\n')):
+        raise ValueError('expected a final quit command')
     text = text[:-5] + '# Observe the scripted transformation with no further input or state writes.\n'
     for sample in range(1, 161):
         text += f'wait 32\ndump scene{sample:03d}\n'

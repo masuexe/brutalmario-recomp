@@ -9,6 +9,8 @@ u32 run count, then u16 start word, u16 length, u16 value per run.
 import hashlib
 import struct
 from pathlib import Path
+from prepare_rom import write_new_or_verify
+from recipe_checks import require
 
 ROOT = Path(__file__).resolve().parents[1]
 GRAPHICS = ROOT / 'local/native-modules/demo11-native-seven-font-entry-final/seven-graphics.bin'
@@ -25,15 +27,15 @@ def sha(data):
 def main():
     data = GRAPHICS.read_bytes()
     font = data[FONT_OFFSET:FONT_OFFSET + FONT_SIZE]
-    assert len(font) == FONT_SIZE and sha(font) == FONT_SHA, sha(font)
+    require(len(font) == FONT_SIZE and sha(font) == FONT_SHA, sha(font))
     OUT.mkdir(parents=True, exist_ok=True)
-    (OUT / 'gfx2a.bin').write_bytes(font)
+    write_new_or_verify(OUT / 'gfx2a.bin', font)
     runs = bytearray(struct.pack('<I', FONT_SIZE // 2))
     for index in range(FONT_SIZE // 2):
         word = int.from_bytes(font[index * 2:index * 2 + 2], 'little')
         runs += struct.pack('<HHH', 0x4800 + index, 1, word)
     pack = OUT / 'vram-font-191.bin'
-    pack.write_bytes(runs)
+    write_new_or_verify(pack, runs)
     print('gfx2a', len(font), sha(font))
     print('vram pack', len(runs), sha(runs))
 

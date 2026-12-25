@@ -3,6 +3,8 @@
 import argparse
 import json
 from pathlib import Path
+from prepare_rom import write_new_or_verify
+from recipe_checks import require, write_recipe
 from native_sprite_gap import packs
 from restore_star_world_1 import graphics_pointer, lz2, pointer_offset, sha
 
@@ -23,18 +25,18 @@ def prepare(cumulative=False):
     target = CUMULATIVE_TARGET if cumulative else TARGET
     parent_cfg = json.loads((ROOT / 'config/restorations' / (parent + '.json')).read_text())
     rom = (ROOT / 'local/restoration' / parent / 'rom.sfc').read_bytes()
-    assert sha(rom) == parent_cfg['output']['sha256']
+    require(sha(rom) == parent_cfg['output']['sha256'], 'parent ROM differs')
     if cumulative:
-        assert sha(rom) == CUMULATIVE_SHA, 'cumulative parent changed'
-        assert sha((ROOT / 'config/restorations' / (parent+'.json')).read_bytes()) == CUMULATIVE_CONFIG_SHA, 'parent config changed'
+        require(sha(rom) == CUMULATIVE_SHA, 'cumulative parent changed')
+        require(sha((ROOT / 'config/restorations' / (parent+'.json')).read_bytes()) == CUMULATIVE_CONFIG_SHA, 'parent config changed')
     # The loader owns complete banks, including data-only mappings.
-    assert all(int(p['address'], 16) >> 16 != PACK_ADDRESS >> 16 for p in packs(parent)), 'pack bank occupied'
+    require(all(int(p['address'], 16) >> 16 != PACK_ADDRESS >> 16 for p in packs(parent)), 'pack bank occupied')
     mazo = (ROOT / 'local/content-versions/mazo/rom.sfc').read_bytes()
-    assert sha(mazo) == MAZO_SHA
+    require(sha(mazo) == MAZO_SHA, 'Mazo ROM differs')
     data, stream = lz2(mazo, graphics_pointer(mazo, GFX), limit=0x10000)
-    assert len(data) == 4096, len(data)
+    require(len(data) == 4096, len(data))
     off = pointer_offset(GFX)
-    assert rom[off:off + 3] == b'\xff' * 3, rom[off:off + 3].hex()
+    require(rom[off:off + 3] == b'\xff' * 3, rom[off:off + 3].hex())
     out = bytearray(rom)
     out[off:off + 3] = PACK_ADDRESS.to_bytes(3, 'little')
     cfg = json.loads(json.dumps(parent_cfg))
@@ -51,20 +53,12 @@ def prepare(cumulative=False):
     directory = ROOT / source
     directory.mkdir(parents=True, exist_ok=True)
     path = directory / 'gfx282.bin'
-    if path.exists():
-        assert path.read_bytes() == stream, 'existing source pack differs'
-    else:
-        path.write_bytes(stream)
+    write_new_or_verify(path, stream)
     cfg['native_sprite_gap']['extra_packs'].append(dict(
         variable='BM_MAZO_GFX282_PACK', pack_file='gfx282.bin',
         address=f'{PACK_ADDRESS:06X}', size=len(stream), sha256=sha(stream),
         executable=False, source=source))
-    path = ROOT / 'config/restorations' / (target + '.json')
-    text = json.dumps(cfg, separators=(', ', ': ')) + '\n'
-    if path.exists():
-        assert path.read_text() == text, 'existing target config differs'
-    else:
-        path.write_text(text)
+    write_recipe(ROOT, cfg)
     print(target, sha(out), len(stream))
 
 
