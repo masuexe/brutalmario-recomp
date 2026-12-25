@@ -9,12 +9,12 @@
 #include "buffer_index_fixture.h"
 #define NESTED_CALL_FIXTURE 1
 #define BUS_WRITE_CAPACITY 32
-#include "aot_bus_test_support.h"
+#include "aot_buffer_test_support.h"
 RecompReturn Probe_M0X1(CpuState *cpu);
-static unsigned low,high,index_x,dp,db,pb,flags,layer;
-static int guarded_read;
+static unsigned layer;
+enum { INDEX_READ_PC = 0xa32d };
 static uint32_t interpret(uint32_t pc) {
-    return InterpretSyncedWithGuard(pc, stop_pc, 40, false, guarded_read ? 0xa32d : 0);
+    return InterpretSyncedWithGuard(pc, stop_pc, 40, false, guard_pc);
 }
 static void initialize(void) {
     memset(ram,low^high,sizeof(ram)); memset(&g_cpu,0,sizeof(g_cpu));
@@ -32,38 +32,11 @@ static void initialize(void) {
     ResetBusTracking();
 }
 static void compare(const BusSnapshot *snapshot) {
-    const CpuState *expected = &snapshot->cpu;
-    cpu_mirrors_to_p(&g_cpu);
-    if (!AccumulatorFlagsAndClocksMatch(expected)) {
-        fprintf(stderr,"helper %06x lo=%02x hi=%02x X=%02x DB=%02x D=%04x P=%02x cutoff=%llu: A=%04x/%04x P=%02x/%02x clocks=%llu/%llu cycles=%llu/%llu\n",
-            (CODE_BANK<<16)|CODE_PC,low,high,index_x,db,dp,flags,(unsigned long long)deadline,
-            g_cpu.A,expected->A,g_cpu.P,expected->P,
-            (unsigned long long)g_cpu.master_cycles,(unsigned long long)expected->master_cycles,
-            (unsigned long long)g_cpu.cycles,(unsigned long long)expected->cycles);
-        assert(0);
-    }
+    CheckBufferAccumulatorFlagsAndClocks(snapshot);
     ASSERT_BUS_STATE(snapshot);
 }
 static unsigned check(void) {
-    static BusSnapshot expected, resumed;
-    uint64_t cutoff=deadline; int guard=guarded_read;
-    initialize(); uint32_t pc=interpret((pb<<16)|CODE_PC);
-    CaptureBusSnapshot(&expected);
-    const bool has_continuation = (pc & 0xffff) != stop_pc;
-    if (has_continuation) {
-        deadline=0; guarded_read=0; interpret(pc);
-        CaptureBusSnapshot(&resumed);
-    }
-    deadline=cutoff; guarded_read=guard; initialize(); RecompReturn result=Probe_M0X1(&g_cpu);
-    compare(&expected);
-    assert(result==(yielded?(RecompReturn)RECOMP_RETURN_LLE_UNWIND_BASE:RECOMP_RETURN_NORMAL));
-    assert((!yielded && (pc&65535)==FIXTURE_RETURN_PC) || yielded==pc);
-    if(yielded) {
-        assert(has_continuation);
-        deadline=0; guarded_read=0; interpret(yielded);
-        compare(&resumed);
-    }
-    guarded_read=guard;
+    CheckBufferCase(Probe_M0X1, false);
     /* Independent binary result checks supplement the interpreter oracle. */
 #ifndef BANK_WRAP_FIXTURE
     if(!(flags&8) && (db==0x7e || db==0x7f) && dp<0x1000) {
@@ -87,7 +60,7 @@ int main(void) {
 #ifdef BANK_WRAP_FIXTURE
     /* Runtime word reads wrap within a bank, interpreter indexed reads carry.
        The AOT guard must yield before either byte at this endpoint. */
-    low=0xffff; high=0x8123; layer=1; flags=0xc7; guarded_read=1;
+    low=0xffff; high=0x8123; layer=1; flags=0xc7; guard_pc=INDEX_READ_PC;
     cases+=check();
 #else
     /* Sweep every word in each coordinate, including invalid BCD, carry,
@@ -109,9 +82,9 @@ int main(void) {
         pb=CODE_BANK+mirror*0x80; db=dbs[di]; dp=dps[dpi]; index_x=indices[xi];
         low=values[cases%6]; high=values[(cases/6)%6]; layer=(cases&1)?1:0;
         flags=0xc7|decimal*8; g_memsel=fast; deadline=0;
-        guarded_read=(di<2 && index_x>=0xee); cases+=check();
+        guard_pc=(di<2 && index_x>=0xee) ? INDEX_READ_PC : 0; cases+=check();
     }
-    pb=CODE_BANK|0x80; db=0x7f; dp=0x101; guarded_read=0;
+    pb=CODE_BANK|0x80; db=0x7f; dp=0x101; guard_pc=0;
     for(unsigned fast=0;fast<2;++fast) for(unsigned decimal=0;decimal<2;++decimal)
     for(unsigned vi=0;vi<6;++vi) for(unsigned cut=1;cut<=1200;++cut) {
         low=values[vi]; high=values[(vi+3)%6]; flags=0xc7|decimal*8;
@@ -119,13 +92,13 @@ int main(void) {
         cases+=check();
     }
     /* Unmapped low data banks hand back at the same live read boundary. */
-    deadline=0; dp=0x101; db=0x40; index_x=0; guarded_read=1; cases+=check();
-    guarded_read=0;
+    deadline=0; dp=0x101; db=0x40; index_x=0; guard_pc=INDEX_READ_PC; cases+=check();
+    guard_pc=0;
     entry_guard(0x1ffb,DEFAULT_STACK_S,0); ++cases;
     entry_guard(0x101,0x1ffe,0); ++cases;
     entry_guard(0x101,DEFAULT_STACK_S,1); ++cases;
 #endif
-    const uint8_t *lda = &code[0xa32d - CODE_PC];
+    const uint8_t *lda = &code[INDEX_READ_PC - CODE_PC];
     assert(lda[0] == 0xbd);
     printf("Buffer index $%02X%02X: %u state/write-order/clock/continuation cases passed\n",
            lda[2], lda[1], cases);
