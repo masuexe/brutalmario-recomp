@@ -24,13 +24,7 @@ static unsigned kind,initial_bits,player,slot,mask_salt;
 static unsigned guard_pc;
 static int skip_continuation;
 static uint32_t interpret(uint32_t pc) {
-    Interp816 in = BeginInterpreter(pc, false);
-    unsigned steps=0;
-    while(in.pc!=stop_pc && !(guard_pc && in.pc==guard_pc) && !(deadline && g_cpu.master_cycles>=deadline)) {
-        assert(++steps<256);
-        StepInterpreter(&in);
-    }
-    return FinishInterpreter(&in);
+    return InterpretSyncedWithGuard(pc, stop_pc, 256, false, guard_pc);
 }
 static void seed(uint32_t address,unsigned value,unsigned width) {
     for(unsigned i=0;i<width;++i) {
