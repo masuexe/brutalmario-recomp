@@ -17,11 +17,10 @@ static uint8_t FixtureRead(uint8_t bank,uint16_t addr) {
         return mask_bytes[addr-0xa106];
     return ((uint32_t)bank*19+addr*17+(addr>>8))&255;
 }
-#include "aot_bus_test_support.h"
+#include "aot_buffer_test_support.h"
 RecompReturn Probe_M1X1(CpuState *cpu);
-static unsigned low,high,index_x,dp,db,pb,flags,stack_s=DEFAULT_STACK_S;
+static unsigned stack_s=DEFAULT_STACK_S;
 static unsigned kind,initial_bits,player,slot,mask_salt;
-static unsigned guard_pc;
 static int skip_continuation;
 static uint32_t interpret(uint32_t pc) {
     return InterpretSyncedWithGuard(pc, stop_pc, 256, false, guard_pc);
@@ -50,16 +49,8 @@ static void initialize(void) {
     ResetBusTracking();
 }
 static void compare(const BusSnapshot *snapshot) {
+    CheckBufferAccumulatorFlagsAndClocks(snapshot);
     const CpuState *expected = &snapshot->cpu;
-    cpu_mirrors_to_p(&g_cpu);
-    if (!AccumulatorFlagsAndClocksMatch(expected)) {
-        fprintf(stderr,"helper %06x lo=%02x hi=%02x X=%02x DB=%02x D=%04x P=%02x cutoff=%llu: A=%04x/%04x P=%02x/%02x clocks=%llu/%llu cycles=%llu/%llu\n",
-            (CODE_BANK<<16)|CODE_PC,low,high,index_x,db,dp,flags,(unsigned long long)deadline,
-            g_cpu.A,expected->A,g_cpu.P,expected->P,
-            (unsigned long long)g_cpu.master_cycles,(unsigned long long)expected->master_cycles,
-            (unsigned long long)g_cpu.cycles,(unsigned long long)expected->cycles);
-        assert(0);
-    }
     if(g_cpu.X!=expected->X || g_cpu.Y!=expected->Y || g_cpu.S!=expected->S)
         fprintf(stderr,"register mismatch low=%04x value=%04x kind=%u DB=%02x D=%04x S=%04x guard=%04x cutoff=%llu: X=%04x/%04x Y=%04x/%04x S=%04x/%04x\n",
             low,high,kind,db,dp,stack_s,guard_pc,(unsigned long long)deadline,
@@ -67,25 +58,7 @@ static void compare(const BusSnapshot *snapshot) {
     ASSERT_BUS_STATE(snapshot);
 }
 static unsigned check(void) {
-    static BusSnapshot expected, resumed;
-    uint64_t cutoff=deadline; unsigned guard=guard_pc;
-    initialize(); uint32_t pc=interpret((pb<<16)|CODE_PC);
-    CaptureBusSnapshot(&expected);
-    const bool has_continuation = !skip_continuation && (pc & 0xffff) != stop_pc;
-    if (has_continuation) {
-        deadline=0; guard_pc=0; interpret(pc);
-        CaptureBusSnapshot(&resumed);
-    }
-    deadline=cutoff; guard_pc=guard; initialize(); RecompReturn result=Probe_M1X1(&g_cpu);
-    compare(&expected);
-    assert(result==(yielded?(RecompReturn)RECOMP_RETURN_LLE_UNWIND_BASE:RECOMP_RETURN_NORMAL));
-    assert((!yielded && (pc&65535)==FIXTURE_RETURN_PC) || yielded==pc);
-    if(yielded && !skip_continuation) {
-        assert(has_continuation);
-        deadline=0; guard_pc=0; interpret(yielded);
-        compare(&resumed);
-    }
-    guard_pc=guard;
+    CheckBufferCase(Probe_M1X1, skip_continuation);
     /* Independent binary result checks supplement the interpreter oracle. */
 #ifndef RELOCATED_FIXTURE
     if(!skip_continuation && dp==0 && stack_s==DEFAULT_STACK_S && db==0x7e &&
