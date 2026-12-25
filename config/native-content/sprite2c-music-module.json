@@ -1,0 +1,75 @@
+{
+  "schema": 1,
+  "id": "sprite2c-music-module",
+  "scope": "Remap legacy $1DFB=#$24 music selection in cheap-demo sprite 2C (room 05B inheriting 0BC group $2C..$2F slot 3 = legacy $2F) to recipient slot $2F.",
+  "donor_manifest": "config/cheap-demo-donor.json",
+  "base_restoration": "demo11-native-product-r53",
+  "base_output": {
+    "size": 4194304,
+    "sha256": "be82cf49edd22a975fbce35ac7d570260494fc7812715fd2862f497504ce5948"
+  },
+  "review_status": "static-review",
+  "record": {
+    "slot": "2C",
+    "raw": "012800003fa399440f80215580210000",
+    "init": "21800F",
+    "main": "218055",
+    "relative": {
+      "init": "0F",
+      "main": "55"
+    },
+    "rooms": [
+      "05B"
+    ],
+    "native_raw": "012800003fa399440f80985580980000"
+  },
+  "code": {
+    "source_address": "218000",
+    "native_address": "988000",
+    "size": 7430,
+    "sha256": "157423abe04dee8b869228a972419730c8f7c5cfe8c5aa206bec9b4c3cdc6972",
+    "adapted_sha256": "9e16528a91884d6e4244eeb16e7e1a56e901341982e855697e263b98b9c8ba36",
+    "pack_file": "sprite2c-code.bin"
+  },
+  "entry_seeds": [
+    "21800F",
+    "218055"
+  ],
+  "dispatch_tables": [],
+  "code_patches": [
+    {
+      "address": "21803F",
+      "before": "24",
+      "after": "2f",
+      "note": "music 0x24 (room 05B via 0BC group $2C..$2F slot 3 = legacy $2F) -> 0x2F"
+    }
+  ],
+  "external_calls": [
+    "00F5B7",
+    "01801A",
+    "018022",
+    "01802A",
+    "0187A7",
+    "01A7DC",
+    "01ACF9",
+    "01B7B3",
+    "02A9DE",
+    "03DD7D",
+    "07F7D2"
+  ],
+  "graphics": [],
+  "shared_dependencies": [],
+  "open_dependencies": [
+    "runtime mapping of the 98 code view",
+    "sprite graphics review",
+    "entry qualification against the donor"
+  ],
+  "unapplied_rom_patches": [],
+  "ignored_operands": [
+    {
+      "address": "2193D2",
+      "operand": "C6C0",
+      "reason": "The instruction stores to a ROM address in the module bank. A write to ROM has no effect on either host, so the operand needs no data."
+    }
+  ]
+}

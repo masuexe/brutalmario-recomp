@@ -1,0 +1,76 @@
+{
+  "schema": 1,
+  "id": "sprite25-boss-music-module",
+  "scope": "Remap verified legacy $1DFB=#$21/#$24 music selections in boss sprite 25 (room 154 via 0EF->0EE, group $58..$5B) to recipient slots $A0 (Boss Theme) and $78. Phase-2 write 20B510 ($23 = unported legacy $5A Akuma's Theme) stays deferred.",
+  "donor_manifest": "config/boss-donor.json",
+  "base_restoration": "demo11-native-product-r53",
+  "base_output": {
+    "size": 4194304,
+    "sha256": "be82cf49edd22a975fbce35ac7d570260494fc7812715fd2862f497504ce5948"
+  },
+  "review_status": "static-review",
+  "record": {
+    "slot": "25",
+    "raw": "012800073f019944acab2002ac200000",
+    "init": "20ABAC",
+    "main": "20AC02",
+    "relative": {
+      "init": "0F",
+      "main": "65"
+    },
+    "rooms": [
+      "154"
+    ],
+    "native_raw": "012800073f019944acab8f02ac8f0000"
+  },
+  "code": {
+    "source_address": "20AB9D",
+    "native_address": "8FAB9D",
+    "size": 8801,
+    "sha256": "3557997cedcd519ecf3e6b04241c4c93ef95512bb70b837adec40874bc836ead",
+    "adapted_sha256": "24fb6bfa351ecbbef6abbe9c451822e64c8afca0fa5f0ec1ee09232ac8cff12f",
+    "pack_file": "sprite25-code.bin"
+  },
+  "entry_seeds": [
+    "20ABAC",
+    "20AC02"
+  ],
+  "dispatch_tables": [],
+  "code_patches": [
+    {
+      "address": "20B016",
+      "before": "21",
+      "after": "a0",
+      "note": "music 0x21 (group $58..$5B slot 0 = legacy $58) -> 0xA0 (Boss Theme)"
+    },
+    {
+      "address": "20B831",
+      "before": "24",
+      "after": "78",
+      "note": "music 0x24 (group $58..$5B slot 3 = legacy $5B) -> 0x78"
+    }
+  ],
+  "external_calls": [
+    "00F5B7",
+    "01801A",
+    "018022",
+    "01802A",
+    "0187A7",
+    "01A7DC",
+    "01AB99",
+    "01ACF9",
+    "01B7B3",
+    "02A9DE",
+    "03DD7D",
+    "07F7D2",
+    "0FF780",
+    "27DD40",
+    "28FCC0"
+  ],
+  "graphics": [],
+  "shared_dependencies": [],
+  "open_dependencies": [
+    "Fresh cumulative behavior and graphics qualification; recipe preparation alone is not gameplay acceptance."
+  ],
+  "unapplied_rom_patches": []
+}

@@ -23,6 +23,7 @@ CASES = (
     "test_fb_to_png",
     "test_product_r52_widescreen_and_mods",
     "test_product_r53_sprite7f",
+    "test_product_r54_sprite_music",
     "test_public_beta_package.PublicBetaPackageTests.test_active_delta_patch_roundtrip_and_manifest",
 )
 

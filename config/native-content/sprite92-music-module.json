@@ -1,0 +1,78 @@
+{
+  "schema": 1,
+  "id": "sprite92-music-module",
+  "scope": "Remap legacy $1DFB=#$24 music selection in cheap-demo sprite 92 (room 00D path via $1504==0, group $38..$3B slot 3 = legacy $3B) to recipient slot $9C (Irwin on Reflection).",
+  "donor_manifest": "config/cheap-demo-donor.json",
+  "base_restoration": "demo11-native-product-r53",
+  "base_output": {
+    "size": 4194304,
+    "sha256": "be82cf49edd22a975fbce35ac7d570260494fc7812715fd2862f497504ce5948"
+  },
+  "review_status": "static-review",
+  "record": {
+    "slot": "92",
+    "raw": "012200003b979157c2de2431df240000",
+    "init": "24DEC2",
+    "main": "24DF31",
+    "relative": {
+      "init": "0F",
+      "main": "7E"
+    },
+    "rooms": [
+      "00D",
+      "162",
+      "163",
+      "164",
+      "165",
+      "166"
+    ],
+    "native_raw": "012200003b979157c2deb331dfb30000"
+  },
+  "code": {
+    "source_address": "24DEB3",
+    "native_address": "B3DEB3",
+    "size": 5770,
+    "sha256": "d4798c8a47da5369293e9a2c6396f8ead82e797faf8ec56a248761eee7f1f236",
+    "adapted_sha256": "7a780c606910ea2e0c752d5a4190e12f8917b4bf0832d3237a7e21a3a9b142ab",
+    "pack_file": "sprite92-code.bin"
+  },
+  "entry_seeds": [
+    "24DEC2",
+    "24DF31"
+  ],
+  "dispatch_tables": [],
+  "code_patches": [
+    {
+      "address": "24E057",
+      "before": "24",
+      "after": "9c",
+      "note": "music 0x24 (room 00D group $38..$3B slot 3 = legacy $3B) -> 0x9C (Irwin on Reflection)"
+    }
+  ],
+  "external_calls": [
+    "00F5B7",
+    "00F606",
+    "01801A",
+    "018022",
+    "01802A",
+    "0187A7",
+    "01A7DC",
+    "01ACF9",
+    "01B7B3",
+    "028086",
+    "0285BA",
+    "02A9DE",
+    "07F7D2",
+    "27FB02",
+    "28FCC0",
+    "2E8DF0"
+  ],
+  "graphics": [],
+  "shared_dependencies": [],
+  "open_dependencies": [
+    "runtime mapping of the B3 code view",
+    "sprite graphics review",
+    "entry qualification against the cheap-demo donor"
+  ],
+  "unapplied_rom_patches": []
+}

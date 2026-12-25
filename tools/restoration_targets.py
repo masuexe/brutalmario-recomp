@@ -1,6 +1,6 @@
 """Names shared by isolated restoration builders, captures and practice launchers."""
 
-ACTIVE_PRODUCT = 'demo11-native-product-r53'
+ACTIVE_PRODUCT = 'demo11-native-product-r54'
 
 
 def add_product_target(parser):
@@ -746,7 +746,7 @@ for number in range(1, 77):
         'title': f'Brutal Mario Demo11 Boss Chain {number}',
     }
 
-for revision in (2, 3, *range(5, 23), *range(24, 54)):
+for revision in (2, 3, *range(5, 23), *range(24, 55)):
     # The public executable naming convention changed at r17.
     prefix = 'Native ' if revision < 17 else ''
     title = f'Brutal Mario Demo11 {prefix}Product R{revision}'

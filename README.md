@@ -1,6 +1,6 @@
 # Brutal Mario Recomp
 
-A native PC port of carol's Brutal Mario / Super Kitiku Mario, with separate original-version baselines and a cross-version content-restoration track. The active Public Beta target is **`demo11-native-product-r53`** (all 71 native content packs, bilingual EN/JA runtime localization, Demo 7 English Overworld names, native SNESRecomp mod runtime, opt-in 16:9 widescreen with Map16 BG1 margin prefill, and the room 0A5 sprite 7F ChangeMap16 fix).
+A native PC port of carol's Brutal Mario / Super Kitiku Mario, with separate original-version baselines and a cross-version content-restoration track. The active Public Beta target is **`demo11-native-product-r54`** (all 71 native content packs, bilingual EN/JA runtime localization, Demo 7 English Overworld names, native SNESRecomp mod runtime, opt-in 16:9 widescreen with Map16 BG1 margin prefill, the room 0A5 sprite 7F ChangeMap16 fix, and verified legacy `$21..$24` custom sprite music remaps).
 
 ## Play
 
@@ -31,14 +31,14 @@ relative to the repository root. Both files stay outside Git.
 | Input | Default path |
 | --- | --- |
 | Your unmodified US SMW ROM, optionally with a 512-byte copier header | `../roms/Super Mario World (U) [!].smc` |
-| `patch/brutalmario.bmpatch` from either r53 Public Beta ZIP | `local/inputs/active/brutalmario.bmpatch` |
+| `patch/brutalmario.bmpatch` from either r54 Public Beta ZIP | `local/inputs/active/brutalmario.bmpatch` |
 
 With the upstream checkouts in place, run this once in a fresh workspace.
 Preparation checks the [release pins](config/products/active.json) and
 stages the ROM and 71 packs. It needs no earlier product directories.
 
 ```sh
-target=demo11-native-product-r53
+target=demo11-native-product-r54
 python3 tools/native_preflight.py --stage prepare &&
   python3 tools/prepare_product.py &&
   python3 tools/m1.py --target "$target" scaffold &&
@@ -50,7 +50,7 @@ required test skips. Keep both inputs at the default paths for this suite.
 
 ```sh
 python3 tools/native_preflight.py &&
-  python3 tools/m1.py --target demo11-native-product-r53 build &&
+  python3 tools/m1.py --target demo11-native-product-r54 build &&
   python3 tests/active_suite.py
 ```
 
