@@ -17,10 +17,7 @@ static uint32_t interpret(uint32_t pc) {
     return InterpretSyncedWithGuard(pc, stop_pc, 40, false, guard_pc);
 }
 static void initialize(void) {
-    memset(ram,low^high,sizeof(ram)); memset(&g_cpu,0,sizeof(g_cpu));
-    g_cpu.A=0xab37; g_cpu.X=index_x; g_cpu.Y=0x73; g_cpu.S=stack_s;
-    g_cpu.D=dp; g_cpu.DB=db; g_cpu.PB=pb;
-    FinishCpuSetup(CPU_P_X | flags);
+    InitializeBufferCpu(stack_s, CPU_P_X);
     ram[dp+4]=low; ram[dp+5]=low>>8;
     unsigned address=TABLE_BASE+low;
     int32_t off=cpu_wram_offset(address>>16,address);
@@ -53,10 +50,6 @@ static unsigned check(void) {
     }
 #endif
     return 1;
-}
-static void entry_guard(unsigned bad_dp,unsigned bad_s,unsigned emulation) {
-    dp=bad_dp; initialize(); g_cpu.S=bad_s; g_cpu.emulation=emulation;
-    CHECK_ENTRY_GUARD(Probe_M0X1, (pb << 16) | CODE_PC);
 }
 int main(void) {
     unsigned cases=0;
@@ -110,9 +103,7 @@ int main(void) {
     stack_s=1; guard_pc=0xa0f3; skip_continuation=0;
     cases+=check(); assert(yielded==((pb<<16)|0xa0f3));
     guard_pc=0; stack_s=DEFAULT_STACK_S;
-    entry_guard(0x1ffb,DEFAULT_STACK_S,0); ++cases;
-    entry_guard(0x101,0x1ffe,0); ++cases;
-    entry_guard(0x101,DEFAULT_STACK_S,1); ++cases;
+    cases += CheckBufferEntryGuards(Probe_M0X1, 0x1ffb);
 #endif
     const uint8_t *lda = &code[0xa0ef - CODE_PC];
     assert(lda[0] == 0xbf);

@@ -33,10 +33,7 @@ static void seed(uint32_t address,unsigned value,unsigned width) {
     }
 }
 static void initialize(void) {
-    memset(ram,low^high,sizeof(ram)); memset(&g_cpu,0,sizeof(g_cpu));
-    g_cpu.A=0xab37; g_cpu.X=index_x; g_cpu.Y=0x73; g_cpu.S=stack_s;
-    g_cpu.D=dp; g_cpu.DB=db; g_cpu.PB=pb;
-    FinishCpuSetup(CPU_P_M | CPU_P_X | flags);
+    InitializeBufferCpu(stack_s, CPU_P_M | CPU_P_X);
     ram[dp+7]=initial_bits; ram[dp+8]=low; ram[dp+9]=low>>8;
     seed(0x7ed000+low,high,2);
     seed((db<<16)|0xdb3,0x6600|player,2);
@@ -77,10 +74,6 @@ static unsigned check(void) {
     }
 #endif
     return 1;
-}
-static void entry_guard(unsigned bad_dp,unsigned bad_s,unsigned emulation) {
-    dp=bad_dp; initialize(); g_cpu.S=bad_s; g_cpu.emulation=emulation;
-    CHECK_ENTRY_GUARD(Probe_M1X1, (pb << 16) | CODE_PC);
 }
 int main(void) {
     unsigned cases=0;
@@ -141,9 +134,7 @@ int main(void) {
     slot=0; stack_s=0; kind=1; guard_pc=0xa12e; cases+=check();
     kind=0; guard_pc=0xa12e; cases+=check();
     stack_s=DEFAULT_STACK_S; guard_pc=0;
-    entry_guard(0x1ff7,DEFAULT_STACK_S,0); ++cases;
-    entry_guard(0x101,0x1ffe,0); ++cases;
-    entry_guard(0x101,DEFAULT_STACK_S,1); ++cases;
+    cases += CheckBufferEntryGuards(Probe_M1X1, 0x1ff7);
 #endif
     const uint8_t *cmp = &code[0xa14d - CODE_PC];
     assert(cmp[0] == 0xcf);

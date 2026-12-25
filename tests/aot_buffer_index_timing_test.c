@@ -17,10 +17,7 @@ static uint32_t interpret(uint32_t pc) {
     return InterpretSyncedWithGuard(pc, stop_pc, 40, false, guard_pc);
 }
 static void initialize(void) {
-    memset(ram,low^high,sizeof(ram)); memset(&g_cpu,0,sizeof(g_cpu));
-    g_cpu.A=0xab37; g_cpu.X=index_x; g_cpu.Y=0x73; g_cpu.S=DEFAULT_STACK_S;
-    g_cpu.D=dp; g_cpu.DB=db; g_cpu.PB=pb;
-    FinishCpuSetup(CPU_P_X | flags);
+    InitializeBufferCpu(DEFAULT_STACK_S, CPU_P_X);
     ram[dp]=low; ram[dp+1]=low>>8;
     ram[dp+2]=high; ram[dp+3]=high>>8;
     unsigned address=TABLE_OPERAND+index_x;
@@ -49,10 +46,6 @@ static unsigned check(void) {
     }
 #endif
     return 1;
-}
-static void entry_guard(unsigned bad_dp,unsigned bad_s,unsigned emulation) {
-    dp=bad_dp; initialize(); g_cpu.S=bad_s; g_cpu.emulation=emulation;
-    CHECK_ENTRY_GUARD(Probe_M0X1, (pb << 16) | CODE_PC);
 }
 int main(void) {
     unsigned cases=0;
@@ -94,9 +87,7 @@ int main(void) {
     /* Unmapped low data banks hand back at the same live read boundary. */
     deadline=0; dp=0x101; db=0x40; index_x=0; guard_pc=INDEX_READ_PC; cases+=check();
     guard_pc=0;
-    entry_guard(0x1ffb,DEFAULT_STACK_S,0); ++cases;
-    entry_guard(0x101,0x1ffe,0); ++cases;
-    entry_guard(0x101,DEFAULT_STACK_S,1); ++cases;
+    cases += CheckBufferEntryGuards(Probe_M0X1, 0x1ffb);
 #endif
     const uint8_t *lda = &code[INDEX_READ_PC - CODE_PC];
     assert(lda[0] == 0xbd);
