@@ -15,25 +15,15 @@ import sys
 from native_seven import TARGET, ROOT, identity, settings, environment
 from native_sprite import identity as sprite_identity
 from prepare_rom import verify
-from qualify_native_content import SIZES
+from capture_dumps import read, require, unchanged_route
 from restoration_targets import RESTORATIONS
 from restore_star_world_1 import lorom, sha, write_verified
 from runtime_patches import patch_plan
 
 BASE = 'demo11-native-sprite9e'
 TAGS = ('fight180', 'fight600', 'fight1200', 'fight2400', 'after_b', 'after_a', 'after_x', 'after_y')
-SUFFIXES = {**SIZES, 'apu.tsv': None, 'ppuw.tsv': None, 'regs.json': None, 'dma.tsv': None}
 FIELDS = (0xc2, 0x1504, 0xe4, 0x14e0, 0xd8, 0x14d4, 0x14c8, 0x15ac,
           0x1602, 0x1528, 0x151c, 0x1570, 0x157c, 0xaa, 0xb6)
-
-
-def require(value, reason):
-    if not value:
-        raise ValueError(reason)
-
-
-def read(path):
-    return json.loads(path.read_text())
 
 
 def native_capture(directory, target, script):
@@ -53,6 +43,7 @@ def native_capture(directory, target, script):
             'executed input copy differs')
     log = (directory / 'run.log').read_text()
     require('exit: script quit after' in log and 'TIMEOUT' not in log, 'capture did not complete')
+    require('[native-seven] rejected:' not in log, 'native startup was rejected')
     return receipt, log
 
 
@@ -161,15 +152,7 @@ def qualify(opening, regression, output):
         new = ROOT / 'local/captures' / (regression+'-'+route)
         native_capture(old, BASE, script)
         native_capture(new, TARGET, script)
-        old_tags = sorted(path.name.removesuffix('.wram.bin') for path in old.glob('*.wram.bin'))
-        require(old_tags == sorted(path.name.removesuffix('.wram.bin') for path in new.glob('*.wram.bin')),
-                'regression dump set differs')
-        for tag in old_tags:
-            for suffix, size in SUFFIXES.items():
-                name = tag+'.'+suffix
-                a, b = (old / name).read_bytes(), (new / name).read_bytes()
-                require(a and a == b and (size is None or len(a) == size), 'regression mismatch: '+route+'/'+name)
-                unchanged.append({'route': route, 'file': name, 'sha256': sha(a)})
+        unchanged.extend(unchanged_route(route, old, new, (ROOT / script).read_bytes()))
         controls.extend([old, new])
     rejection_receipts = []
     for case in ('missing-code', 'missing-graphics', 'corrupt-code', 'short-code', 'long-code'):

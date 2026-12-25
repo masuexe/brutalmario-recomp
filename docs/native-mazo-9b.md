@@ -182,16 +182,17 @@ conflicts with the ForestStar `B0` actor. The runtime keeps the variable name
 ## Reproduction
 
 ```
-python3 tools/prepare_mazo_module.py
-python3 -c "import sys; sys.path.insert(0, 'tools'); import native_seven; native_seven.prepare('demo11-native-mazo-9b')"
+python3 -c "import sys; sys.path.insert(0, 'tools'); import native_mazo; native_mazo.prepare('demo11-native-mazo-9b')"
 python3 tools/m1.py --target demo11-native-mazo-9b scaffold
 python3 tools/m1.py --target demo11-native-mazo-9b generate
 python3 tools/m1.py --target demo11-native-mazo-9b build
 python3 tools/m1.py --target demo11-native-mazo-9b native --script recomp/inputs/mazo-9b-native-fixture.script --capture YOUR_FRESH_ENTRY_NAME
-python3 tools/qualify_mazo_9b.py --prefix YOUR_FRESH_PREFIX --parent-prefix YOUR_PARENT_PREFIX --output local/reports/YOUR_FRESH_REPORT.json
+python3 tools/qualify_mazo_9b.py --entry-capture YOUR_FRESH_ENTRY_NAME --prefix YOUR_FRESH_PREFIX --parent-prefix YOUR_PARENT_PREFIX --output local/reports/YOUR_FRESH_REPORT.json
 ```
 
 For the parent regressions, run each tracked regression script with
 `--target demo11-native-sprite9e` and with
 `--target demo11-native-mazo-9b`. Use fresh capture names for both. The
-qualifier checks both capture receipts and then compares every dump file.
+qualifier checks both receipts and requires all 83 scripted checkpoints across
+the seven routes, with ten files per checkpoint. Use `--donor-capture NAME`
+to select a fresh reference capture of the same pinned donor script.

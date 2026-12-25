@@ -7,10 +7,10 @@ differences. It does not prove player damage, a fight clear or a save state.
 """
 import argparse
 import json
-from pathlib import Path
 
-from native_mazo import ROOT, identity, packs
-from qualify_native_content import SIZES
+from capture_dumps import body, read, require, room
+from mazo_capture_checks import donor_capture, native_capture
+from native_mazo import ROOT, packs
 from restore_star_world_1 import sha, write_verified
 
 C9 = 'demo11-native-mazo-9c'
@@ -27,27 +27,6 @@ B9 = 'demo11-native-mazo-9b'
 B9_ROM = '8ab6bd4f5cbfe149aeeb759818ff2eab4d8b6102da698ab86ef1a5e1d375b244'
 B9_SCRIPT_DONOR = 'recomp/inputs/mazo-9b-donor-fixture.script'
 B9_SCRIPT_NATIVE = 'recomp/inputs/mazo-9b-native-fixture.script'
-DONOR_ROM = '94092a0fdbf9d92e8f638b7defba41b7c93e70ea0ea56d976a032e6eac6b73e1'
-
-
-def require(value, reason):
-    if not value:
-        raise ValueError(reason)
-
-
-def read(path):
-    return json.loads(path.read_text())
-
-
-def body(directory, tag):
-    data = (directory / (tag+'.wram.bin')).read_bytes()
-    require(len(data) == 0x20000, 'WRAM size differs')
-    require(len((directory / (tag+'.vram.bin')).read_bytes()) == 0x10000, 'VRAM size differs')
-    return data
-
-
-def room(data):
-    return int.from_bytes(data[0x10b:0x10d], 'little')
 
 
 def mario(data):
@@ -64,38 +43,6 @@ def actors(data, custom):
             for slot in range(12)
             if data[0x14c8+slot] == 8 and data[0x1ab10+slot] & 8
             and data[0x1ab9e+slot] == custom}
-
-
-def donor_capture(directory, script):
-    receipt = read(directory / 'receipt.json')
-    require(receipt['rom_sha256'] == DONOR_ROM, 'mazo donor ROM differs')
-    require(receipt['script_sha256'] == sha((ROOT / script).read_bytes()),
-            'mazo donor script differs')
-    require(receipt['reference_core_options'] == 'snes9x_echo_buffer_hack=enabled' and
-            receipt['diagnostic_core_override'] is None, 'reference configuration differs')
-    log = (directory / 'run.log').read_text()
-    require(' quit' in log and '[wav closed:' in log, 'donor capture did not complete')
-    return receipt
-
-
-def native_capture(directory, target, script):
-    receipt = read(directory / 'receipt.json')
-    cfg = read(ROOT / 'config/restorations' / (target+'.json'))
-    build = read(ROOT / 'local/build' / target / 'm1-build.json')
-    require(receipt['target'] == target and receipt['stage'] == 'native', 'native role differs')
-    require(receipt['rom_sha256'] == cfg['output']['sha256'] == build['rom_sha256'],
-            'native ROM differs')
-    require(receipt['host_binary_sha256'] == build['binary_sha256'], 'binary differs')
-    require(receipt['native_content'] == build['native_content'] == identity(target),
-            'native module identity differs')
-    require(receipt['analysis'] == build['analysis'] and
-            receipt['runtime_patches'] == build['runtime_patches'], 'build identity differs')
-    require(receipt['route_sha256'] == sha((ROOT / script).read_bytes()), 'route differs')
-    require((directory / 'input.script').read_text() == 'turbo on\n'+(ROOT / script).read_text(),
-            'executed input copy differs')
-    log = (directory / 'run.log').read_text()
-    require('exit: script quit after' in log and 'TIMEOUT' not in log, 'capture did not complete')
-    return receipt, log
 
 
 def wave_x(data):
@@ -244,8 +191,7 @@ def window_9c():
     donor = ROOT / 'local/captures/mazo-9c-align-fine-v2-donor'
     native = ROOT / 'local/captures/mazo-9c-align-fine-v2-native'
     donor_capture(donor, C9_SCRIPT_DONOR)
-    _, log = native_capture(native, C9, C9_SCRIPT_NATIVE)
-    require('[native-seven] rejected:' not in log, 'native startup was rejected')
+    native_capture(native, C9, C9_SCRIPT_NATIVE)
 
     observed = {'samples': []}
     for frame in range(60, 201, 5):
