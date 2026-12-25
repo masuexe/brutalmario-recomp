@@ -15,7 +15,7 @@ import subprocess
 
 from native_seven_child import ROOT, TARGET, identity, settings, environment, packs
 from prepare_rom import verify
-from qualify_native_content import SIZES
+from capture_dumps import PRESERVED_ROUTES, body, read, require, room, unchanged_route
 from qualify_native_seven import native_capture as parent_capture
 from restore_star_world_1 import lorom, sha, write_verified
 from runtime_patches import patch_plan
@@ -24,27 +24,6 @@ from restoration_targets import RESTORATIONS
 BASE = 'demo11-native-seven-font-entry'
 FIELDS = (0x9e, 0xc2, 0x1504, 0xe4, 0x14e0, 0xd8, 0x14d4, 0x14c8, 0x15ac,
           0x1602, 0x1528, 0x151c, 0x1570, 0x157c, 0xaa, 0xb6, 0x1662, 0x166e, 0x167a)
-SUFFIXES = {**SIZES, 'apu.tsv': None, 'ppuw.tsv': None, 'regs.json': None, 'dma.tsv': None}
-
-
-def require(value, reason):
-    if not value:
-        raise ValueError(reason)
-
-
-def read(path):
-    return json.loads(path.read_text())
-
-
-def body(directory, tag):
-    data = (directory / (tag+'.wram.bin')).read_bytes()
-    require(len(data) == 0x20000, 'WRAM size differs')
-    require(len((directory / (tag+'.vram.bin')).read_bytes()) == 0x10000, 'VRAM size differs')
-    return data
-
-
-def room(data):
-    return int.from_bytes(data[0x10b:0x10d], 'little')
 
 
 def native_capture(directory, script):
@@ -67,6 +46,7 @@ def native_capture(directory, script):
             'AOT node overlaps a split bank')
     log = (directory / 'run.log').read_text()
     require('exit: script quit after' in log and 'TIMEOUT' not in log, 'native script did not complete')
+    require('[native-seven] rejected:' not in log, 'native startup was rejected')
     return receipt, log
 
 
@@ -182,27 +162,16 @@ def qualify(args):
            'Japanese font on explicit fight re-entry')
     captures = [source, native]
     comparisons, observations = [], []
-    routes = [('star1', 'recomp/inputs/demo11-star1-entry.script'),
-              ('boss', 'recomp/inputs/demo11-hp-boss-bc.script'),
-              ('lifts', 'recomp/inputs/native-sprite9e-room146.script')]
-    cases = [(ROOT / 'local/captures' / ('seven-regression-v1-'+name),
-              ROOT / 'local/captures' / (args.regression+'-'+name), script, name) for name, script in routes]
-    for name in ('0d8', '0e2', '0e3', '0e4'):
-        cases.append((ROOT / 'local/captures' / (args.existing_parent+'-parent-'+name),
-                      ROOT / 'local/captures' / (args.existing+'-new-'+name),
-                      'recomp/inputs/seven-child-existing-'+name+'.script', name))
-    for old, new, script, name in cases:
+    for name, script in PRESERVED_ROUTES:
+        if name.startswith('0'):
+            old_prefix, new_prefix = args.existing_parent+'-parent', args.existing+'-new'
+        else:
+            old_prefix, new_prefix = 'seven-regression-v1', args.regression
+        old = ROOT / 'local/captures' / (old_prefix+'-'+name)
+        new = ROOT / 'local/captures' / (new_prefix+'-'+name)
         parent_capture(old, BASE, script)
         native_capture(new, script)
-        tags = sorted(path.name.removesuffix('.wram.bin') for path in old.glob('*.wram.bin'))
-        require(tags == sorted(path.name.removesuffix('.wram.bin') for path in new.glob('*.wram.bin')),
-                'regression dump set differs')
-        for tag in tags:
-            for suffix, size in SUFFIXES.items():
-                filename = tag+'.'+suffix
-                a, b = (old / filename).read_bytes(), (new / filename).read_bytes()
-                require(a and a == b and (size is None or len(a) == size), 'regression differs: '+name+'/'+filename)
-                comparisons.append({'route': name, 'file': filename, 'sha256': sha(a)})
+        comparisons.extend(unchanged_route(name, old, new, (ROOT / script).read_bytes()))
         if name.startswith('0'):
             sample = body(new, 'existing_later')
             observations.append({'room': name, 'mode': f'{sample[0x100]:02X}',

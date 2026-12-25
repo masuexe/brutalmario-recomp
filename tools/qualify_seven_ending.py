@@ -15,7 +15,7 @@ import native_seven_ending_tiles as graphics
 import native_seven_ending_1up as mushroom
 from native_seven_child import ROOT, settings, identity, packs, parent_identity
 from prepare_rom import verify
-from qualify_seven_child import SUFFIXES, body, room, require, read
+from capture_dumps import PRESERVED_ROUTES, SUFFIXES, body, checked_tags, read, require, room
 from restoration_targets import RESTORATIONS
 from restore_star_world_1 import lorom, sha, write_verified
 from runtime_patches import patch_plan
@@ -63,8 +63,7 @@ def reference_capture(directory, script):
 
 def samples(directory):
     result = {}
-    tags = sorted(p.name.removesuffix('.wram.bin') for p in directory.glob('*.wram.bin'))
-    require(tags, 'capture has no dumps')
+    tags = checked_tags((directory/'input.script').read_bytes(), directory)
     reference = read(directory/'receipt.json').get('stage') != 'native'
     suffixes = ({key: SUFFIXES[key] for key in ('wram.bin','vram.bin','sram.bin','fb.bgrx')}
                 if reference else SUFFIXES)
@@ -265,11 +264,7 @@ def qualify(args):
                      'level-status differences exist before the fight and are version-local '
                      'starting progress. The fixture does not prove an earned defeat.'}
     comparisons = []
-    routes = [('star1','recomp/inputs/demo11-star1-entry.script'),
-              ('boss','recomp/inputs/demo11-hp-boss-bc.script'),
-              ('lifts','recomp/inputs/native-sprite9e-room146.script')]
-    routes += [(x,f'recomp/inputs/seven-child-existing-{x}.script') for x in ('0d8','0e2','0e3','0e4')]
-    for name, script_path in routes:
+    for name, script_path in PRESERVED_ROUTES:
         oldname = 'seven-regression-v1-'+name if not name.startswith('0') else 'seven-child-existing-v1-parent-'+name
         old, new = ROOT/'local/captures'/oldname, ROOT/'local/captures'/(args.regression+'-'+name)
         script = (ROOT/script_path).read_bytes()

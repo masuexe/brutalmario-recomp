@@ -8,6 +8,7 @@ import re
 import shutil
 
 import m1
+from capture_dumps import dump_tags
 import native_build
 import native_runtime
 from prepare_rom import verify
@@ -87,17 +88,6 @@ def fixture(host, identity, path, data):
 
 def commands(script):
     return [line for line in script.splitlines() if not line.lstrip().startswith(b'#')]
-
-
-def dump_tags(script):
-    tags = []
-    for line in script.decode().splitlines():
-        parts = line.partition('#')[0].split()
-        if parts and parts[0] == 'dump':
-            require(len(parts) == 2 and re.fullmatch(r'[\w.-]+', parts[1]), 'invalid dump command')
-            tags.append(parts[1])
-    require(tags and len(tags) == len(set(tags)), 'script requires distinct dump names')
-    return tags
 
 
 def outputs(directory, script):

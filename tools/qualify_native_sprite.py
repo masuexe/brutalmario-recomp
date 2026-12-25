@@ -10,7 +10,7 @@ import sys
 
 from native_content import identity as graphics_identity
 from native_sprite import ROOT, TARGET, identity, settings, sha, environment
-from qualify_native_content import ROUTES, SIZES, read_json, require
+from capture_dumps import ROUTES, read, require, unchanged_route
 from restoration_targets import RESTORATIONS
 from restore_star_world_1 import lorom
 from runtime_patches import patch_plan
@@ -41,7 +41,7 @@ def collect(prefix):
     for name, target, script in runs:
         subprocess.run([sys.executable, str(ROOT / 'tools/m1.py'), 'native', '--target', target,
                         '--capture', prefix + '-' + name, '--script', script], cwd=ROOT, check=True)
-    versions = read_json(ROOT / 'config/content-versions.json')['versions']
+    versions = read(ROOT / 'config/content-versions.json')['versions']
     donor = next(v for v in versions if v['id'] == 'cheap-demo')
     manifest = ROOT / 'local/reports' / (prefix + '-donor-manifest.json')
     require(not manifest.exists(), 'donor manifest already exists')
@@ -81,9 +81,9 @@ def collect(prefix):
 
 
 def check_native(directory, target, script):
-    receipt = read_json(directory / 'receipt.json')
-    cfg = read_json(ROOT / 'config/restorations' / (target + '.json'))
-    build = read_json(ROOT / 'local/build' / target / 'm1-build.json')
+    receipt = read(directory / 'receipt.json')
+    cfg = read(ROOT / 'config/restorations' / (target + '.json'))
+    build = read(ROOT / 'local/build' / target / 'm1-build.json')
     binary = ROOT / 'local/build' / target / RESTORATIONS[target]['binary']
     require(receipt['stage'] == 'native' and receipt['target'] == target, 'capture role differs')
     require(receipt['rom_sha256'] == cfg['output']['sha256'] == build['rom_sha256'], 'ROM identities differ')
@@ -94,7 +94,7 @@ def check_native(directory, target, script):
     require(receipt['analysis'] == build['analysis'] and receipt['runtime_patches'] == build['runtime_patches'],
             'runtime/generated code identity differs')
     require(receipt['runtime_patches'] == patch_plan(), 'current shared runtime pins differ')
-    program = read_json(directory / 'program-manifest.json')
+    program = read(directory / 'program-manifest.json')
     require(not any(int(k.split(':')[0], 16) >> 16 in (0x25, 0xa5, 0x36, 0xb6) for k in program['nodes']),
             'compiled code overlaps a split bank')
     log = (directory / 'run.log').read_text()
@@ -115,7 +115,7 @@ def qualify(prefix, report_name):
     code = spec['code']
     start = lorom(int(code['source_address'], 16))
     require(rom[start:start + code['size']] == base[start:start + code['size']], 'ordinary bank data changed')
-    donor_pin = next(v['output'] for v in read_json(ROOT / 'config/content-versions.json')['versions'] if v['id'] == 'cheap-demo')
+    donor_pin = next(v['output'] for v in read(ROOT / 'config/content-versions.json')['versions'] if v['id'] == 'cheap-demo')
     donor_rom = (ROOT / 'local/content-versions/cheap-demo/rom.sfc').read_bytes()
     require(sha(donor_rom) == donor_pin['sha256'], 'official donor identity differs')
     for item, pin, expected_bytes in (
@@ -131,7 +131,7 @@ def qualify(prefix, report_name):
     require(counters and int(counters[-1][0]) > 0 and int(counters[-1][2]) > 0, 'external code was not executed')
     coverage = sorted((native / 'coverage').rglob('*.json'))
     require(coverage, 'missing interpreter coverage')
-    coverage = read_json(coverage[-1])
+    coverage = read(coverage[-1])
     require(coverage['identity']['rom_sha256'] == cfg['output']['sha256'], 'coverage ROM differs')
     require(coverage['identity']['build_digest'] == sha((ROOT / 'local/build' / TARGET /
             RESTORATIONS[TARGET]['binary']).read_bytes()), 'coverage binary differs')
@@ -142,7 +142,7 @@ def qualify(prefix, report_name):
                 'external entry did not use the interpreter: ' + key)
 
     donor = folder(prefix, 'donor-flow')
-    receipt = read_json(donor / 'receipt.json')
+    receipt = read(donor / 'receipt.json')
     require(receipt['rom_sha256'] == donor_pin['sha256'] and
             receipt['script_sha256'] == sha((ROOT / DONOR).read_bytes()), 'donor capture identities differ')
     require(receipt['frontend_sha256'] == sha((ROOT / 'local/build/snesref/snesref').read_bytes()) and
@@ -198,19 +198,11 @@ def qualify(prefix, report_name):
             data = (new / (name + '.wram.bin')).read_bytes()
             require(data[0x100] == 0x14 and int.from_bytes(data[0x10b:0x10d], 'little') == room,
                     'unchanged route missed its room')
-        files = sorted(p.name for p in old.glob('*.wram.bin'))
-        require(files == sorted(p.name for p in new.glob('*.wram.bin')), 'unchanged dump sets differ')
-        for filename in files:
-            stem = filename.removesuffix('.wram.bin')
-            for suffix, size in {**SIZES, 'apu.tsv': None, 'ppuw.tsv': None, 'regs.json': None, 'dma.tsv': None}.items():
-                name = stem + '.' + suffix
-                a, b = (old / name).read_bytes(), (new / name).read_bytes()
-                require(a and a == b and (size is None or len(a) == size), 'unchanged route mismatch: ' + name)
-                unchanged.append({'route': route, 'file': name, 'sha256': sha(a)})
+        unchanged.extend(unchanged_route(route, old, new, (ROOT / script).read_bytes()))
     binary_sha = sha((ROOT / 'local/build' / TARGET / RESTORATIONS[TARGET]['binary']).read_bytes())
     for case in ('missing-code', 'corrupt-code', 'short-code', 'long-code', 'missing-graphics'):
         directory = folder(prefix, 'reject-' + case)
-        r = read_json(directory / 'receipt.json')
+        r = read(directory / 'receipt.json')
         require(r['rom'] == cfg['output'] and r['binary_sha256'] == binary_sha and r['content'] == identity(TARGET),
                 'negative startup identity differs')
         require(r['returncode'] != 0 and '[native-sprite] rejected: ' + r['expected'] in (directory / 'run.log').read_text(),

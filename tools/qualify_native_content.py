@@ -12,26 +12,12 @@ import re
 import subprocess
 import sys
 
+from capture_dumps import ROUTES, compare_dumps, read, require
 from native_content import ROOT, TARGET, identity, settings, sha
 from restoration_targets import RESTORATIONS
 from restore_star_world_1 import graphics_pointer, lorom, lz2
 
 BASE = 'demo11-sprites-orphan-cleanup'
-ROUTES = (
-    ('star1', 'recomp/inputs/demo11-star1-entry.script', ('s0', 's1', 's2'), 0x005),
-    ('boss', 'recomp/inputs/demo11-hp-boss-bc.script', ('active', 'later'), 0x0BC),
-)
-SIZES = {'wram.bin': 0x20000, 'vram.bin': 0x10000, 'cgram.bin': 512,
-         'oam.bin': 544, 'sram.bin': 32768, 'fb.bgrx': 256 * 224 * 4}
-
-
-def require(value, message):
-    if not value:
-        raise ValueError(message)
-
-
-def read_json(path):
-    return json.loads(path.read_text())
 
 
 def capture_path(prefix, role, route):
@@ -105,13 +91,13 @@ def qualify(prefix, report_name=None):
         external = capture_path(prefix, 'external', route)
         receipts = []
         for role, directory, target in (('control', control, BASE), ('external', external, TARGET)):
-            receipt = read_json(directory / 'receipt.json')
+            receipt = read(directory / 'receipt.json')
             receipts.append(receipt)
             require(receipt['stage'] == 'native' and receipt['target'] == target, 'wrong capture role')
             require(receipt['rom_sha256'] == (cfg['base_output'] if role == 'control' else cfg['output'])['sha256'],
                     'capture ROM identity differs')
             require(receipt['route_sha256'] == sha((ROOT / script).read_bytes()), 'input identity differs')
-            build = read_json(ROOT / 'local/build' / target / 'm1-build.json')
+            build = read(ROOT / 'local/build' / target / 'm1-build.json')
             binary = ROOT / 'local/build' / target / RESTORATIONS[target]['binary']
             require(receipt['host_binary_sha256'] == build['binary_sha256'] == sha(binary.read_bytes()),
                     'capture/build executable identities differ')
@@ -119,7 +105,7 @@ def qualify(prefix, report_name=None):
                     'capture content identity differs')
             require(receipt['runtime_patches'] == build['runtime_patches'], 'capture runtime pins differ')
             require(receipt['analysis'] == build['analysis'], 'capture generated code identity differs')
-            program = read_json(directory / 'program-manifest.json')
+            program = read(directory / 'program-manifest.json')
             require(not any(int(key.split(':')[0], 16) >> 16 in (0x36, 0xB6)
                             for key in program['nodes']),
                     'data pilot unexpectedly has generated code in split banks')
@@ -140,21 +126,7 @@ def qualify(prefix, report_name=None):
                         int.from_bytes(body[0x10B:0x10D], 'little') == room,
                         'gameplay state/room differs: ' + str(directory / name))
         require(receipts[0]['upstream_pins'] == receipts[1]['upstream_pins'], 'host source pins differ')
-        names = sorted(p.name.removesuffix('.wram.bin') for p in control.glob('*.wram.bin'))
-        require(names == sorted(p.name.removesuffix('.wram.bin') for p in external.glob('*.wram.bin')),
-                'dump sets differ')
-        comparisons = []
-        for name in names:
-            for suffix, size in SIZES.items():
-                filename = f'{name}.{suffix}'
-                left, right = (control / filename).read_bytes(), (external / filename).read_bytes()
-                require(len(left) == len(right) == size and left == right, 'dump mismatch: ' + filename)
-                comparisons.append({'file': filename, 'size': size, 'sha256': sha(left)})
-            for suffix in ('apu.tsv', 'ppuw.tsv', 'regs.json', 'dma.tsv'):
-                filename = f'{name}.{suffix}'
-                left, right = (control / filename).read_bytes(), (external / filename).read_bytes()
-                require(left and left == right, 'trace mismatch: ' + filename)
-                comparisons.append({'file': filename, 'size': len(left), 'sha256': sha(left)})
+        comparisons = compare_dumps(control, external, (ROOT / script).read_bytes())
         if route == 'star1':
             first = (external / 's1.wram.bin').read_bytes()
             last = (external / 's2.wram.bin').read_bytes()
@@ -168,7 +140,7 @@ def qualify(prefix, report_name=None):
     binary = ROOT / 'local/build' / TARGET / RESTORATIONS[TARGET]['binary']
     for case in ('missing', 'corrupt', 'truncated', 'oversized'):
         directory = ROOT / 'local/captures' / f'{prefix}-reject-{case}'
-        receipt = read_json(directory / 'receipt.json')
+        receipt = read(directory / 'receipt.json')
         log = (directory / 'run.log').read_text()
         require(receipt['binary_sha256'] == sha(binary.read_bytes()) and
                 receipt['rom'] == cfg['output'] and receipt['content'] == identity(TARGET),
