@@ -34,6 +34,22 @@ A retry reuses only completed captures with matching identities and full
 scripted WRAM sets. For incomplete or changed inputs, use a fresh prefix
 and a new `--report PATH`. Existing captures and differing reports are preserved.
 
+For r52, specify the active target during all three steps. Its scripts
+use the four-room intro skip shared with the practice launcher and live
+under `local/probes/demo11-course-survey/demo11-native-product-r52/`.
+The older startup can leave the host in intro room `14B`.
+
+```sh
+target=demo11-native-product-r52
+python3 tools/survey_demo11_courses.py prepare --target "$target" --first 1 --last 2
+python3 tools/survey_demo11_courses.py run --target "$target" --host native --prefix r52-check- --first 1 --last 2
+python3 tools/survey_demo11_courses.py report --target "$target" --host native --prefix r52-check- --first 1 --last 2 --report local/reports/r52-check.json
+```
+
+Both assisted entries reached the intended room in gameplay mode at frame
+240 after transfer. At frame 600, `001` had returned to the map after losing
+a life and `002` was still in gameplay. These samples do not establish clears.
+
 ## Reading the result
 
 | Mode | Meaning |

@@ -122,6 +122,18 @@ class SurveyCaptureTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'native never reached gameplay'):
                 frame_phase.main()
 
+    def test_active_intro_does_not_replace_historical_scripts(self):
+        original = self.script.read_bytes()
+        courses.prepare(1, 1, courses.ACTIVE_PRODUCT)
+        active = self.probes / courses.ACTIVE_PRODUCT / 'course-001.script'
+        self.assertEqual(self.script.read_bytes(), original)
+        script = active.read_text()
+        self.assertIn('until16 010b == 014d', script)
+        self.assertLess(script.index('until 0100 == 0e'), script.index('poke 1f11'))
+        self.assertNotIn('turbo on', script)
+        self.assertEqual(dump_tags(script.encode()), ['entry240', 'entry600'])
+        self.assertEqual(courses.probe_dir(courses.TARGET), self.probes)
+
     def test_partial_run_preserves_evidence_and_requires_new_prefix(self):
         original = self.put('local/captures/part-001/entry600.wram.bin', bytes(0x20000))
         with patch.object(survey.subprocess, 'run') as run:
