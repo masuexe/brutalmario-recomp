@@ -60,14 +60,14 @@ int main(void) {
     unsigned cases = CheckNestedContexts(Caller_M1X1, banks, countof(banks), LAST_DP);
     cases += CheckNestedDeadlines(Caller_M1X1, 1000, 1);
 
-    const unsigned stacks[]={0,1,DEFAULT_STACK_S,DEFAULT_STACK_S};
-    const unsigned guard_pc[]={JSR_PC,CALLEE_PC,CALLEE_PC,CODE_PC};
-    for(unsigned i=0;i<4;++i) {
-        current_s=stacks[i]; current_db=i==2?0x40:0;
-        current_dp=i==3?LAST_DP+1:0;
-        CheckNestedGuard(Caller_M1X1, guard_pc[i]);
-        ++cases;
-    }
+    const NestedGuard guards[] = {
+        {.stack = 0, .pc = JSR_PC},
+        {.stack = 1, .pc = CALLEE_PC},
+        {.stack = DEFAULT_STACK_S, .db = 0x40, .pc = CALLEE_PC},
+        {.stack = DEFAULT_STACK_S, .dp = LAST_DP + 1, .pc = CODE_PC},
+    };
+    for (size_t i = 0; i < countof(guards); ++i)
+        cases += CheckNestedGuard(Caller_M1X1, guards[i]);
     printf("Nested coordinate caller $%02X%04X -> $%02X%04X: "
            "%u state/write-order/clock/continuation cases passed\n",
            CODE_BANK, CODE_PC, CODE_BANK, CALLEE_PC, cases);

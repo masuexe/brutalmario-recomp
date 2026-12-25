@@ -77,19 +77,20 @@ int main(void) {
         }
     }
     visible_fixture=0;
+    const NestedGuard guards[] = {
 #if SAVED_Y
-    const unsigned stacks[]={0,1,2,DEFAULT_STACK_S,DEFAULT_STACK_S};
-    const unsigned guard_pc[]={0xf13e,0xf13e,0xf1a7,0xf1c2,0xf13d};
+        {.stack = 0, .pc = 0xf13e},
+        {.stack = 1, .pc = 0xf13e},
+        {.stack = 2, .pc = 0xf1a7},
 #else
-    const unsigned stacks[]={0,1,DEFAULT_STACK_S,DEFAULT_STACK_S};
-    const unsigned guard_pc[]={0xf06f,0xf1a7,0xf1c2,0xf06f};
+        {.stack = 0, .pc = CODE_PC},
+        {.stack = 1, .pc = 0xf1a7},
 #endif
-    for(unsigned i=0;i<sizeof(stacks)/sizeof(stacks[0]);++i) {
-        current_s=stacks[i]; current_db=i==(SAVED_Y?3:2)?0x40:0;
-        current_dp=i==(SAVED_Y?4:3)?0x1ff1:0;
-        CheckNestedGuard(Sprite_M1X1, guard_pc[i]);
-        ++cases;
-    }
+        {.stack = DEFAULT_STACK_S, .db = 0x40, .pc = 0xf1c2},
+        {.stack = DEFAULT_STACK_S, .dp = 0x1ff1, .pc = CODE_PC},
+    };
+    for (size_t i = 0; i < countof(guards); ++i)
+        cases += CheckNestedGuard(Sprite_M1X1, guards[i]);
     printf("Indexed sprite loop (%s): %u state/write-order/clock/continuation cases passed\n",SAVED_Y?"saved Y":"reset Y",cases);
     return 0;
 }
