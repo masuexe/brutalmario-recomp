@@ -36,7 +36,7 @@ static const uint8_t code[] = {
 #endif
 0xbd,0x65,0x0e,0xeb,0xbd,0x35,0x0e,0xc2,0x20,0x38,0xf9,0x1a,0x00,
 0x99,0x00,0x00,0xe2,0x20,0x60};
-#include "aot_bus_test_support.h"
+#include "aot_nested_call_test_support.h"
 RecompReturn Caller_M1X1(CpuState *cpu);
 RecompReturn Callee_M1X1(CpuState *cpu);
 RecompReturn bank_13_F1C2_M1X1(CpuState *cpu) { return Callee_M1X1(cpu); }
@@ -50,8 +50,6 @@ RecompReturn interp_tier_run_call_frame(CpuState *cpu,uint32_t target,uint32_t s
 static uint32_t interpret(uint32_t pc) {
     return InterpretSynced(pc, stop_pc, 64, g_cpu.emulation);
 }
-static unsigned current_x,current_y,current_db,current_dp,current_pb,current_flags;
-static unsigned current_a,current_b,current_s=DEFAULT_STACK_S;
 static void initialize(void) {
     memset(ram,(current_a^current_b)&255,sizeof(ram));
     memset(&g_cpu,0,sizeof(g_cpu));
@@ -74,42 +72,6 @@ static void initialize(void) {
     SeedReturnFrame(DEFAULT_STACK_S);
     ResetBusTracking();
 }
-static void compare(const BusSnapshot *snapshot) {
-    const CpuState *expected = &snapshot->cpu;
-    cpu_mirrors_to_p(&g_cpu);
-    if (!AccumulatorFlagsAndClocksMatch(expected)) {
-        fprintf(stderr,"coordinate mismatch a=%04X b=%04X P=%02X X=%02X Y=%02X DB=%02X deadline=%llu: A=%04X/%04X P=%02X/%02X clocks=%llu/%llu cycles=%llu/%llu\n",
-                current_a,current_b,current_flags,current_x,current_y,current_db,
-                (unsigned long long)deadline,g_cpu.A,expected->A,g_cpu.P,expected->P,
-                (unsigned long long)g_cpu.master_cycles,(unsigned long long)expected->master_cycles,
-                (unsigned long long)g_cpu.cycles,(unsigned long long)expected->cycles);
-        assert(0);
-    }
-    ASSERT_BUS_STATE(snapshot);
-}
-static unsigned check_case(void) {
-    static BusSnapshot expected, resumed;
-    uint64_t cutoff=deadline;
-    initialize(); uint32_t pc=interpret((current_pb<<16)|CODE_PC);
-    CaptureBusSnapshot(&expected);
-    const bool has_continuation = (pc & 0xffff) != stop_pc;
-    if (has_continuation) {
-        deadline=0; interpret(pc);
-        CaptureBusSnapshot(&resumed);
-    }
-    deadline=cutoff;
-    initialize(); RecompReturn result=Caller_M1X1(&g_cpu);
-    compare(&expected);
-    assert(result==(yielded ? (RecompReturn)(RECOMP_RETURN_LLE_UNWIND_BASE-unwind_parents) : RECOMP_RETURN_NORMAL));
-    assert((pc==((current_pb<<16)|FIXTURE_RETURN_PC) && !yielded) || pc==yielded);
-    if(yielded) {
-        assert(has_continuation);
-        deadline=0; interpret(yielded);
-        assert(g_cpu.S == DEFAULT_STACK_S + 2 && g_cpu.m_flag==1);
-        compare(&resumed);
-    }
-    return 1;
-}
 int main(void) {
     unsigned cases=0;
     const unsigned indices[]={0,1,0xef,0xf0,0xff};
@@ -125,7 +87,7 @@ int main(void) {
         current_flags=0xc7|decimal*8;
         current_pb=CODE_BANK+mirror*0x80; current_db=dbs[di]; current_dp=dps[dpi];
         current_x=indices[xi]; current_y=indices[yi]; g_memsel=fast;
-        deadline=0; cases+=check_case();
+        deadline=0; cases += CheckNestedCase(Caller_M1X1);
     }
     current_pb=CODE_BANK|0x80; current_db=0; current_dp=0x101;
     current_x=0xff; current_y=0xf0;
@@ -133,22 +95,14 @@ int main(void) {
     for(unsigned vi=0;vi<6;++vi) for(unsigned cut=1;cut<=1000;++cut) {
         current_a=values[vi]; current_b=values[(vi+3)%6];
         current_flags=0xc7|decimal*8; g_memsel=fast;
-        deadline=cut; cases+=check_case();
+        deadline=cut; cases += CheckNestedCase(Caller_M1X1);
     }
-    /* Compare precise fallback boundaries with the interpreter stopped before
-       the unsafe operation, including an already-pushed child frame. */
     const unsigned stacks[]={0,1,DEFAULT_STACK_S,DEFAULT_STACK_S};
     const unsigned guard_pc[]={JSR_PC,CALLEE_PC,CALLEE_PC,CODE_PC};
-    static BusSnapshot expected;
     for(unsigned i=0;i<4;++i) {
         current_s=stacks[i]; current_db=i==2?0x40:0;
-        current_dp=i==3?LAST_DP+1:0; deadline=0;
-        stop_pc=guard_pc[i]; initialize(); interpret((current_pb<<16)|CODE_PC);
-        CaptureBusSnapshot(&expected);
-        initialize(); RecompReturn result=Caller_M1X1(&g_cpu);
-        compare(&expected);
-        assert(yielded==((current_pb<<16)|stop_pc));
-        assert(result==(RecompReturn)(RECOMP_RETURN_LLE_UNWIND_BASE-unwind_parents));
+        current_dp=i==3?LAST_DP+1:0;
+        CheckNestedGuard(Caller_M1X1, guard_pc[i]);
         ++cases;
     }
     printf("Nested coordinate caller $%02X%04X -> $%02X%04X: "
