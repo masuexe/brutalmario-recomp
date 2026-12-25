@@ -34,12 +34,21 @@ def node_tile_address(x, y):
     return 0xD400 + (y >> 4) * 16 + ((x >> 4) & 15) + (x >> 8) * 0x200
 
 
+def uses_four_room_intro(target):
+    if target == ACTIVE_PRODUCT:
+        return True
+    prefix = 'demo11-native-product-r'
+    if target.startswith(prefix) and target[len(prefix):].isdigit():
+        return int(target[len(prefix):]) >= 46
+    return False
+
+
 def probe_dir(target):
-    return PROBE_DIR / target if target == ACTIVE_PRODUCT else PROBE_DIR
+    return PROBE_DIR / target if uses_four_room_intro(target) else PROBE_DIR
 
 
 def startup(target=TARGET):
-    if target == ACTIVE_PRODUCT:
+    if uses_four_room_intro(target):
         # M1 adds turbo itself. Let the map settle after the four intro rooms.
         return FAST_STARTUP.removeprefix('turbo on\n') + 'wait 60\n'
     return (ROOT / 'recomp/inputs/m1-route.script').read_text().split('dump map')[0]

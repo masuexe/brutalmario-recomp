@@ -71,6 +71,43 @@ class WindowsLauncherTests(unittest.TestCase):
             child.assert_called_once()
             self.assertFalse(list(play.glob('*.exe')))
 
+    def test_r52_retains_verified_windows_build_and_save_backup_after_r53_promotion(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        target = 'demo11-native-product-r52'
+        rom = root / 'local/restoration' / target / 'rom.sfc'
+        rom.parent.mkdir(parents=True)
+        rom.write_bytes(b'rom')
+        config = root / 'config/restorations' / (target + '.json')
+        config.parent.mkdir(parents=True)
+        config.write_text(json.dumps({
+            'output': {'sha256': windows.sha256(rom.read_bytes())},
+            'native_enhancements': True,
+        }))
+        play = root / 'session'
+        save = play / 'saves/save.srm'
+        save.parent.mkdir(parents=True)
+        save.write_bytes(b'original')
+        source = root / 'r52.exe'
+        source.write_bytes(b'r52-build')
+        argv = ['windows', '--target', target, '--exe', str(source), '--play-dir', str(play),
+                '--complete-all', '--room', '0xff']
+        receipt = {'binary_sha256': windows.sha256(b'r52-build')}
+        with patch.object(windows, 'ROOT', root), patch.object(sys, 'argv', argv), \
+             patch.object(windows.native_build, 'verify_binary', return_value=receipt) as verify, \
+             patch.object(windows, 'pack_environment', return_value={}), \
+             patch.object(host_launch.sys, 'platform', 'win32'), redirect_stdout(io.StringIO()), \
+             patch.object(windows.subprocess, 'run') as child:
+            child.return_value = windows.subprocess.CompletedProcess([], 0)
+            self.assertEqual(windows.main(), 0)
+            verify.assert_called_once_with(
+                target,
+                root / 'local/build-windows' / target / (windows.RESTORATIONS[target]['binary'] + '.exe'),
+                windows=True,
+            )
+            self.assertFalse(save.exists())
+            self.assertEqual(save.with_name('save.srm.before-cheat').read_bytes(), b'original')
+            self.assertIn('until16 010b == 014d', (play / 'cheat.script').read_text())
+
     def test_music_slot_is_added_by_the_launcher(self):
         text = windows.add_music(windows.build_script(), 0xA5)
         self.assertIn('forcepoke 0dda a5', text)

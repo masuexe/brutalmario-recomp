@@ -78,27 +78,37 @@ def add_music(script_text, slot):
     return script_text.replace('turbo off\n', block + 'turbo off\n')
 
 
-def active_image(override):
-    name = RESTORATIONS[ACTIVE_PRODUCT]['binary'] + '.exe'
-    binary = ROOT / 'local/build-windows' / ACTIVE_PRODUCT / name
+def uses_verified_windows_build(target, config=None):
+    if target == ACTIVE_PRODUCT:
+        return True
+    if config is None:
+        path = ROOT / 'config/restorations' / (target + '.json')
+        if path.is_file():
+            config = json.loads(path.read_text())
+    return bool(config and config.get('native_enhancements'))
+
+
+def active_image(target, override):
+    name = RESTORATIONS[target]['binary'] + '.exe'
+    binary = ROOT / 'local/build-windows' / target / name
     try:
-        receipt = native_build.verify_binary(ACTIVE_PRODUCT, binary, windows=True)
+        receipt = native_build.verify_binary(target, binary, windows=True)
         image = (override or binary).read_bytes()
         if sha256(image) != receipt['binary_sha256']:
             raise ValueError('executable differs from the verified Windows build')
         return image
     except (OSError, ValueError, KeyError) as error:
-        raise SystemExit(f'Check the Windows build for {ACTIVE_PRODUCT}: {error}') from error
+        raise SystemExit(f'Check the Windows build for {target}: {error}') from error
 
 
-def launch(args, executable, rom, script_path, config_path):
+def launch(args, executable, rom, script_path, config_path, *, verified_build=False):
     play_dir = script_path.parent
     packs = pack_environment(args.target, 'windows')
     environment = host_environment('windows', packs)
     command = host_command('windows', executable, config=config_path, rom=rom, script=script_path)
     print('launch:', ' '.join(command))
     print('packs:', len(packs))
-    if args.target == ACTIVE_PRODUCT and args.complete_all:
+    if verified_build and args.complete_all:
         backup_save(play_dir)
     result = subprocess.run(command, env=environment, cwd=str(play_dir))
     return result.returncode
@@ -118,8 +128,10 @@ def main():
     if args.target not in RESTORATIONS:
         raise SystemExit('unknown target: ' + args.target)
     play_dir = (args.play_dir or ROOT / 'local/play' / (args.target + '-windows')).resolve()
-    active = args.target == ACTIVE_PRODUCT
-    script_text = session_script(args, play_dir, historical_windows=not active)
+    config_path_json = ROOT / 'config/restorations' / (args.target + '.json')
+    config = json.loads(config_path_json.read_text()) if config_path_json.is_file() else None
+    verified_build = uses_verified_windows_build(args.target, config)
+    script_text = session_script(args, play_dir, historical_windows=not verified_build)
     if args.music is not None:
         script_text = add_music(script_text, args.music)
     if args.emit:
@@ -127,7 +139,8 @@ def main():
         print('wrote', args.emit)
         return 0
 
-    config = json.loads((ROOT / 'config/restorations' / (args.target + '.json')).read_text())
+    if config is None:
+        raise SystemExit(f'missing restoration config: {config_path_json}')
     rom = ROOT / 'local/restoration' / args.target / 'rom.sfc'
     if not rom.is_file():
         raise SystemExit('missing ROM; run the restoration builder first')
@@ -135,8 +148,8 @@ def main():
     if rom_sha != config['output']['sha256']:
         raise SystemExit('ROM identity differs from the config')
 
-    if active:
-        image = active_image(args.exe)
+    if verified_build:
+        image = active_image(args.target, args.exe)
         # As in the package build, both platforms use the staged mod catalog.
         catalog_host = ROOT / 'local/build' / args.target / RESTORATIONS[args.target]['binary']
         config_path = prepare_session(catalog_host, play_dir)
@@ -162,8 +175,8 @@ def main():
         print('dry run: checked executable and wrote script')
         return 0
 
-    if not active:
-        return launch(args, executable, rom, script_path, config_path)
+    if not verified_build:
+        return launch(args, executable, rom, script_path, config_path, verified_build=False)
 
     # The host writes keybinds next to its executable. Keep them in the session
     # and leave the build untouched even when WSL needs the execute bit.
@@ -172,7 +185,7 @@ def main():
         staged.close()
         executable = Path(staged.name)
         executable.chmod(0o755)
-        return launch(args, executable, rom, script_path, config_path)
+        return launch(args, executable, rom, script_path, config_path, verified_build=True)
 
 
 if __name__ == '__main__':

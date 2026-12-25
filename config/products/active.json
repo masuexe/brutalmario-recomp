@@ -1,10 +1,10 @@
 {
-  "target": "demo11-native-product-r52",
+  "target": "demo11-native-product-r53",
   "patch": {
-    "size": 3758410,
-    "sha256": "aa601abad2e43cb1b77fac68c837b9e9b033b6c02b39bdea0b7b9a74e748ccfa"
+    "size": 3758282,
+    "sha256": "d09a6483deeed3d2283a6d04096cd53df2e76ea9f96873a0b23a36503f266796"
   },
-  "recipe_sha256": "1a3d5ad7d70bd88d698a36e0276d483c5e6fa4381e8b246468bc4ff7ebf26ea0",
-  "symbols_sha256": "e102d12834d8efb03edfd0da90047b6711c534c0ab6ba7722e66cb119562cc56",
+  "recipe_sha256": "8d9f3ec7261e2393d8441d6d4263dbd7efe1cf704855cf3d34f15cdb361812aa",
+  "symbols_sha256": "bb937617289096a834b88ba232cf1a89ed72b10ab39f0f0bae83f253cb3c91f8",
   "pack_count": 71
 }
