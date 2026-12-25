@@ -8,14 +8,15 @@ save. The report records the load result and the room mapping.
 
 Actions:
   prepare  Write the probe scripts for a translevel range.
-  run      Run the reference host for each prepared script.
+  run      Run the selected host for each prepared script.
   report   Summarize the captures into a JSON report and a text table.
 """
 import argparse
-import json
-import subprocess
-import sys
 from pathlib import Path
+
+from prepare_rom import write_new_or_verify
+from recipe_checks import write_report
+from survey_capture import capture_dir, run_survey, verify_capture
 
 ROOT = Path(__file__).resolve().parents[1]
 TARGET = 'demo11-fix-batch-p'
@@ -58,9 +59,7 @@ def prepare(first, last):
     for translevel in range(first, last + 1):
         path = PROBE_DIR / f'course-{translevel:03X}.script'
         content = script_for(translevel)
-        if path.exists() and path.read_text() != content:
-            raise SystemExit(f'refusing to overwrite a different script: {path}')
-        path.write_text(content)
+        write_new_or_verify(path, content.encode())
         total += 1
     print(f'Prepared {total} scripts in {PROBE_DIR.relative_to(ROOT)}')
 
@@ -69,38 +68,10 @@ def capture_name(prefix, translevel):
     return f'{prefix}{translevel:03X}'
 
 
-def run(first, last, target=TARGET, prefix=CAPTURE_PREFIX):
-    failures = []
-    for translevel in range(first, last + 1):
-        script = PROBE_DIR / f'course-{translevel:03X}.script'
-        if not script.exists():
-            failures.append((f'{translevel:03X}', 'missing script'))
-            continue
-        name = capture_name(prefix, translevel)
-        directory = ROOT / 'local/captures' / name
-        complete = directory / 'entry600.wram.bin'
-        if complete.exists() and complete.stat().st_size == 0x20000:
-            print(f'{translevel:03X} already captured')
-            continue
-        if directory.exists():
-            import shutil
-            shutil.rmtree(directory)
-        command = [sys.executable, str(ROOT / 'tools/m1.py'), 'reference',
-                   '--target', target, '--script', str(script), '--capture', name]
-        try:
-            subprocess.run(command, cwd=ROOT, check=True,
-                           stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
-                           timeout=180)
-        except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
-            failures.append((f'{translevel:03X}', str(error)[:160]))
-            print(f'{translevel:03X} failed: {str(error)[:120]}')
-            continue
-        print(f'{translevel:03X} captured')
-    if failures:
-        print('Failures:')
-        for key, reason in failures:
-            print(f'  {key}: {reason}')
-    return 1 if failures else 0
+def run(first, last, target=TARGET, prefix=CAPTURE_PREFIX, host='reference'):
+    cases = ((level, PROBE_DIR / f'course-{level:03X}.script', capture_name(prefix, level))
+             for level in range(first, last + 1))
+    return int(bool(run_survey(host, target, cases)))
 
 
 def sample(directory, tag):
@@ -118,24 +89,25 @@ def sample(directory, tag):
             'lives_minus_one': body[0x0dbe]}
 
 
-def report(first, last, target=TARGET, prefix=CAPTURE_PREFIX, report_path=REPORT):
-    report_path = report_path.resolve()
+def report(first, last, target=TARGET, prefix=CAPTURE_PREFIX, report_path=REPORT, host='reference'):
     entries = []
     for translevel in range(first, last + 1):
-        directory = ROOT / 'local/captures' / capture_name(prefix, translevel)
+        directory = capture_dir(capture_name(prefix, translevel))
         entry = {'translevel': f'{translevel:03X}',
                  'capture': str(directory.relative_to(ROOT))}
         if not directory.exists():
             entry['result'] = 'missing'
         else:
-            receipt = directory / 'receipt.json'
-            if receipt.exists():
-                entry['rom_sha256'] = json.loads(receipt.read_text())['rom_sha256']
+            script = PROBE_DIR / f'course-{translevel:03X}.script'
+            receipt = verify_capture(directory, host, target, script)
+            entry['rom_sha256'] = receipt['rom_sha256']
             early = sample(directory, 'entry240')
             late = sample(directory, 'entry600')
             entry['samples'] = {'entry240': early, 'entry600': late}
             if late is None:
                 entry['result'] = 'no-sample'
+            elif late['mode'] in ('12', '14') and int(late['translevel'], 16) != translevel:
+                entry['result'] = 'wrong-translevel'
             elif late['mode'] == '14':
                 entry['result'] = 'playable'
             elif late['mode'] == '12':
@@ -146,11 +118,9 @@ def report(first, last, target=TARGET, prefix=CAPTURE_PREFIX, report_path=REPORT
         late = entry.get('samples', {}).get('entry600') or {}
         print(f"{entry['translevel']} {entry['result']:20s} "
               f"room={late.get('room', '-')} mode={late.get('mode', '-')}")
-    report_path.parent.mkdir(parents=True, exist_ok=True)
-    report_path.write_text(json.dumps({'target': target, 'host': 'reference',
-                                       'first': f'{first:03X}', 'last': f'{last:03X}',
-                                       'entries': entries}, indent=2) + '\n')
-    print(f'Report: {report_path.relative_to(ROOT)}')
+    write_report(report_path, {'target': target, 'host': host,
+                               'first': f'{first:03X}', 'last': f'{last:03X}', 'entries': entries})
+    print(f'Report: {report_path}')
 
 
 def main():
@@ -158,6 +128,7 @@ def main():
     parser.add_argument('action', choices=['prepare', 'run', 'report'])
     parser.add_argument('--first', type=lambda text: int(text, 0), default=0x001)
     parser.add_argument('--last', type=lambda text: int(text, 0), default=0x020)
+    parser.add_argument('--host', choices=('reference', 'native'), default='reference')
     parser.add_argument('--target', default=TARGET)
     parser.add_argument('--prefix', default=CAPTURE_PREFIX)
     parser.add_argument('--report', type=Path, default=REPORT)
@@ -167,9 +138,9 @@ def main():
     if args.action == 'prepare':
         prepare(args.first, args.last)
     elif args.action == 'run':
-        raise SystemExit(run(args.first, args.last, args.target, args.prefix))
+        raise SystemExit(run(args.first, args.last, args.target, args.prefix, args.host))
     else:
-        report(args.first, args.last, args.target, args.prefix, args.report)
+        report(args.first, args.last, args.target, args.prefix, args.report, args.host)
 
 
 if __name__ == '__main__':

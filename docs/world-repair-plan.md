@@ -9,6 +9,15 @@ World 1 Grassland, World 2 Forest, World 3 Bay, World 4 Cave, World 5 Plateau,
 World 6 Sky, World 7 Snowfield, World 8 Bowser's Valley, then Star World.
 `config/world-map.json` holds the room lists, from the walkthrough reference.
 
+World parity retries preserve incomplete and stale capture directories.
+`--force` requests fresh captures. Each phase probe uses a new script, capture
+pair and report. Follow the printed report path for the capture names.
+Reuse requires matching host settings and, for native captures, the build
+receipt including packs, patches and analysis. Empty or zero-filled samples
+are invalid. World parity requires gameplay in the selected translevel on
+both hosts at frames 240 and 600. A dense phase comparison allows transitions
+but requires at least one gameplay frame per host.
+
 ## Detection methods
 
 | Reported symptom | Detection |

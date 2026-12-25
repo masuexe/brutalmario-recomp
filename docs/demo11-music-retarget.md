@@ -178,6 +178,12 @@ The audit tool is `tools/audit_demo11_music_selection.py`. It writes
 fixture: it proves the song selection of a direct room entry, not an ordinary
 course route and not an audible match.
 
+For a repeat run, choose a fresh `--prefix` and `--report PATH`. Use the
+same prefix for capture and reporting. The report now keeps the build ID in
+`target` and each expected slot in `reviewed_target`. Older reports could
+put the last room's slot in the build field. A gameplay sample from a
+different room is labelled `wrong-room` even when the selection byte agrees.
+
 ## Rooms that inherit their song
 
 The user report marks several courses with `*`, which means "play the song of
