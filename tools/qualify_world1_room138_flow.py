@@ -8,6 +8,7 @@ import argparse
 import json
 from pathlib import Path
 
+from recipe_checks import write_report
 from prepare_rom import verify
 from qualify_world1_next_course import require, sha, word
 
@@ -23,7 +24,9 @@ def donor_route():
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--prepare-donor-script', action='store_true')
+    parser.add_argument('--output', type=Path, default=ROOT / 'local/reports/world1-room138-flow-qualification.json')
     args = parser.parse_args()
+    output = args.output
     if args.prepare_donor_script:
         content = donor_route()
         require(not DONOR.exists() or DONOR.read_text() == content, 'refusing to replace a different script')
@@ -163,9 +166,8 @@ def main():
                          'Route counters match the donor, but off-route custom blocks and',
                          'collectibles are not audited, and the clear-bonus score is excluded.',
                          'Audible output and room106 music correction remain outside scope.']}
-    output = ROOT / 'local/reports/world1-room138-flow-qualification.json'
-    output.write_text(json.dumps(report, indent=2) + '\n')
-    print('Room138 flow checks passed: ' + str(output.relative_to(ROOT)))
+    write_report(output, report)
+    print('Room138 flow checks passed: ' + str(output))
 
 
 if __name__ == '__main__':

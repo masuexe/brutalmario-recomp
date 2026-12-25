@@ -6,9 +6,9 @@ Slot matches use real timed jumps; Santa and reindeer are guest-generated.
 The flame check samples sixteen consecutive frames, including both animations.
 This is bounded qualification of the reported defects, not all-course acceptance.
 """
-import json
 from pathlib import Path
 
+from recipe_checks import report_cli, write_report
 from audit_demo11_line import allowed_regions
 from m1 import ROOT
 from prepare_rom import verify
@@ -39,7 +39,7 @@ def flames(body):
     return tiles
 
 
-def main():
+def main(output=ROOT / 'local/reports/demo11-star-visuals.json'):
     base, _ = image(BASE)
     intermediate, resources = image(INTERMEDIATE)
     final, finish = image(HEAD)
@@ -174,10 +174,9 @@ def main():
                           'Santa probes use position/immunity fixtures and real timed slot matches; no reward, actor or completion state is fabricated.',
                           'The fuel hook is scoped to active room009; recipient behavior outside it is retained and cap expiry is rerun.',
                           'Center entry and broader restoration scope remain open.'])
-    output = ROOT / 'local/reports/demo11-star-visuals.json'
-    output.write_text(json.dumps(report, indent=2) + '\n')
-    print('Star visual recovery checks passed: ' + str(output.relative_to(ROOT)))
+    write_report(output, report)
+    print('Star visual recovery checks passed: ' + str(output))
 
 
 if __name__ == '__main__':
-    main()
+    report_cli(main)

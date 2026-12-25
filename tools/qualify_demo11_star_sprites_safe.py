@@ -12,6 +12,7 @@ import struct
 import wave
 from pathlib import Path
 
+from recipe_checks import report_cli, write_report
 from audit_demo11_line import allowed_regions
 from m1 import ROOT
 from prepare_rom import verify
@@ -58,7 +59,7 @@ def state(directory, tag):
     return body
 
 
-def main():
+def main(output=ROOT / 'local/reports/demo11-star-sprites-safe.json'):
     cfg = read_json(ROOT / 'config/restorations' / (HEAD + '.json'))
     rom = (ROOT / 'local/restoration' / HEAD / 'rom.sfc').read_bytes()
     base = (ROOT / 'local/restoration' / cfg['base_restoration'] / 'rom.sfc').read_bytes()
@@ -187,10 +188,9 @@ def main():
                           'Lower-inner full clear, caps, DK, death/re-entry and music correspondence remain open.',
                           'PCM energy is not human listening acceptance; framebuffer equality is not claimed.',
                           'Other course traversals and original World 1 routes have not been rerun on this head.'])
-    output = ROOT / 'local/reports/demo11-star-sprites-safe.json'
-    output.write_text(json.dumps(report, indent=2) + '\n')
-    print('Safe Star sprite checks passed: ' + str(output.relative_to(ROOT)))
+    write_report(output, report)
+    print('Safe Star sprite checks passed: ' + str(output))
 
 
 if __name__ == '__main__':
-    main()
+    report_cli(main)

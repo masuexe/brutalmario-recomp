@@ -7,6 +7,7 @@ unassisted traversal, collectibles, or audible song identity.
 import json
 from pathlib import Path
 
+from recipe_checks import report_cli, write_report
 from prepare_rom import verify
 from qualify_world1_next_course import require, sha, word
 
@@ -14,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / 'recomp/inputs/world1-next-course-two-pipes.script'
 
 
-def main():
+def main(output=ROOT / 'local/reports/world1-two-pipes-qualification.json'):
     config = json.loads((ROOT / 'config/restorations/world1-next-course.json').read_text())
     candidate = (ROOT / 'local/restoration/world1-next-course/rom.sfc').read_bytes()
     donor = (ROOT / 'local/content-versions/demo8/rom.sfc').read_bytes()
@@ -101,10 +102,9 @@ def main():
         'limits': ['Assisted movement skips traversal obstacles; no unassisted route claim.',
                    'No collectible or audible music qualification; room106 music remains deferred.'],
     }
-    output = ROOT / 'local/reports/world1-two-pipes-qualification.json'
-    output.write_text(json.dumps(report, indent=2) + '\n')
-    print('Assisted two-pipe checks passed: ' + str(output.relative_to(ROOT)))
+    write_report(output, report)
+    print('Assisted two-pipe checks passed: ' + str(output))
 
 
 if __name__ == '__main__':
-    main()
+    report_cli(main)

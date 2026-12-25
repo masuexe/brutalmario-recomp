@@ -9,6 +9,8 @@ sampled tag, plus the scenario key variables at the final sample.
 import json
 from pathlib import Path
 
+from recipe_checks import report_cli, write_report
+from capture_dumps import checked_tags
 from m1 import ROOT as REPO_ROOT
 from prepare_rom import verify
 from qualify_world1_next_course import require, sha, word
@@ -29,22 +31,23 @@ ROUTES = [
 KEY_BYTES = {'goal_tape': 0x1493, 'map_state': 0x1ECB, 'events': 0x13CE, 'submap': 0x1F11}
 
 
-def main():
+def main(output=ROOT / 'local/reports/demo11-world1-route-parity.json'):
     candidate = (ROOT / 'local/restoration' / HEAD / 'rom.sfc').read_bytes()
     cfg = json.loads((ROOT / 'config/restorations' / (HEAD + '.json')).read_text())
     verify(candidate, cfg['output'], 'candidate')
     build = json.loads((ROOT / 'local/build' / HEAD / 'm1-build.json').read_text())
     binary = ROOT / 'local/build' / HEAD / BINARY
+    require(build['rom_sha256'] == sha(candidate), 'native build ROM differs')
     require(sha(binary.read_bytes()) == build['binary_sha256'], 'native build identity differs')
 
+    reference_sha = sha((ROOT / 'local/build/snesref/snesref').read_bytes())
     report = {'scope': __doc__.strip(), 'head': HEAD, 'candidate_rom_sha256': sha(candidate),
               'binary_sha256': build['binary_sha256'], 'routes': {}}
     for label, script_name in ROUTES:
         ref_dir = ROOT / 'local/captures' / ('d11-w1-' + label)
         nat_dir = ROOT / 'local/captures' / ('d11-w1n-' + label)
         script = (ROOT / 'recomp/inputs' / script_name).read_bytes()
-        tags = sorted(p.name[:-len('.wram.bin')] for p in ref_dir.glob('*.wram.bin'))
-        require(tags, 'no samples in ' + label)
+        tags = checked_tags(script, ref_dir, nat_dir)
         entry = {'reference': {}, 'native': {}, 'tags': tags}
         modes = {}
         for host, directory in (('reference', ref_dir), ('native', nat_dir)):
@@ -52,9 +55,18 @@ def main():
             require(receipt['rom_sha256'] == sha(candidate), 'capture ROM differs: ' + label + '/' + host)
             require(receipt.get('route_sha256', receipt.get('script_sha256')) == sha(script),
                     'capture route differs: ' + label + '/' + host)
+            require(receipt['stage'] == host and receipt['target'] == HEAD,
+                    f'{label}/{host} capture role differs')
+            expected = build['binary_sha256'] if host == 'native' else reference_sha
+            require(receipt['host_binary_sha256'] == expected, f'{label}/{host} binary differs')
             if host == 'native':
-                require(receipt['host_binary_sha256'] == build['binary_sha256'],
-                        'capture binary differs: ' + label)
+                require((directory / 'input.script').read_bytes() == b'turbo on\n' + script,
+                        f'{label} executed script differs')
+            log = (directory / 'run.log').read_text()
+            finished = ('exit: script quit after' in log if host == 'native'
+                        else ' quit' in log and '[wav closed:' in log)
+            require(finished and 'TIMEOUT' not in log and 'timed out' not in log and 'BRK' not in log,
+                    f'{label}/{host} route incomplete')
             entry[host]['receipt'] = receipt
             modes[host] = []
             for tag in tags:
@@ -84,10 +96,9 @@ def main():
                               'because input timing differs, so positions are excluded.',
                               'The room 010 full two-pipes route and the two obsolete 1-1 routes',
                               'are not part of this set (recorded separately).']
-    output = ROOT / 'local/reports/demo11-world1-route-parity.json'
-    output.write_text(json.dumps(report, indent=2) + '\n')
-    print('World 1 route parity checks passed: ' + str(output.relative_to(ROOT)))
+    write_report(output, report)
+    print('World 1 route parity checks passed: ' + str(output))
 
 
 if __name__ == '__main__':
-    main()
+    report_cli(main)

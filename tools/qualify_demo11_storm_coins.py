@@ -5,6 +5,7 @@ import json
 from m1 import ROOT
 from runtime_patches import patch_plan
 
+from recipe_checks import report_cli, write_report
 ROM_SHA = '48891cf75b570e4118f8646f7f216d50505d047edc40341b3d0dccdc8cc3022c'
 OLD_BINARY_SHA = 'd8879d7e5d41692d40f1a08b501fad7156469916142d78a62a8817924113a6cb'
 SCRIPT = ROOT / 'recomp/inputs/demo11-storm-dragon-coins.script'
@@ -38,7 +39,7 @@ def capture(name, expected_binary=None):
     return directory, receipt
 
 
-def main():
+def main(output=ROOT / 'local/reports/demo11-storm-coins.json'):
     build = json.loads((ROOT / 'local/build/demo11-fix-batch-p/m1-build.json').read_text())
     binary = ROOT / 'local/build/demo11-fix-batch-p/BrutalMarioDemo11FixBatchPSNESRecomp'
     require(sha(binary.read_bytes()) == build['binary_sha256'], 'build binary differs')
@@ -107,11 +108,10 @@ def main():
     require('script f=4439 quit' in (animal / 'run.log').read_text(),
             'animal regression did not finish')
     report['legacy_upload_regression'] = receipt
-    output = ROOT / 'local/reports/demo11-storm-coins.json'
-    output.write_text(json.dumps(report, indent=2) + '\n')
+    write_report(output, report)
     print('Storm Dragon Coins: five pickups, extra life, Map16/tilemap parity, '
           'both renderers, interpreter and old-build negative control passed')
 
 
 if __name__ == '__main__':
-    main()
+    report_cli(main)

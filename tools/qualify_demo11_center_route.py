@@ -11,6 +11,7 @@ lower-inner clear or an unassisted route.
 import json
 from pathlib import Path
 
+from recipe_checks import report_cli, write_report
 from audit_demo11_line import allowed_regions
 from m1 import ROOT
 from prepare_rom import verify
@@ -141,7 +142,7 @@ def verify_recipe():
 def check_states(directory, label, reference=None):
     bodies = {tag: state(directory, tag) for tag in TAGS}
     lower, moving = bodies['lower_node'], bodies['moving_up']
-    center, anim = bodies['center_arrival'], bodies['center_anim']
+    center = bodies['center_arrival']
     entry = bodies['entry_attempt']
     require(word(lower, 0x1F17) == 0x178 and word(lower, 0x1F19) == 0x1C8,
             'lower-inner start position differs: ' + label)
@@ -171,7 +172,7 @@ def check_states(directory, label, reference=None):
     return bodies
 
 
-def main():
+def main(output=ROOT / 'local/reports/demo11-center-route.json'):
     base, final, cfg, donor, changed = verify_recipe()
     captures, results = {}, {}
 
@@ -199,7 +200,7 @@ def main():
     results['native'] = dict(native_first, animation_pixels=native_animation)
 
     directory, receipt = capture('d11-center-only1-ref', DONOR, SCRIPT)
-    donor_bodies = check_states(directory, 'demoOnly1 predecessor', reference_bodies)
+    check_states(directory, 'demoOnly1 predecessor', reference_bodies)
     captures[directory.name] = receipt
     donor_first = display(directory, 'center_arrival')
     require(donor_first['colours'] >= 50, 'demoOnly1 center display is unexpectedly dark')
@@ -239,10 +240,9 @@ def main():
                           'The center special-warp-star display is sampled as two animated frames; its colour phase is not compared pixel by pixel with the donor.',
                           'The center course is entered at room 00A on both hosts; its accepted unfinished boss ending is unchanged and no clear is claimed.',
                           'The center node/level restoration does not qualify the other full-course, DK or death coverage.'])
-    output = ROOT / 'local/reports/demo11-center-route.json'
-    output.write_text(json.dumps(report, indent=2) + '\n')
-    print('Center-route warp-star checks passed: ' + str(output.relative_to(ROOT)))
+    write_report(output, report)
+    print('Center-route warp-star checks passed: ' + str(output))
 
 
 if __name__ == '__main__':
-    main()
+    report_cli(main)

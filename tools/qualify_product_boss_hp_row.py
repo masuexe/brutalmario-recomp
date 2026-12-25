@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Qualify the boss HP row for rooms 08A, 08B and 091 in product r26."""
-import json
 from pathlib import Path
 
+from recipe_checks import report_cli, write_report
 from restore_star_world_1 import lorom, sha
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -73,7 +73,7 @@ def check_room(capture, room, tag, label_tiles):
     return first
 
 
-def main():
+def main(output=REPORT):
     changed = check_image()
     rooms = {}
     for capture, room, tag, label in (
@@ -93,11 +93,10 @@ def main():
         'rooms': {key: value[8:18] for key, value in rooms.items()},
         'reference_row': expected,
     }
-    REPORT.parent.mkdir(parents=True, exist_ok=True)
-    REPORT.write_text(json.dumps(report, indent=2) + '\n')
+    write_report(output, report)
     print('passed: %d changed bytes, rooms %s' % (len(changed), sorted(rooms)))
-    print('report:', REPORT)
+    print('report:', output)
 
 
 if __name__ == '__main__':
-    main()
+    report_cli(main)

@@ -12,6 +12,7 @@ music 2F is restored, so observable qualification waits for the music descendant
 import json
 from pathlib import Path
 
+from recipe_checks import report_cli, write_report
 from prepare_rom import verify
 from restore_star_world_1 import lz2, lorom, pointer_offset
 from qualify_world1_next_course import require, sha, word
@@ -20,7 +21,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = 'recomp/inputs/world1-room010-terrain.script'
 
 
-def main():
+def main(output=ROOT / 'local/reports/demo11-room010-gfx-construction.json'):
     cfg = json.loads((ROOT / 'config/restorations/demo11-room010-gfx.json').read_text())
     candidate = (ROOT / 'local/restoration/demo11-room010-gfx/rom.sfc').read_bytes()
     base = (ROOT / 'local/restoration/demo11-room106/rom.sfc').read_bytes()
@@ -111,10 +112,9 @@ def main():
               'limits': ['Intermediate descendant; not a course qualification.',
                          'Music 2F and custom sprite 8D are still missing.',
                          'World 1 as a whole is not qualified on Demo 1-1.']}
-    output = ROOT / 'local/reports/demo11-room010-gfx-construction.json'
-    output.write_text(json.dumps(report, indent=2) + '\n')
-    print('Demo11 room010 graphics construction checks passed: ' + str(output.relative_to(ROOT)))
+    write_report(output, report)
+    print('Demo11 room010 graphics construction checks passed: ' + str(output))
 
 
 if __name__ == '__main__':
-    main()
+    report_cli(main)

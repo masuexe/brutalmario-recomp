@@ -8,6 +8,7 @@ import json
 import re
 from pathlib import Path
 
+from recipe_checks import report_cli, write_report
 from audit_demo11_line import allowed_regions
 from m1 import ROOT
 from prepare_rom import verify
@@ -57,7 +58,7 @@ def donor_capture(room, donor_pin):
     return directory, receipt
 
 
-def main():
+def main(output=ROOT / 'local/reports/demo11-hp-bars-qualification.json'):
     cfg = load(ROOT / 'config/restorations' / (TARGET + '.json'))
     base_cfg = load(ROOT / 'config/restorations' / (BASE + '.json'))
     require(cfg['base_restoration'] == BASE and cfg['base_output'] == base_cfg['output'], 'parent differs')
@@ -161,9 +162,9 @@ def main():
     report = dict(target=TARGET, rom_sha256=cfg['output']['sha256'], binary_sha256=build['binary_sha256'],
                   reference_core_sha256=CORE_SHA, changed_bytes=len(changed), captures=receipts,
                   scope='HP uploads and fixture damage only; no unassisted traversal or boss clear')
-    (ROOT / 'local/reports/demo11-hp-bars-qualification.json').write_text(json.dumps(report, indent=2) + '\n')
+    write_report(output, report)
     print('HP bar checks passed: BC boss, CC Mario/damage, both hosts, interpreter, ordinary HUD and fuel')
 
 
 if __name__ == '__main__':
-    main()
+    report_cli(main)

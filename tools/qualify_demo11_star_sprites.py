@@ -12,9 +12,10 @@ the replacement. Upper-inner and snow show runtime numbers alive on both hosts.
 import json
 from pathlib import Path
 
+from recipe_checks import report_cli, write_report
 from m1 import ROOT as REPO_ROOT
 from prepare_rom import verify
-from qualify_world1_next_course import require, sha, word
+from qualify_world1_next_course import require, sha
 
 ROOT = Path(REPO_ROOT)
 HEAD = 'demo11-star-sprites'
@@ -25,7 +26,7 @@ IDS = (0x7A, 0x57, 0x58, 0x17, 0x28, 0x24, 0x15, 0x45, 0x50, 0x37, 0x30)
 DEFAULT = '0000ffffffffffff218001218001ffff'
 
 
-def main():
+def main(output=ROOT / 'local/reports/demo11-star-sprites-qualification.json'):
     candidate = (ROOT / 'local/restoration' / HEAD / 'rom.sfc').read_bytes()
     cfg = json.loads((ROOT / 'config/restorations' / (HEAD + '.json')).read_text())
     verify(candidate, cfg['output'], 'candidate')
@@ -77,10 +78,9 @@ def main():
         'limits': ['Per-course traversal, enemy behaviour and clear flow for the nine Star World '
                    'rooms remain open; sprite-by-sprite behaviour parity is not claimed.'],
     }
-    output = ROOT / 'local/reports/demo11-star-sprites-qualification.json'
-    output.write_text(json.dumps(report, indent=2) + '\n')
-    print('Star sprites checks passed: ' + str(output.relative_to(ROOT)))
+    write_report(output, report)
+    print('Star sprites checks passed: ' + str(output))
 
 
 if __name__ == '__main__':
-    main()
+    report_cli(main)

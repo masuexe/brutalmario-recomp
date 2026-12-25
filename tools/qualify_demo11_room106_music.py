@@ -13,11 +13,12 @@ import math
 import struct
 import wave
 
+from recipe_checks import report_cli, write_report
 from m1 import ROOT as REPO_ROOT
 from prepare_rom import verify
-from qualify_world1_next_course import require, sha, word
+from qualify_world1_next_course import require, sha
 
-ROOT = Path = REPO_ROOT
+ROOT = REPO_ROOT
 HEAD = 'demo11-room106-music'
 BINARY = 'BrutalMarioDemo11Room106MusicSNESRecomp'
 BOTH_SCRIPT = ROOT / 'recomp/inputs/demo11-room106-music-both.script'
@@ -38,7 +39,7 @@ def feats(path, at_s=55.0, dur=6.0):
     return rms, zc
 
 
-def main():
+def main(output=ROOT / 'local/reports/demo11-room106-music-qualification.json'):
     candidate = (ROOT / 'local/restoration' / HEAD / 'rom.sfc').read_bytes()
     cfg = json.loads((ROOT / 'config/restorations' / (HEAD + '.json')).read_text())
     verify(candidate, cfg['output'], 'candidate')
@@ -105,10 +106,9 @@ def main():
                    'the audition decision (song 33) is user-provided.',
                    'Other courses keep their existing music; only the room106 default request changes.'],
     }
-    output = ROOT / 'local/reports/demo11-room106-music-qualification.json'
-    output.write_text(json.dumps(report, indent=2) + '\n')
-    print('Room106 music checks passed: ' + str(output.relative_to(ROOT)))
+    write_report(output, report)
+    print('Room106 music checks passed: ' + str(output))
 
 
 if __name__ == '__main__':
-    main()
+    report_cli(main)

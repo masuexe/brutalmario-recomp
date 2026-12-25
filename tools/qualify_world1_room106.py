@@ -8,6 +8,7 @@ import hashlib
 import json
 from pathlib import Path
 
+from recipe_checks import report_cli, write_report
 from prepare_rom import verify
 from restore_star_world_1 import lorom, lz2, pointer_offset
 
@@ -27,7 +28,7 @@ def word(body, address):
     return int.from_bytes(body[address:address + 2], 'little')
 
 
-def main():
+def main(output=ROOT / 'local/reports/world1-room106-qualification.json'):
     config = json.loads((ROOT / 'config/restorations/world1-room106.json').read_text())
     candidate = (ROOT / 'local/restoration/world1-room106/rom.sfc').read_bytes()
     baseline = (ROOT / 'local/restoration/star-world-forest/rom.sfc').read_bytes()
@@ -163,10 +164,9 @@ def main():
             'Overworld normal-exit connectivity and Demo 1-1 content migration remain open.',
             'This is an isolated resource-recovery candidate, not a new manually accepted baseline.'],
     }
-    output = ROOT / 'local/reports/world1-room106-qualification.json'
-    output.write_text(json.dumps(report, indent=2) + '\n')
-    print(f'Bounded graphics and regression checks passed: {output.relative_to(ROOT)}')
+    write_report(output, report)
+    print(f'Bounded graphics and regression checks passed: {output}')
 
 
 if __name__ == '__main__':
-    main()
+    report_cli(main)

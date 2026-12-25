@@ -10,6 +10,7 @@ import hashlib
 import json
 from pathlib import Path
 
+from recipe_checks import report_cli, write_report
 from prepare_rom import verify
 from restore_star_world_1 import lorom, lz2, pointer_offset
 
@@ -29,7 +30,7 @@ def word(body, address):
     return int.from_bytes(body[address:address + 2], 'little')
 
 
-def main():
+def main(output=ROOT / 'local/reports/world1-next-course-qualification.json'):
     config = json.loads((ROOT / 'config/restorations/world1-next-course.json').read_text())
     candidate = (ROOT / 'local/restoration/world1-next-course/rom.sfc').read_bytes()
     baseline = (ROOT / 'local/restoration/world1-room106/rom.sfc').read_bytes()
@@ -42,7 +43,6 @@ def main():
 
     allowed = set()
     start = config['allocation']['offset']
-    cursor = start
     graphics = []
     for asset in config['assets']:
         decoded, compressed = lz2(donor, int(asset['source_address'], 16))
@@ -192,10 +192,9 @@ def main():
             'Overworld normal-exit connectivity beyond the first course is not claimed.',
             'Room106 gameplay is accepted except for incorrect music, which the user deferred.'],
     }
-    output = ROOT / 'local/reports/world1-next-course-qualification.json'
-    output.write_text(json.dumps(report, indent=2) + '\n')
-    print(f'Bounded next-course checks passed: {output.relative_to(ROOT)}')
+    write_report(output, report)
+    print(f'Bounded next-course checks passed: {output}')
 
 
 if __name__ == '__main__':
-    main()
+    report_cli(main)

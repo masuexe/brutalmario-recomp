@@ -8,6 +8,7 @@ group payload; graphics 151/102 came from the ancestor target.
 import json
 from pathlib import Path
 
+from recipe_checks import report_cli, write_report
 from m1 import ROOT as REPO_ROOT
 from prepare_rom import verify
 from restore_star_world_1 import adapt_music, lorom
@@ -18,7 +19,7 @@ SCRIPT = 'recomp/inputs/world1-room010-terrain.script'
 PLAYFIELD_START = 48 * 256 * 4
 
 
-def main():
+def main(output=ROOT / 'local/reports/demo11-room010-music-qualification.json'):
     cfg = json.loads((ROOT / 'config/restorations/demo11-room010-music.json').read_text())
     candidate = (ROOT / 'local/restoration/demo11-room010-music/rom.sfc').read_bytes()
     base = (ROOT / 'local/restoration/demo11-room010-gfx/rom.sfc').read_bytes()
@@ -104,11 +105,10 @@ def main():
                               'Custom sprite 8D and full-course traversal.']
     report['limits'] = ['Intermediate descendant; full-course qualification needs sprite 8D.',
                         'World 1 as a whole is not qualified on Demo 1-1.']
-    output = ROOT / 'local/reports/demo11-room010-music-qualification.json'
-    output.write_text(json.dumps(report, indent=2) + '\n')
-    print('Demo11 room010 music checks passed: ' + str(output.relative_to(ROOT)))
+    write_report(output, report)
+    print('Demo11 room010 music checks passed: ' + str(output))
     print('playfield diff vs donor:', {k: v for k, v in report['samples'].items() if isinstance(v, dict) and 'playfield_diff_vs_donor' in v})
 
 
 if __name__ == '__main__':
-    main()
+    report_cli(main)

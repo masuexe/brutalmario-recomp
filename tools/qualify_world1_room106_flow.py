@@ -8,13 +8,14 @@ Audible music and complete collectible coverage remain outside this scope.
 import json
 from pathlib import Path
 
+from recipe_checks import report_cli, write_report
 from prepare_rom import verify
 from qualify_world1_next_course import require, sha, word
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def main():
+def main(output=ROOT / 'local/reports/world1-room106-flow-qualification.json'):
     config = json.loads((ROOT / 'config/restorations/world1-next-course.json').read_text())
     candidate = (ROOT / 'local/restoration/world1-next-course/rom.sfc').read_bytes()
     donor = (ROOT / 'local/content-versions/cheap-demo/rom.sfc').read_bytes()
@@ -109,10 +110,9 @@ def main():
               'limits': ['Assisted clear; no unassisted traversal claim.',
                          'No full custom-block/collectible audit or save/reload qualification.',
                          'Room106 music remains incorrect and deferred.']}
-    output = ROOT / 'local/reports/world1-room106-flow-qualification.json'
-    output.write_text(json.dumps(report, indent=2) + '\n')
-    print('Room106 flow checks passed: ' + str(output.relative_to(ROOT)))
+    write_report(output, report)
+    print('Room106 flow checks passed: ' + str(output))
 
 
 if __name__ == '__main__':
-    main()
+    report_cli(main)

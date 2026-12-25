@@ -14,6 +14,7 @@ stalls the level load.
 import json
 from pathlib import Path
 
+from recipe_checks import report_cli, write_report
 from audit_demo11_line import allowed_regions
 from m1 import ROOT
 from prepare_rom import verify
@@ -88,7 +89,7 @@ def in_course(directory, room, slot):
     return None
 
 
-def final_aram(directory):
+def final_aram(directory, final_rom):
     ram = (directory / 'apu-ram.bin').read_bytes()
     for number in range(256):
         body = song(final_rom, number)
@@ -123,11 +124,8 @@ def verify_recipe():
     return base, final, cfg
 
 
-def main():
-    global final_rom
+def main(output=ROOT / 'local/reports/demo11-star-bgm.json'):
     base, final, cfg = verify_recipe()
-    final_rom = final
-    donor_rom = (ROOT / 'local/content-versions/demo-only-1/rom.sfc').read_bytes()
     captures, results = {}, {}
     for name, piece in PIECES.items():
         directory, receipt = capture('d11-bgm-' + name + '-ref', HEAD, piece['script'], False)
@@ -152,7 +150,7 @@ def main():
             require(in_course(reference_directory, piece['room'], piece['slot']) is not None,
                     'reference playing state missing the intended slot: ' + name)
             directory = native_directory
-        match = final_aram(directory)
+        match = final_aram(directory, final)
         require(match is not None and match[0] == piece['slot'],
                 'native ARAM does not hold the intended upload: %s %r' % (name, match))
         results[name] = dict(wiki=piece['wiki'], title=piece['title'], slot='%04X' % piece['slot'],
@@ -185,10 +183,9 @@ def main():
                           'The wiki numbers are legacy-family BGM numbers. This change applies the new-family IDs from config/music-mapping.json.',
                           'Forest Star keeps the accepted demoOnly1-line substitute; vanilla BGM 02 has no upload in demo 1-1 and stalls the load.',
                           'The Star-9 boss cue 98, the hub map BGM and other worlds stay outside this check.'])
-    output = ROOT / 'local/reports/demo11-star-bgm.json'
-    output.write_text(json.dumps(report, indent=2) + '\n')
-    print('Star World BGM checks passed: ' + str(output.relative_to(ROOT)))
+    write_report(output, report)
+    print('Star World BGM checks passed: ' + str(output))
 
 
 if __name__ == '__main__':
-    main()
+    report_cli(main)

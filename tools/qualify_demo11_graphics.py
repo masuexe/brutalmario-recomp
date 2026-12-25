@@ -6,9 +6,10 @@ select but demoOnly1 lacks, and installs those streams into empty recipient slot
 No recipient room references them yet, so this target cannot change gameplay; it is
 a prerequisite for a later layout migration.
 """
-import hashlib, json
+import json
 from pathlib import Path
 
+from recipe_checks import report_cli, write_report
 from prepare_rom import verify
 from restore_star_world_1 import lorom, lz2, pointer_offset
 from qualify_world1_next_course import require, sha
@@ -16,7 +17,7 @@ from qualify_world1_next_course import require, sha
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def main():
+def main(output=ROOT / 'local/reports/demo11-extra-graphics-qualification.json'):
     cfg = json.loads((ROOT / 'config/restorations/demo11-extra-graphics.json').read_text())
     candidate = (ROOT / 'local/restoration/demo11-extra-graphics/rom.sfc').read_bytes()
     base = (ROOT / 'local/restoration/world1-room0cb-gfx/rom.sfc').read_bytes()
@@ -87,10 +88,9 @@ def main():
                    'the new ids; consuming them requires a later layout migration.',
                    'No Demo 1-1 level layout, sprite, music or header data is imported.',
                    'Audible output is not claimed.']}
-    output = ROOT / 'local/reports/demo11-extra-graphics-qualification.json'
-    output.write_text(json.dumps(report, indent=2) + '\n')
-    print('Demo11 graphics checks passed: ' + str(output.relative_to(ROOT)))
+    write_report(output, report)
+    print('Demo11 graphics checks passed: ' + str(output))
 
 
 if __name__ == '__main__':
-    main()
+    report_cli(main)
