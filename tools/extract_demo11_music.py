@@ -28,6 +28,7 @@ import os
 import re
 import shutil
 import subprocess
+import tempfile
 import wave
 from array import array
 from pathlib import Path
@@ -273,8 +274,6 @@ def capture_song(out, song, base_rom, seconds, tail_frames, title):
     slot = song['slot']
     name = song_name(slot, title)
     work = out / 'work' / ('song-%02X' % slot)
-    if work.exists():
-        shutil.rmtree(work)
     work.mkdir(parents=True)
     (out / 'payload').mkdir(parents=True, exist_ok=True)
     (out / 'wav').mkdir(parents=True, exist_ok=True)
@@ -442,7 +441,6 @@ def write_playlist(out, entries):
 
 
 def write_index(out, entries):
-    named = sum(1 for entry in entries if entry['title'])
     shortest = min(entry['audio']['duration_seconds'] for entry in entries)
     longest = max(entry['audio']['duration_seconds'] for entry in entries)
     hex_ids = ', '.join('0x%s' % entry['slot'] for entry in entries)
@@ -571,6 +569,22 @@ keeps the driver alive for the whole capture.
     (out / 'README.md').write_text(text)
 
 
+def create_output_directory(path, force):
+    """Reserve a new output tree without removing any previous run."""
+    if not path.name or path.name == '..':
+        raise SystemExit(f'expected a named output directory: {path}')
+    path = path.absolute()
+    try:
+        path.mkdir(parents=True)
+    except FileExistsError:
+        if path.is_symlink() or not path.is_dir():
+            raise SystemExit(f'refusing output file or symlink: {path}') from None
+        if not force:
+            raise SystemExit(f'{path} exists, pass --force for a fresh sibling directory') from None
+        path = Path(tempfile.mkdtemp(dir=path.parent, prefix=path.name + '-'))
+    return path
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--seconds', type=int, default=100,
@@ -578,14 +592,9 @@ def main():
     parser.add_argument('--jobs', type=int, default=6, help='parallel reference runs')
     parser.add_argument('--slots', help='comma-separated hex slots; default all')
     parser.add_argument('--out', type=Path, default=OUT, help='output directory')
-    parser.add_argument('--force', action='store_true', help='replace an existing output tree')
+    parser.add_argument('--force', action='store_true',
+                        help='use a fresh sibling directory if the output directory exists')
     args = parser.parse_args()
-    out = args.out.resolve()
-    if out.exists() and not args.force:
-        raise SystemExit('%s exists; pass --force to replace it' % out)
-    if out.exists():
-        shutil.rmtree(out)
-    out.mkdir(parents=True)
 
     for path in (SNESREF, CORE):
         if not path.is_file():
@@ -602,6 +611,8 @@ def main():
             raise SystemExit('slots not in the table: %s'
                              % ', '.join('%02X' % slot for slot in sorted(missing)))
 
+    out = create_output_directory(args.out, args.force)
+    print(f'Output directory: {out}', flush=True)
     args.tail = args.seconds * 60 + 200
     entries = []
     with concurrent.futures.ThreadPoolExecutor(max_workers=args.jobs) as pool:

@@ -238,8 +238,10 @@ Run these commands from the repository root:
     python3 tools/extract_demo11_music.py --force --jobs 8 --seconds 100
     python3 -m unittest tests.test_extract_demo11_music -v
 
-The tool refuses an existing output tree without `--force`. A bounded test
-run uses `--slots 30,69 --out tmp/music-test`.
+The tool refuses an existing output tree without `--force`. With `--force`,
+it creates a fresh directory next to the existing tree and prints its path.
+Old results stay intact. Files and symbolic links are rejected as output
+destinations. Use a new `--out` path when a predictable name is required.
 
 ## Next steps
 
