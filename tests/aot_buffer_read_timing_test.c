@@ -15,13 +15,7 @@ static unsigned low,high,index_x,dp,db,pb,flags,stack_s=DEFAULT_STACK_S;
 static unsigned guard_pc;
 static int skip_continuation;
 static uint32_t interpret(uint32_t pc) {
-    Interp816 in = BeginInterpreter(pc, false);
-    unsigned steps=0;
-    while(in.pc!=stop_pc && !(guard_pc && in.pc==guard_pc) && !(deadline && g_cpu.master_cycles>=deadline)) {
-        assert(++steps<40);
-        StepInterpreter(&in);
-    }
-    return FinishInterpreter(&in);
+    return InterpretSyncedWithGuard(pc, stop_pc, 40, false, guard_pc);
 }
 static void initialize(void) {
     memset(ram,low^high,sizeof(ram)); memset(&g_cpu,0,sizeof(g_cpu));

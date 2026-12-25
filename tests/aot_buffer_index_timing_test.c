@@ -14,13 +14,7 @@ RecompReturn Probe_M0X1(CpuState *cpu);
 static unsigned low,high,index_x,dp,db,pb,flags,layer;
 static int guarded_read;
 static uint32_t interpret(uint32_t pc) {
-    Interp816 in = BeginInterpreter(pc, false);
-    unsigned steps=0;
-    while(in.pc!=stop_pc && !(guarded_read && in.pc==0xa32d) && !(deadline && g_cpu.master_cycles>=deadline)) {
-        assert(++steps<40);
-        StepInterpreter(&in);
-    }
-    return FinishInterpreter(&in);
+    return InterpretSyncedWithGuard(pc, stop_pc, 40, false, guarded_read ? 0xa32d : 0);
 }
 static void initialize(void) {
     memset(ram,low^high,sizeof(ram)); memset(&g_cpu,0,sizeof(g_cpu));

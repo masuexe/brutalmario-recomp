@@ -224,15 +224,22 @@ static inline uint32_t FinishInterpreter(Interp816 *in) {
     return pc;
 }
 
-static inline uint32_t InterpretSynced(uint32_t pc, uint16_t stop_pc, unsigned step_limit,
-                                       bool emulation) {
+/* A nonzero guard PC stops before the guarded instruction, even on a deadline run. */
+static inline uint32_t InterpretSyncedWithGuard(uint32_t pc, uint16_t stop_pc, unsigned step_limit,
+                                               bool emulation, unsigned guard_pc) {
     Interp816 in = BeginInterpreter(pc, emulation);
     unsigned steps = 0;
-    while (in.pc != stop_pc && !(deadline && g_cpu.master_cycles >= deadline)) {
+    while (in.pc != stop_pc && !(guard_pc && in.pc == guard_pc) &&
+           !(deadline && g_cpu.master_cycles >= deadline)) {
         assert(++steps < step_limit);
         StepInterpreter(&in);
     }
     return FinishInterpreter(&in);
+}
+
+static inline uint32_t InterpretSynced(uint32_t pc, uint16_t stop_pc, unsigned step_limit,
+                                       bool emulation) {
+    return InterpretSyncedWithGuard(pc, stop_pc, step_limit, emulation, 0);
 }
 
 /* Pointer, indexed and WRAM probes use packed P and leave host clocks untouched. */
