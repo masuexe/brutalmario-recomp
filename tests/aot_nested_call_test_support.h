@@ -1,6 +1,8 @@
 /* Nested coordinate callers and sprite loops share the same unwind contract. */
 #include "aot_bus_test_support.h"
 
+typedef RecompReturn (*NestedProbe)(CpuState *);
+
 static unsigned current_x, current_y, current_db, current_dp, current_pb, current_flags;
 static unsigned current_a, current_b, current_s = DEFAULT_STACK_S;
 
@@ -59,7 +61,7 @@ static void CompareNestedState(const BusSnapshot *snapshot) {
     ASSERT_BUS_STATE(snapshot);
 }
 
-static unsigned CheckNestedCase(RecompReturn (*probe)(CpuState *)) {
+static unsigned CheckNestedCase(NestedProbe probe) {
     static BusSnapshot expected, resumed;
     const uint64_t cutoff = deadline;
 
@@ -90,8 +92,62 @@ static unsigned CheckNestedCase(RecompReturn (*probe)(CpuState *)) {
     return 1;
 }
 
+static const unsigned nested_values[] = {0, 1, 0x7fff, 0x8000, 0xffff, 0x9999};
+
+static unsigned CheckNestedContexts(NestedProbe probe, const unsigned *banks,
+                                    size_t bank_count, unsigned last_dp) {
+    const unsigned indices[] = {0, 1, 0xef, 0xf0, 0xff};
+    const unsigned pages[] = {0, 0x101, last_dp};
+    const unsigned n = countof(nested_values);
+    unsigned cases = 0;
+    /* The case ordinal selects the operand pair, so loop order matters. */
+    for (unsigned fast = 0; fast < 2; ++fast)
+    for (unsigned mirror = 0; mirror < 2; ++mirror)
+    for (size_t di = 0; di < bank_count; ++di)
+    for (unsigned xi = 0; xi < countof(indices); ++xi)
+    for (unsigned yi = 0; yi < countof(indices); ++yi)
+    for (unsigned decimal = 0; decimal < 2; ++decimal)
+    for (unsigned dpi = 0; dpi < countof(pages); ++dpi) {
+        current_a = nested_values[cases % n];
+        current_b = nested_values[(cases / n) % n];
+        current_flags = 0xc7 | decimal * 8;
+        current_pb = CODE_BANK | (mirror << 7);
+        current_db = banks[di];
+        current_dp = pages[dpi];
+        current_x = indices[xi];
+        current_y = indices[yi];
+        g_memsel = fast;
+        deadline = 0;
+        cases += CheckNestedCase(probe);
+    }
+    return cases;
+}
+
+static unsigned CheckNestedDeadlines(NestedProbe probe, unsigned limit, unsigned step) {
+    assert(step > 0);
+    const unsigned n = countof(nested_values);
+    unsigned cases = 0;
+    current_pb = CODE_BANK | 0x80;
+    current_db = 0;
+    current_dp = 0x101;
+    current_x = 0xff;
+    current_y = 0xf0;
+    for (unsigned fast = 0; fast < 2; ++fast)
+    for (unsigned decimal = 0; decimal < 2; ++decimal)
+    for (unsigned vi = 0; vi < n; ++vi)
+    for (uint64_t cut = 1; cut <= limit; cut += step) {
+        current_a = nested_values[vi];
+        current_b = nested_values[(vi + 3) % n];
+        current_flags = 0xc7 | decimal * 8;
+        g_memsel = fast;
+        deadline = cut;
+        cases += CheckNestedCase(probe);
+    }
+    return cases;
+}
+
 /* Stop before the unsafe instruction, preserving any child frame already pushed. */
-static void CheckNestedGuard(RecompReturn (*probe)(CpuState *), uint16_t guard_pc) {
+static void CheckNestedGuard(NestedProbe probe, uint16_t guard_pc) {
     static BusSnapshot expected;
     deadline = 0;
     stop_pc = guard_pc;

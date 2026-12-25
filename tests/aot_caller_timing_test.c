@@ -55,30 +55,11 @@ static void initialize(void) {
     FinishNestedSetup(bank);
 }
 int main(void) {
-    unsigned cases=0;
-    const unsigned indices[]={0,1,0xef,0xf0,0xff};
-    const unsigned dbs[]={0,0x3f,0x80,0xbf,0x7e,0x7f};
-    const unsigned dps[]={0,0x101,LAST_DP};
-    const unsigned values[]={0,1,0x7fff,0x8000,0xffff,0x9999};
-    refresh_at=100;
-    for(unsigned fast=0;fast<2;++fast) for(unsigned mirror=0;mirror<2;++mirror)
-    for(unsigned di=0;di<6;++di) for(unsigned xi=0;xi<5;++xi)
-    for(unsigned yi=0;yi<5;++yi) for(unsigned decimal=0;decimal<2;++decimal)
-    for(unsigned dpi=0;dpi<3;++dpi) {
-        current_a=values[cases%6]; current_b=values[(cases/6)%6];
-        current_flags=0xc7|decimal*8;
-        current_pb=CODE_BANK+mirror*0x80; current_db=dbs[di]; current_dp=dps[dpi];
-        current_x=indices[xi]; current_y=indices[yi]; g_memsel=fast;
-        deadline=0; cases += CheckNestedCase(Caller_M1X1);
-    }
-    current_pb=CODE_BANK|0x80; current_db=0; current_dp=0x101;
-    current_x=0xff; current_y=0xf0;
-    for(unsigned fast=0;fast<2;++fast) for(unsigned decimal=0;decimal<2;++decimal)
-    for(unsigned vi=0;vi<6;++vi) for(unsigned cut=1;cut<=1000;++cut) {
-        current_a=values[vi]; current_b=values[(vi+3)%6];
-        current_flags=0xc7|decimal*8; g_memsel=fast;
-        deadline=cut; cases += CheckNestedCase(Caller_M1X1);
-    }
+    const unsigned banks[] = {0, 0x3f, 0x80, 0xbf, 0x7e, 0x7f};
+    refresh_at = 100;
+    unsigned cases = CheckNestedContexts(Caller_M1X1, banks, countof(banks), LAST_DP);
+    cases += CheckNestedDeadlines(Caller_M1X1, 1000, 1);
+
     const unsigned stacks[]={0,1,DEFAULT_STACK_S,DEFAULT_STACK_S};
     const unsigned guard_pc[]={JSR_PC,CALLEE_PC,CALLEE_PC,CODE_PC};
     for(unsigned i=0;i<4;++i) {
