@@ -7,6 +7,44 @@ static unsigned current_a, current_b, current_s = DEFAULT_STACK_S;
 static void initialize(void);
 static uint32_t interpret(uint32_t pc);
 
+static uint8_t *BeginNestedSetup(bool uniform_coordinates) {
+    memset(ram, (current_a ^ current_b) & 255, sizeof(ram));
+    memset(&g_cpu, 0, sizeof(g_cpu));
+    g_cpu.A = current_a ^ 0x8037;
+    g_cpu.X = current_x;
+    g_cpu.Y = current_y;
+    g_cpu.S = current_s;
+    g_cpu.D = current_dp;
+    g_cpu.DB = current_db;
+    g_cpu.PB = current_pb;
+    FinishCpuSetup(CPU_P_M | CPU_P_X | current_flags);
+
+    uint8_t *bank = ram + (current_db == 0x7f ? 0x10000 : 0);
+    /* These ranges overlap. Keep the three writes interleaved. */
+    for (unsigned i = 0; i < 256; ++i) {
+        const unsigned value = current_a + (uniform_coordinates ? 0 : i);
+        bank[0xe65 + i] = value >> 8;
+        bank[0xe35 + i] = value & 255;
+        bank[0xe55 + i] = current_b & 255;
+    }
+    return bank;
+}
+
+static void FinishNestedSetup(uint8_t *bank) {
+    bank[0xdde] = current_y;
+    bank[0xe65 + current_x] = current_a >> 8;
+    bank[0xe35 + current_x] = current_a & 255;
+    bank[0x1a + current_y] = current_b & 255;
+    bank[0x1b + current_y] = current_b >> 8;
+    bank[0x1a] = current_b & 255;
+    bank[0x1b] = current_b >> 8;
+    bank[0x1c] = current_b & 255;
+    bank[0x1d] = current_b >> 8;
+    /* Guard cases vary the live stack independently of the return frame. */
+    SeedReturnFrame(DEFAULT_STACK_S);
+    ResetBusTracking();
+}
+
 static void CompareNestedState(const BusSnapshot *snapshot) {
     const CpuState *expected = &snapshot->cpu;
     cpu_mirrors_to_p(&g_cpu);

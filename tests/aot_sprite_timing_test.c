@@ -39,32 +39,14 @@ static uint32_t interpret(uint32_t pc) {
 }
 static int visible_fixture;
 static void initialize(void) {
-    memset(ram,(current_a^current_b)&255,sizeof(ram));
-    memset(&g_cpu,0,sizeof(g_cpu));
-    g_cpu.A=current_a^0x8037; g_cpu.X=current_x; g_cpu.Y=current_y; g_cpu.S=current_s;
-    g_cpu.D=current_dp; g_cpu.DB=current_db; g_cpu.PB=current_pb;
-    FinishCpuSetup(CPU_P_M | CPU_P_X | current_flags);
-    unsigned base=current_db==0x7f?0x10000:0;
-    for (unsigned i=0;i<256;++i) {
-        ram[base+0xe65+i]=(current_a+(visible_fixture?0:i))>>8;
-        ram[base+0xe35+i]=(current_a+(visible_fixture?0:i))&255;
-        ram[base+0xe55+i]=current_b&255;
-    }
+    uint8_t *bank = BeginNestedSetup(visible_fixture);
     if(current_db==0x7e || current_db==0x7f) {
         /* Zero offsets force visible paths when the coordinate pair is zero;
            mixed offsets exercise clipping and ADC page-crossing paths. */
         for(unsigned i=0;i<sizeof(table_bytes);++i)
-            ram[base+TABLE_BASE+i]=current_a==0?0:table_bytes[i];
+            bank[TABLE_BASE + i]=current_a==0?0:table_bytes[i];
     }
-    ram[base+0xdde]=current_y;
-    ram[base+0xe65+current_x]=current_a>>8;
-    ram[base+0xe35+current_x]=current_a&255;
-    ram[base+0x1a+current_y]=current_b&255;
-    ram[base+0x1b+current_y]=current_b>>8;
-    ram[base+0x1a]=current_b; ram[base+0x1b]=current_b>>8;
-    ram[base+0x1c]=current_b; ram[base+0x1d]=current_b>>8;
-    SeedReturnFrame(DEFAULT_STACK_S);
-    ResetBusTracking();
+    FinishNestedSetup(bank);
 }
 int main(void) {
     unsigned cases=0;
