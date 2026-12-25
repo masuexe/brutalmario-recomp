@@ -39,7 +39,20 @@ SPRITES = {
                   "9c54812c2df0e140b4a173bb840f63de60429d9c5d3705a559d034b82d62d56f"]),
 }
 SPRITE_UPDATES = {
-    53: ("cheap-demo", [(34, "e2b1d2c21ed707460ebb1967ed7cacdc3afb8e1f7399bf08e5f36be70152c785")]),
+    53: [
+        (34, "cheap-demo", "e2b1d2c21ed707460ebb1967ed7cacdc3afb8e1f7399bf08e5f36be70152c785"),
+    ],
+    54: [
+        (1, "cheap-demo", "072ac8e9b59f68877743c6088877242e9a5a3cf31081b1a8d051829d1cf3f076"),
+        (2, "cheap-demo", "cbde215c43d0fd63138c140084462e753971a6ba6345ce97e805ad3844108c1e"),
+        (4, "cheap-demo", "2d5dd73ee1132fd52be75879e566c3aeabc8c44ace1cdda82faf94ebd9e06d6c"),
+        (10, "cheap-demo", "1df8ed86449825e9f9dacdaabfb7818a317a01aa3f5f6c4e7b4bce6af08fe619"),
+        (11, "cheap-demo", "1ad4af151bec07c6a47fb4bfd2b4ca65be5331f4506573d0ca0da5d5ce1ca8f1"),
+        (20, "cheap-demo", "284dc1f70fc29766f1b05b96e3dd70e641a03dcb1bea7b97958b0d8ea71d909c"),
+        (33, "cheap-demo", "c95db0b0716ffd0d213b1d8400ea1358038f0ae5e63ed73762eead88cae7fa1c"),
+        (39, "boss", "7cc927935d3c688c9dbc568d1949de098e8ff0d5b6ef7f3602dfeaed4bbe89a1"),
+        (40, "boss", "e3ce2f52698d9a33d6405fe7479f1f2481e06e35d9048fa6167919a99ea3ef52"),
+    ],
 }
 PACK_COUNTS = {41: 62, 42: 63, 43: 65, 44: 66, 45: 67, 46: 69}
 ROM_SHA = {
@@ -57,6 +70,7 @@ ROM_SHA = {
     51: R51_SHA,
     52: R51_SHA,
     53: R51_SHA,
+    54: R51_SHA,
 }
 TARGETS = {f"{PREFIX}{v}": v for v in ROM_SHA}
 MUSIC_SHA = "b054d450165eb0f4a32f7a15f2f6c65e41389616da8a336b42bf9ec9bb032c47"
@@ -144,19 +158,20 @@ def check_recipe(version, cfg, parent, pairs):
                 raise ValueError(f"{target}: sprite recipe or record differs")
         return
     if version in SPRITE_UPDATES:
-        _, updates = SPRITE_UPDATES[version]
-        indices = {index for index, _ in updates}
+        updates = SPRITE_UPDATES[version]
+        indices = {index for index, _, _ in updates}
         if (len(gap["manifests"]) != len(previous["manifests"]) or
                 any(i not in indices and gap["manifests"][i] != previous["manifests"][i]
                     for i in range(len(previous["manifests"]))) or
                 gap["frozen_manifests"] != [path for path, _ in pairs]):
             raise ValueError(f"{target}: replaced sprite manifests differ")
         _, parent_pairs = native_sprite_gap.settings(base)
-        for index, digest in updates:
+        for index, donor_name, digest in updates:
             _, recipe = pairs[index]
             _, prior = parent_pairs[index]
             if (sha(encode(recipe)) != digest or recipe["base_restoration"] != base or
                     recipe["base_output"] != pin or recipe["unapplied_rom_patches"] or
+                    recipe.get("donor_manifest") != f"config/{donor_name}-donor.json" or
                     recipe["record"]["slot"] != prior["record"]["slot"] or
                     recipe["record"]["native_raw"] != prior["record"]["native_raw"] or
                     recipe["code"]["native_address"] != prior["code"]["native_address"] or
@@ -239,9 +254,9 @@ def build_packs(version, gap, parent_rom, donors, modules):
             blobs.append(source[start:start + code["size"]])
         return blobs
     if version in SPRITE_UPDATES:
-        source = donors[SPRITE_UPDATES[version][0]]
         blobs = []
         for module in modules:
+            source = donors[module["donor"]]
             recipe = module["recipe"]
             prepare_sprite_module.check_record(source, recipe)
             blob, _ = prepare_sprite_module.build_code(source, parent_rom, recipe)
@@ -317,12 +332,13 @@ class Preparation:
             modules = [dict(by_file[r["code"]["pack_file"]], source=root / target, recipe=r)
                        for _, r in pairs[-len(pins):]]
         elif version in SPRITE_UPDATES:
-            name, updates = SPRITE_UPDATES[version]
-            self.require_donor(name)
+            updates = SPRITE_UPDATES[version]
+            for donor_name in sorted({name for _, name, _ in updates}):
+                self.require_donor(donor_name)
             by_file = {p["pack_file"]: p for p in packs}
             modules = [dict(by_file[pairs[index][1]["code"]["pack_file"]], source=root / target,
-                            recipe=pairs[index][1])
-                       for index, _ in updates]
+                            recipe=pairs[index][1], donor=donor_name)
+                       for index, donor_name, _ in updates]
         self.modules[version] = modules
         if modules and version not in (49, *SPRITE_UPDATES):  # r49 and sprite updates replace existing banks in place.
             occupied = {int(p["address"], 16) >> 16 for p in native_sprite_gap.packs(base)}

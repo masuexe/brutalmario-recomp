@@ -1,0 +1,75 @@
+{
+  "schema": 1,
+  "id": "sprite11-music-module",
+  "scope": "Remap legacy $1DFB=#$23 music selection in cheap-demo sprite 11 (rooms 155/156/158/159, group $50..$53 slot 2 = legacy $52) to recipient slot $A3.",
+  "donor_manifest": "config/cheap-demo-donor.json",
+  "base_restoration": "demo11-native-product-r53",
+  "base_output": {
+    "size": 4194304,
+    "sha256": "be82cf49edd22a975fbce35ac7d570260494fc7812715fd2862f497504ce5948"
+  },
+  "review_status": "static-review",
+  "record": {
+    "slot": "11",
+    "raw": "01360000f8a22d454bb01a06b11a0000",
+    "init": "1AB04B",
+    "main": "1AB106",
+    "relative": {
+      "init": "0F",
+      "main": "CA"
+    },
+    "rooms": [
+      "155",
+      "156",
+      "158",
+      "159"
+    ],
+    "native_raw": "01360000f8a22d454bb0aa06b1aa0000"
+  },
+  "code": {
+    "source_address": "1AB03C",
+    "native_address": "AAB03C",
+    "size": 5032,
+    "sha256": "cb09373c41521be34c7812e49dccad8a66b267470f8f5d73198144e977e27804",
+    "adapted_sha256": "01f68de9ef42041291f55d058d17223cd29769168a634ad63629dae27b3e7110",
+    "pack_file": "sprite11-code.bin"
+  },
+  "entry_seeds": [
+    "1AB04B",
+    "1AB106"
+  ],
+  "dispatch_tables": [],
+  "code_patches": [
+    {
+      "address": "1AB4BB",
+      "before": "23",
+      "after": "a3",
+      "note": "music 0x23 (group $50..$53 slot 2 = legacy $52) -> 0xA3"
+    }
+  ],
+  "external_calls": [
+    "01801A",
+    "018022",
+    "01802A",
+    "0187A7",
+    "019138",
+    "01A7DC",
+    "01ACF9",
+    "01B7B3",
+    "028086",
+    "02A9DE",
+    "03B664",
+    "03B72B",
+    "07F7D2",
+    "27FAF4",
+    "2E8DF0"
+  ],
+  "graphics": [],
+  "shared_dependencies": [],
+  "open_dependencies": [
+    "runtime mapping of the AA code view",
+    "sprite graphics review",
+    "entry qualification against the cheap-demo donor"
+  ],
+  "unapplied_rom_patches": []
+}

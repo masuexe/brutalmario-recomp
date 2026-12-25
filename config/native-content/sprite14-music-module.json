@@ -1,0 +1,109 @@
+{
+  "schema": 1,
+  "id": "sprite14-music-module",
+  "scope": "Remap legacy $1DFB=#$24/#$21 music selections in cheap-demo sprite 14 (rooms 157/15C, group $4C..$4F) to recipient slots $4F (X vs. Zero) and $4C (room BGM).",
+  "donor_manifest": "config/cheap-demo-donor.json",
+  "base_restoration": "demo11-native-product-r53",
+  "base_output": {
+    "size": 4194304,
+    "sha256": "be82cf49edd22a975fbce35ac7d570260494fc7812715fd2862f497504ce5948"
+  },
+  "review_status": "static-review",
+  "record": {
+    "slot": "14",
+    "raw": "01360080388311440f801d70801d0000",
+    "init": "1D800F",
+    "main": "1D8070",
+    "relative": {
+      "init": "0F",
+      "main": "70"
+    },
+    "rooms": [
+      "157",
+      "15C"
+    ],
+    "native_raw": "01360080388311440f80ad7080ad0000"
+  },
+  "code": {
+    "source_address": "1D8000",
+    "native_address": "AD8000",
+    "size": 6806,
+    "sha256": "586f992648515e283133a12b504d77e83bc05f11bec2abdddc20afffe05e4097",
+    "adapted_sha256": "65fc0ed662f9b9e7316b8a41bb60e05b4792fbcf5be93fc58d991096cbaf8ca8",
+    "pack_file": "sprite14-code.bin"
+  },
+  "entry_seeds": [
+    "1D800F",
+    "1D8070"
+  ],
+  "dispatch_tables": [],
+  "code_patches": [
+    {
+      "address": "1D8288",
+      "before": "24",
+      "after": "4f",
+      "note": "music 0x24 (group $4C..$4F slot 3 = legacy $4F) -> 0x4F (X vs. Zero)"
+    },
+    {
+      "address": "1D85FE",
+      "before": "24",
+      "after": "4f",
+      "note": "music 0x24 (group $4C..$4F slot 3 = legacy $4F) -> 0x4F (X vs. Zero)"
+    },
+    {
+      "address": "1D8769",
+      "before": "21",
+      "after": "4c",
+      "note": "music 0x21 (group $4C..$4F slot 0 = legacy $4C) -> 0x4C (room 157/15C BGM)"
+    },
+    {
+      "address": "1D8897",
+      "before": "24",
+      "after": "4f",
+      "note": "music 0x24 (group $4C..$4F slot 3 = legacy $4F) -> 0x4F (X vs. Zero)"
+    },
+    {
+      "address": "1D898B",
+      "before": "21",
+      "after": "4c",
+      "note": "music 0x21 (group $4C..$4F slot 0 = legacy $4C) -> 0x4C (room 157/15C BGM)"
+    },
+    {
+      "address": "1D8B7C",
+      "before": "24",
+      "after": "4f",
+      "note": "music 0x24 (group $4C..$4F slot 3 = legacy $4F) -> 0x4F (X vs. Zero)"
+    },
+    {
+      "address": "1D8C87",
+      "before": "21",
+      "after": "4c",
+      "note": "music 0x21 (group $4C..$4F slot 0 = legacy $4C) -> 0x4C (room 157/15C BGM)"
+    }
+  ],
+  "external_calls": [
+    "00F5B7",
+    "01801A",
+    "018022",
+    "01802A",
+    "0187A7",
+    "01A7DC",
+    "01AA33",
+    "01AB99",
+    "01ACF9",
+    "01B7B3",
+    "02A9DE",
+    "07F7D2",
+    "27FAF4",
+    "28FCC0",
+    "2E8DF0"
+  ],
+  "graphics": [],
+  "shared_dependencies": [],
+  "open_dependencies": [
+    "runtime mapping of the AD code view",
+    "sprite graphics review",
+    "entry qualification against the cheap-demo donor"
+  ],
+  "unapplied_rom_patches": []
+}

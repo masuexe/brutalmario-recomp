@@ -1,0 +1,71 @@
+{
+  "schema": 1,
+  "id": "sprite3f-music-module",
+  "scope": "Remap legacy $1DFB=#$21 music selection in cheap-demo sprite 3F (room 05D, group $38..$3B slot 0 = legacy $38) to recipient slot $A4 (The Decisive Battle).",
+  "donor_manifest": "config/cheap-demo-donor.json",
+  "base_restoration": "demo11-native-product-r53",
+  "base_output": {
+    "size": 4194304,
+    "sha256": "be82cf49edd22a975fbce35ac7d570260494fc7812715fd2862f497504ce5948"
+  },
+  "review_status": "static-review",
+  "record": {
+    "slot": "3F",
+    "raw": "013600803803810489ac22adac220000",
+    "init": "22AC89",
+    "main": "22ACAD",
+    "relative": {
+      "init": "0F",
+      "main": "33"
+    },
+    "rooms": [
+      "05D",
+      "15E"
+    ],
+    "native_raw": "013600803803810489acbcadacbc0000"
+  },
+  "code": {
+    "source_address": "22AC7A",
+    "native_address": "BCAC7A",
+    "size": 2354,
+    "sha256": "b38f71a216419267cdda9c8b06ca177e38ac6f3340059b45ff69c27df0a53a2a",
+    "adapted_sha256": "7d58aad236e740dd3c996cce5b0284982e2d450542339b289378bc9675d75cf5",
+    "pack_file": "sprite3f-code.bin"
+  },
+  "entry_seeds": [
+    "22AC89",
+    "22ACAD"
+  ],
+  "dispatch_tables": [],
+  "code_patches": [
+    {
+      "address": "22AD37",
+      "before": "21",
+      "after": "a4",
+      "note": "music 0x21 (room 05D group $38..$3B slot 0 = legacy $38) -> 0xA4 (The Decisive Battle)"
+    }
+  ],
+  "external_calls": [
+    "00F5B7",
+    "01801A",
+    "018022",
+    "01802A",
+    "0187A7",
+    "01A7DC",
+    "01AB99",
+    "01ACF9",
+    "01B7B3",
+    "02A9DE",
+    "07F7D2",
+    "27FB02",
+    "28FCC0"
+  ],
+  "graphics": [],
+  "shared_dependencies": [],
+  "open_dependencies": [
+    "runtime mapping of the BC code view",
+    "sprite graphics review",
+    "entry qualification against the donor"
+  ],
+  "unapplied_rom_patches": []
+}
