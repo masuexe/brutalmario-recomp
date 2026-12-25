@@ -146,11 +146,19 @@ static unsigned CheckNestedDeadlines(NestedProbe probe, unsigned limit, unsigned
     return cases;
 }
 
+typedef struct {
+    uint16_t stack, dp, pc;
+    uint8_t db;
+} NestedGuard;
+
 /* Stop before the unsafe instruction, preserving any child frame already pushed. */
-static void CheckNestedGuard(NestedProbe probe, uint16_t guard_pc) {
+static unsigned CheckNestedGuard(NestedProbe probe, NestedGuard guard) {
     static BusSnapshot expected;
+    current_s = guard.stack;
+    current_db = guard.db;
+    current_dp = guard.dp;
     deadline = 0;
-    stop_pc = guard_pc;
+    stop_pc = guard.pc;
     initialize();
     interpret((current_pb << 16) | CODE_PC);
     CaptureBusSnapshot(&expected);
@@ -160,4 +168,5 @@ static void CheckNestedGuard(NestedProbe probe, uint16_t guard_pc) {
     CompareNestedState(&expected);
     assert(yielded == ((current_pb << 16) | stop_pc));
     assert(result == (RecompReturn)(RECOMP_RETURN_LLE_UNWIND_BASE - unwind_parents));
+    return 1;
 }
