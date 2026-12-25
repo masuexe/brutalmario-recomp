@@ -1,0 +1,72 @@
+{
+  "schema": 1,
+  "id": "sprite7f-map16-fix-module",
+  "scope": "Corrected cheap-demo type-1 sprite 7F program for room 0A5. Preserves the original 1,513-byte protected block without relocating 24:A7EF/24:A7F4: the ChangeMap16 helper at 24:A7AF..A7B3 explicitly sets DB=$00 and reads SMW's bank-00 pointer table at $00:BEA8/$00:BEA9.",
+  "donor_manifest": "config/cheap-demo-donor.json",
+  "base_restoration": "demo11-native-product-r52",
+  "base_output": {
+    "size": 4194304,
+    "sha256": "be82cf49edd22a975fbce35ac7d570260494fc7812715fd2862f497504ce5948"
+  },
+  "review_status": "static-review",
+  "record": {
+    "slot": "7F",
+    "raw": "012800003f83395400a3240da3240000",
+    "init": "24A300",
+    "main": "24A30D",
+    "relative": {
+      "init": "0F",
+      "main": "1C"
+    },
+    "rooms": [
+      "0A5"
+    ],
+    "native_raw": "012800003f83395400a3b40da3b40000"
+  },
+  "code": {
+    "source_address": "24A2F1",
+    "native_address": "B4A2F1",
+    "size": 1513,
+    "sha256": "7e39a5ed61fc97a9136341b086b65670699321b3835611353bfd00f598a59993",
+    "adapted_sha256": "7e39a5ed61fc97a9136341b086b65670699321b3835611353bfd00f598a59993",
+    "pack_file": "sprite7f-code.bin"
+  },
+  "entry_seeds": [
+    "24A300",
+    "24A30D"
+  ],
+  "dispatch_tables": [],
+  "code_patches": [],
+  "ignored_operands": [
+    {
+      "address": "24A7EF",
+      "operand": "BEA8",
+      "note": "ChangeMap16 sets DB=$00 at 24:A7AF..A7B3 and reads SMW bank-00 table $00:BEA8"
+    },
+    {
+      "address": "24A7F4",
+      "operand": "BEA9",
+      "note": "ChangeMap16 sets DB=$00 at 24:A7AF..A7B3 and reads SMW bank-00 table $00:BEA9"
+    }
+  ],
+  "external_calls": [
+    "01802A",
+    "0187A7",
+    "01B7B3",
+    "02A9DE",
+    "07F7D2"
+  ],
+  "graphics": [],
+  "shared_dependencies": [
+    {
+      "address": "00BEA8",
+      "size": 8,
+      "sha256": "b72acf7928272b6b88efd28448391505b3e4cc45fe4bc64a9c443acaba0aad3c"
+    }
+  ],
+  "open_dependencies": [
+    "sprite graphics review",
+    "unassisted room 0A5 clear"
+  ],
+  "unapplied_rom_patches": []
+}

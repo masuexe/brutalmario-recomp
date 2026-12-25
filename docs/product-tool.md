@@ -7,7 +7,7 @@ Resource names and hashes come from the existing restoration recipes.
 
 The console belongs to the game runtime. This tool assembles and qualifies its
 binary and assets; it does not inject a console into an older executable.
-For the active Public Beta, follow the [r52 workflow](../README.md).
+For the active Public Beta, follow the [r53 workflow](../README.md).
 
 ## Commands
 

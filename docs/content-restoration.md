@@ -110,6 +110,7 @@ ROM for the r49 language update. Starting at r46 still uses 73 inputs.
 | r50 | Verify initial save data against Demo 7. |
 | r51 | Verify both [Overworld music tables](demo11-overworld-music.md#product-integration-in-r51) against demoOnly1. |
 | r52 | Enable native enhancements while retaining the r51 ROM and packs. |
+| r53 | Fix custom sprite 7F (`ChangeMap16` bank-00 `$00:BEA8` lookup) in bank B4 for room 0A5; see [sprite-health-check-r53.md](sprite-health-check-r53.md). |
 
 ### Optional archive checks
 
