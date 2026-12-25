@@ -13,6 +13,7 @@ recorded in the report limits.
 import json
 from pathlib import Path
 
+from recipe_checks import report_cli, write_report
 from m1 import ROOT
 from qualify_demo11_lower_inner_music import capture
 from qualify_world1_next_course import require, sha, word
@@ -114,7 +115,7 @@ def check_route(host, route, script, native):
     return name, receipt, states
 
 
-def main():
+def main(output=ROOT / 'local/reports/demo11-star-upper-left-route.json'):
     cfg = json.loads((ROOT / 'config/restorations' / (HEAD + '.json')).read_text())
     rom = (ROOT / 'local/restoration' / HEAD / 'rom.sfc').read_bytes()
     require(sha(rom) == cfg['output']['sha256'], 'head ROM identity differs')
@@ -158,10 +159,9 @@ def main():
                           'The bay keyhole secret exit is not covered. The wiki route is: touch the top switch, let the water rise, lower it two levels, then take the key to the keyhole.',
                           'An unassisted full ascent is not claimed.',
                           'The save flag constants are recipient-local. The demoOnly1 line uses the same normal-clear value on these scripts.'])
-    output = ROOT / 'local/reports/demo11-star-upper-left-route.json'
-    output.write_text(json.dumps(report, indent=2) + '\n')
-    print('Upper-left Bay Star route checks passed: ' + str(output.relative_to(ROOT)))
+    write_report(output, report)
+    print('Upper-left Bay Star route checks passed: ' + str(output))
 
 
 if __name__ == '__main__':
-    main()
+    report_cli(main)

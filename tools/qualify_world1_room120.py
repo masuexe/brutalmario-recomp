@@ -9,6 +9,7 @@ import argparse
 import json
 from pathlib import Path
 
+from recipe_checks import write_report
 from prepare_rom import verify
 from qualify_world1_next_course import require, sha, word
 
@@ -25,7 +26,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--prepare-donor-script', action='store_true',
                         help='write the bounded donor prefix under ignored local storage')
+    parser.add_argument('--output', type=Path, default=ROOT / 'local/reports/world1-room120-qualification.json')
     args = parser.parse_args()
+    output = args.output
     if args.prepare_donor_script:
         content = donor_route()
         require(not DONOR_SCRIPT.exists() or DONOR_SCRIPT.read_text() == content,
@@ -127,9 +130,8 @@ def main():
               'limits': ['Assisted route; no unassisted full-course or secret exit qualification.',
                          'cheap_demo persistence is not claimed; donor route stops before reset.',
                          'Audible music and room120 death/re-entry remain unqualified.']}
-    output = ROOT / 'local/reports/world1-room120-qualification.json'
-    output.write_text(json.dumps(report, indent=2) + '\n')
-    print('Room120 checks passed: ' + str(output.relative_to(ROOT)))
+    write_report(output, report)
+    print('Room120 checks passed: ' + str(output))
 
 
 if __name__ == '__main__':

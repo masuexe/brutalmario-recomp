@@ -12,6 +12,7 @@ separate recoveries, recorded as open), which this checkpoint does not mask.
 import json
 from pathlib import Path
 
+from recipe_checks import report_cli, write_report
 from m1 import ROOT as REPO_ROOT
 from prepare_rom import verify
 from qualify_world1_next_course import require, sha, word
@@ -25,7 +26,7 @@ IDS = (0x144, 0x225, 0x224, 0x1B2, 0x190, 0x193, 0x10F, 0x127,
        0x208, 0x207, 0x126, 0x16C, 0x1AF, 0x1AE, 0x1B0, 0x163)
 
 
-def main():
+def main(output=ROOT / 'local/reports/demo11-star-gfx-batch-qualification.json'):
     candidate = (ROOT / 'local/restoration' / HEAD / 'rom.sfc').read_bytes()
     cfg = json.loads((ROOT / 'config/restorations' / (HEAD + '.json')).read_text())
     verify(candidate, cfg['output'], 'candidate')
@@ -79,10 +80,9 @@ def main():
         'limits': ['Music recoveries (songs 54/2E family), course traversal, sprites and clear '
                    'behaviour for the six rooms remain open, matching the demoOnly1-line order.'],
     }
-    output = ROOT / 'local/reports/demo11-star-gfx-batch-qualification.json'
-    output.write_text(json.dumps(report, indent=2) + '\n')
-    print('Star batch graphics checks passed: ' + str(output.relative_to(ROOT)))
+    write_report(output, report)
+    print('Star batch graphics checks passed: ' + str(output))
 
 
 if __name__ == '__main__':
-    main()
+    report_cli(main)

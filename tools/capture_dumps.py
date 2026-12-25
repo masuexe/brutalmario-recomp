@@ -47,19 +47,21 @@ def dump_tags(script):
 
 
 def checked_tags(script, *directories):
-    expected = sorted(dump_tags(script))
+    """Validate membership on disk and return the scripted execution order."""
+    tags = dump_tags(script)
+    expected = set(tags)
     for directory in directories:
-        actual = sorted(p.name.removesuffix('.wram.bin') for p in directory.glob('*.wram.bin'))
+        actual = {p.name.removesuffix('.wram.bin') for p in directory.glob('*.wram.bin')}
         if actual != expected:
-            missing = sorted(set(expected) - set(actual))
-            extra = sorted(set(actual) - set(expected))
+            missing = sorted(expected - actual)
+            extra = sorted(actual - expected)
             raise ValueError(f'{directory} dump set differs, missing {missing}, extra {extra}')
-    return expected
+    return tags
 
 
 def compare_dumps(old, new, script):
     comparisons = []
-    for tag in checked_tags(script, old, new):
+    for tag in sorted(checked_tags(script, old, new)):
         for suffix, size in SUFFIXES.items():
             filename = f'{tag}.{suffix}'
             left = (old / filename).read_bytes()

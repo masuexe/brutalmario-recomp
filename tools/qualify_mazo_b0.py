@@ -10,6 +10,7 @@ import argparse
 import json
 from pathlib import Path
 
+from recipe_checks import write_report
 from prepare_rom import verify
 from restore_star_world_1 import lorom, sha
 
@@ -163,6 +164,5 @@ if __name__ == '__main__':
                         default=ROOT/'local/reports/native-mazo-b0-final.json')
     args = parser.parse_args()
     report = qualify()
-    args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_text(json.dumps(report, indent=2)+'\n')
+    write_report(args.output, report)
     print(args.output, sha(args.output.read_bytes()))

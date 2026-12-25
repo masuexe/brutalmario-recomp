@@ -6,9 +6,10 @@ change. The settled sprite status array must match the cheap_demo donor, which
 is exactly what fails without the definition. Full traversal, exits, collectibles
 and audible output are not claimed here.
 """
-import hashlib, json
+import json
 from pathlib import Path
 
+from recipe_checks import report_cli, write_report
 from prepare_rom import verify
 from restore_star_world_1 import lorom, sprite_rooms
 from qualify_world1_next_course import require, sha, word
@@ -16,7 +17,7 @@ from qualify_world1_next_course import require, sha, word
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def main():
+def main(output=ROOT / 'local/reports/world1-room138-sprite-qualification.json'):
     cfg = json.loads((ROOT / 'config/restorations/world1-room138-sprite.json').read_text())
     candidate = (ROOT / 'local/restoration/world1-room138-sprite/rom.sfc').read_bytes()
     base = (ROOT / 'local/restoration/world1-room138-audio/rom.sfc').read_bytes()
@@ -114,10 +115,9 @@ def main():
         'limits': ['Entry and movement scope only; full traversal, exits and',
                    'collectibles are not re-qualified on this candidate here.',
                    'Audible output is not claimed. Room106 music remains deferred.']}
-    output = ROOT / 'local/reports/world1-room138-sprite-qualification.json'
-    output.write_text(json.dumps(report, indent=2) + '\n')
-    print('Room138 sprite checks passed: ' + str(output.relative_to(ROOT)))
+    write_report(output, report)
+    print('Room138 sprite checks passed: ' + str(output))
 
 
 if __name__ == '__main__':
-    main()
+    report_cli(main)

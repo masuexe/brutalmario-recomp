@@ -13,6 +13,7 @@ same scripts.
 import json
 from pathlib import Path
 
+from recipe_checks import report_cli, write_report
 from m1 import ROOT
 from qualify_demo11_lower_inner_music import capture
 from qualify_world1_next_course import require, sha
@@ -155,7 +156,7 @@ def compare_donor(reference, donor):
                     raise ValueError('route differs from demoOnly1 line: %s/%s/%s' % (route, tag, key))
 
 
-def main():
+def main(output=ROOT / 'local/reports/demo11-star1-route.json'):
     cfg = json.loads((ROOT / 'config/restorations' / (HEAD + '.json')).read_text())
     rom = (ROOT / 'local/restoration' / HEAD / 'rom.sfc').read_bytes()
     require(sha(rom) == cfg['output']['sha256'], 'head ROM identity differs')
@@ -182,10 +183,9 @@ def main():
                   limits=['The scripts use labelled map/player coordinate shortcuts and damage immunity; the goal and keyhole interactions are real guest actions.',
                           'This is the same bounded boundary the demoOnly1 line accepted: no unassisted full traversal, no Dragon Coin persistence claim and no audio claim.',
                           'The course graphics recovery remains pinned by the earlier Star1 graphics qualifier.'])
-    output = ROOT / 'local/reports/demo11-star1-route.json'
-    output.write_text(json.dumps(report, indent=2) + '\n')
-    print('Lower-left route checks passed: ' + str(output.relative_to(ROOT)))
+    write_report(output, report)
+    print('Lower-left route checks passed: ' + str(output))
 
 
 if __name__ == '__main__':
-    main()
+    report_cli(main)

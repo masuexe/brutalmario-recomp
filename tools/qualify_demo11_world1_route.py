@@ -10,6 +10,7 @@ hosts. The 1-1 goal approach itself remains the accepted assisted flight.
 import json
 from pathlib import Path
 
+from recipe_checks import report_cli, write_report
 from m1 import ROOT as REPO_ROOT
 from prepare_rom import verify
 from qualify_world1_next_course import require, sha, word
@@ -25,7 +26,7 @@ ALLOWED_FIXTURES = {0x109: 1, 0x100: 1, 0x1f11: 2, 0x1f17: 8, 0x1f1f: 8,
                     0x85: 1, 0x1490: 1, 0x1497: 1}
 
 
-def main():
+def main(output=ROOT / 'local/reports/demo11-world1-route-qualification.json'):
     candidate = (ROOT / 'local/restoration' / HEAD / 'rom.sfc').read_bytes()
     cfg = json.loads((ROOT / 'config/restorations' / (HEAD + '.json')).read_text())
     verify(candidate, cfg['output'], 'candidate')
@@ -100,10 +101,9 @@ def main():
                    'and course entry after the goal use no fixtures.',
                    'Onward 1-2 -> later World 1 map travel was not re-qualified here.'],
     }
-    output = ROOT / 'local/reports/demo11-world1-route-qualification.json'
-    output.write_text(json.dumps(report, indent=2) + '\n')
-    print('World 1 route repair checks passed: ' + str(output.relative_to(ROOT)))
+    write_report(output, report)
+    print('World 1 route repair checks passed: ' + str(output))
 
 
 if __name__ == '__main__':
-    main()
+    report_cli(main)

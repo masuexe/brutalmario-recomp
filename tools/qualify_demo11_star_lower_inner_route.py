@@ -15,6 +15,7 @@ reload are guest actions.
 import json
 from pathlib import Path
 
+from recipe_checks import report_cli, write_report
 from m1 import ROOT
 from qualify_demo11_lower_inner_music import capture
 from qualify_world1_next_course import require, sha, word
@@ -57,11 +58,11 @@ def state(capture_name, tag):
                 goal=body[GOAL_ACTIVE], ending=body[ENDING])
 
 
-def check_route(host, route, script, native):
+def check_route(host, route, script, native, rom_sha):
     tag = 'native' if native else 'ref'
     name = 'd11-li-' + route + '-' + tag
     directory, receipt = capture(name, HEAD, script, native)
-    require(receipt['rom_sha256'] == sha(head_rom), 'capture ROM differs: ' + name)
+    require(receipt['rom_sha256'] == rom_sha, 'capture ROM differs: ' + name)
     if route == 'route':
         for sample in ROUTE_SAMPLES['route']:
             body = state(name, sample)
@@ -122,16 +123,15 @@ def compare_samples(a, b, route):
                     f'sample differs: {route}/{sample}/{field}: {value} != {other}')
 
 
-def main():
-    global head_rom
+def main(output=ROOT / 'local/reports/demo11-star-lower-inner-route.json'):
     cfg = json.loads((ROOT / 'config/restorations' / (HEAD + '.json')).read_text())
-    head_rom = (ROOT / 'local/restoration' / HEAD / 'rom.sfc').read_bytes()
-    require(sha(head_rom) == cfg['output']['sha256'], 'head ROM identity differs')
+    rom_sha = sha((ROOT / 'local/restoration' / HEAD / 'rom.sfc').read_bytes())
+    require(rom_sha == cfg['output']['sha256'], 'head ROM identity differs')
     captures = {}
     for route, script in ROUTES.items():
-        name, receipt = check_route('reference', route, script, False)
+        name, receipt = check_route('reference', route, script, False, rom_sha)
         captures[name] = receipt
-        native_name, receipt = check_route('native', route, script, True)
+        native_name, receipt = check_route('native', route, script, True, rom_sha)
         captures[native_name] = receipt
         compare_samples(native_name, name, route)
     for route, script in ROUTES.items():
@@ -142,11 +142,11 @@ def main():
 
     build = json.loads((ROOT / 'local/build' / HEAD / 'm1-build.json').read_text())
     binary = ROOT / 'local/build' / HEAD / 'BrutalMarioDemo11StarWorldBgmSNESRecomp'
-    require(build['rom_sha256'] == sha(head_rom) and
+    require(build['rom_sha256'] == rom_sha and
             build['binary_sha256'] == sha(binary.read_bytes()), 'native build identity differs')
 
     report = dict(scope=__doc__.strip(), head=HEAD, donor_target=DONOR,
-                  rom_sha256=sha(head_rom), binary_sha256=build['binary_sha256'],
+                  rom_sha256=rom_sha, binary_sha256=build['binary_sha256'],
                   captures=captures,
                   wiki_sources=['https://brutalmario.fandom.com/wiki/Valley_Star',
                                 'https://brutalmario.fandom.com/wiki/Music',
@@ -156,10 +156,9 @@ def main():
                           'An unassisted 100-coin route and DK coverage are not claimed.',
                           'The cap music checks remain pinned by tools/qualify_demo11_lower_inner_music.py.',
                           'The save flag and SRAM constants are recipient-local. The demoOnly1 line matches them on these scripts.'])
-    output = ROOT / 'local/reports/demo11-star-lower-inner-route.json'
-    output.write_text(json.dumps(report, indent=2) + '\n')
-    print('Lower-inner Valley Star route checks passed: ' + str(output.relative_to(ROOT)))
+    write_report(output, report)
+    print('Lower-inner Valley Star route checks passed: ' + str(output))
 
 
 if __name__ == '__main__':
-    main()
+    report_cli(main)

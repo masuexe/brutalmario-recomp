@@ -63,7 +63,7 @@ def reference_capture(directory, script):
 
 def samples(directory):
     result = {}
-    tags = checked_tags((directory/'input.script').read_bytes(), directory)
+    tags = sorted(checked_tags((directory/'input.script').read_bytes(), directory))
     reference = read(directory/'receipt.json').get('stage') != 'native'
     suffixes = ({key: SUFFIXES[key] for key in ('wram.bin','vram.bin','sram.bin','fb.bgrx')}
                 if reference else SUFFIXES)

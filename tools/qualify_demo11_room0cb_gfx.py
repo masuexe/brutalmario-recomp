@@ -8,6 +8,7 @@ pointer is written; no room record changes.
 import json
 from pathlib import Path
 
+from recipe_checks import report_cli, write_report
 from m1 import ROOT as REPO_ROOT
 from prepare_rom import verify
 from restore_star_world_1 import lorom, lz2, pointer_offset
@@ -18,7 +19,7 @@ CLEAR_SCRIPT = 'recomp/inputs/world1-room138-clear-save.script'
 ROUTE_SCRIPT = 'recomp/inputs/world1-next-course-entry.script'
 
 
-def main():
+def main(output=ROOT / 'local/reports/demo11-room0cb-gfx-qualification.json'):
     cfg = json.loads((ROOT / 'config/restorations/demo11-room0cb-gfx.json').read_text())
     candidate = (ROOT / 'local/restoration/demo11-room0cb-gfx/rom.sfc').read_bytes()
     base = (ROOT / 'local/restoration/demo11-room138-audio/rom.sfc').read_bytes()
@@ -100,10 +101,9 @@ def main():
                               'not compared; the acceptance is structural plus regression.',
                               'Room 007 renders the shared graphics too but is not entered here.']
     report['limits'] = ['Linked dependency only; World 1 as a whole is not qualified on Demo 1-1.']
-    output = ROOT / 'local/reports/demo11-room0cb-gfx-qualification.json'
-    output.write_text(json.dumps(report, indent=2) + '\n')
-    print('Demo11 room0CB graphics checks passed: ' + str(output.relative_to(ROOT)))
+    write_report(output, report)
+    print('Demo11 room0CB graphics checks passed: ' + str(output))
 
 
 if __name__ == '__main__':
-    main()
+    report_cli(main)

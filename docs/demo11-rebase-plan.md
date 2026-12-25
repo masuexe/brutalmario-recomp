@@ -391,9 +391,19 @@ with the reference host: 198 sampled tags across the routes.
 Level mode and room agree at every sampled tag, and the final goal-tape, map-state,
 event and submap bytes agree on all eight routes. Player positions drift on the long
 assisted routes because input timing differs between hosts, so positions are excluded
-from the parity claim deliberately. Report:
-`local/reports/demo11-world1-route-parity.json`; tool:
-`tools/qualify_demo11_world1_routes.py`.
+from the parity claim.
+
+The archived `local/reports/demo11-world1-route-parity.json` selected the
+alphabetically last filename, giving `walk` once and `title` seven times.
+Its final-state fields do not establish endpoint parity. A separate replay
+with the same pinned scripts, ROM and host executables confirmed all 198
+mode/room pairs and all four bytes at each scripted endpoint. In table order
+the endpoints are `landed`, `completed_map`, `reentry`, `reentry`,
+`subroom_ability`, `reload_cave`, `reentry` and `next_late`.
+
+Use `python3 tools/qualify_demo11_world1_routes.py --output PATH` with the
+paired captures and a fresh report path. The qualifier checks both dump sets
+against the script and reads the samples in command order.
 
 ### 1-1 goal scripting hit a sprite-identity wall (2026-10-23)
 

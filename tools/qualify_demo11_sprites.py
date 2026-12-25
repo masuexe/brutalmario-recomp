@@ -5,12 +5,13 @@ Demo 1-1 keeps its custom sprite records in a different table from demoOnly1
 (0x31:8272, file 0x188272). Writing the reviewed cheap_demo blocks and records there
 restores the two sprites that 1-2 and room 138 place; both slots were default before.
 """
-import hashlib, json
+import json
 from pathlib import Path
 
+from recipe_checks import report_cli, write_report
 from m1 import ROOT as REPO_ROOT
 from prepare_rom import verify
-from qualify_world1_next_course import require, sha, word
+from qualify_world1_next_course import require, sha
 from restore_star_world_1 import lorom, sprite_rooms
 
 ROOT = Path(REPO_ROOT)
@@ -38,7 +39,7 @@ def slots(body):
     return sorted(out)
 
 
-def main():
+def main(output=ROOT / 'local/reports/demo11-sprite-ports.json'):
     head = (ROOT / 'local/restoration' / HEAD / 'rom.sfc').read_bytes()
     cfg = json.loads((ROOT / 'config/restorations' / (HEAD + '.json')).read_text())
     verify(head, cfg['output'], HEAD)
@@ -108,10 +109,9 @@ def main():
                         'differences are not part of this check.',
                         'The wider acceptance suite still pins the previous head and needs',
                         're-running against this one.']
-    output = ROOT / 'local/reports/demo11-sprite-ports.json'
-    output.write_text(json.dumps(report, indent=2) + '\n')
-    print('Demo11 sprite port checks passed: ' + str(output.relative_to(ROOT)))
+    write_report(output, report)
+    print('Demo11 sprite port checks passed: ' + str(output))
 
 
 if __name__ == '__main__':
-    main()
+    report_cli(main)

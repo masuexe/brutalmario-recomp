@@ -9,10 +9,10 @@ installs the reviewed cheap_demo block (byte-identical in demo8) and its
 adapted record; entry captures on both hosts must show the slot alive with the
 record's stock number, the custom flag and the decoded spawn position.
 """
-import hashlib
 import json
 from pathlib import Path
 
+from recipe_checks import report_cli, write_report
 from m1 import ROOT as REPO_ROOT
 from prepare_rom import verify
 from restore_star_world_1 import lorom, sprite_rooms
@@ -36,7 +36,7 @@ def slots(body):
     return out
 
 
-def main():
+def main(output=ROOT / 'local/reports/demo11-castle-sprite06.json'):
     head = (ROOT / 'local/restoration' / HEAD / 'rom.sfc').read_bytes()
     recipe = json.loads((ROOT / 'config/restorations' / (HEAD + '.json')).read_text())
     verify(head, recipe['output'], HEAD)
@@ -110,10 +110,9 @@ def main():
         '(interaction, animation, defeat) is not separately audited.',
         'Room 6E keeps placing the sprite; its playability on this line is not qualified.',
     ]
-    output = ROOT / 'local/reports/demo11-castle-sprite06.json'
-    output.write_text(json.dumps(report, indent=2) + '\n')
-    print('Castle sprite06 checks passed: ' + str(output.relative_to(ROOT)))
+    write_report(output, report)
+    print('Castle sprite06 checks passed: ' + str(output))
 
 
 if __name__ == '__main__':
-    main()
+    report_cli(main)

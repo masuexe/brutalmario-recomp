@@ -10,6 +10,7 @@ passes its original $0DDA request. Both hosts are checked.
 """
 import json
 
+from recipe_checks import report_cli, write_report
 from audit_demo11_line import allowed_regions
 from m1 import ROOT
 from prepare_rom import verify
@@ -17,7 +18,6 @@ from qualify_demo11_lower_inner_music import capture
 from qualify_world1_next_course import require, sha, word
 from restore_star_world_1 import lorom, make_candidate
 
-ROOT = Path = __import__('pathlib').Path(ROOT)
 HEAD = 'demo11-node-music'
 BASE = 'demo11-star-forest'
 FOREST_SCRIPT = 'star-world-forest-entry.script'
@@ -95,7 +95,7 @@ def verify_recipe():
     return base, final, cfg
 
 
-def check_forest_host(host, native):
+def check_forest_host(host, native, final_rom):
     directory, receipt = capture('d11-node-music-forest-' + host, HEAD, FOREST_SCRIPT, native)
     states = {tag: summary(directory, tag) for tag in
               ('entry180', 'entry600', 'entry1200', 'movement')}
@@ -128,13 +128,11 @@ def check_both_host(host, native):
     return directory.name, receipt, dict(room106=room106, room120=room120)
 
 
-def main():
-    global final_rom
+def main(output=ROOT / 'local/reports/demo11-node-music.json'):
     base, final, cfg = verify_recipe()
-    final_rom = final
     captures, results = {}, {}
     for host, native in (('ref', False), ('native', True)):
-        name, receipt, states = check_forest_host(host, native)
+        name, receipt, states = check_forest_host(host, native, final)
         captures[name] = receipt
         results['forest_' + host] = states
         name, receipt, states = check_both_host(host, native)
@@ -164,10 +162,9 @@ def main():
                   limits=['The test enters nodes through explicit map teleports; it qualifies the dispatch boundary, not ordinary overworld travel.',
                           'The room106 slot 0x33 choice remains the user-auditioned decision recorded in the room106 music report.',
                           'Other courses keep their existing requests; this check covers the forest node and the two room106/room120 nodes.'])
-    output = ROOT / 'local/reports/demo11-node-music.json'
-    output.write_text(json.dumps(report, indent=2) + '\n')
-    print('Node-scoped music dispatch checks passed: ' + str(output.relative_to(ROOT)))
+    write_report(output, report)
+    print('Node-scoped music dispatch checks passed: ' + str(output))
 
 
 if __name__ == '__main__':
-    main()
+    report_cli(main)

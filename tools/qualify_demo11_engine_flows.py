@@ -11,6 +11,7 @@ derivation.
 import hashlib, json
 from pathlib import Path
 
+from recipe_checks import report_cli, write_report
 from m1 import ROOT as REPO_ROOT
 from prepare_rom import verify
 from qualify_world1_next_course import require, sha, word
@@ -38,7 +39,7 @@ def sample(directory, tag):
     return (directory / (tag + '.wram.bin')).read_bytes()
 
 
-def main():
+def main(output=ROOT / 'local/reports/demo11-engine-flows.json'):
     candidate = (ROOT / 'local/restoration' / HEAD / 'rom.sfc').read_bytes()
     cfg = json.loads((ROOT / 'config/restorations' / (HEAD + '.json')).read_text())
     verify(candidate, cfg['output'], 'candidate')
@@ -114,10 +115,9 @@ def main():
                         'and this rerun verifies they still behave on the new base; the native',
                         'replays of the two turbo routes are too slow to include here.',
                         'Not a content qualification of the restored resources.']
-    output = ROOT / 'local/reports/demo11-engine-flows.json'
-    output.write_text(json.dumps(report, indent=2) + '\n')
-    print('Demo11 engine flow checks passed: ' + str(output.relative_to(ROOT)))
+    write_report(output, report)
+    print('Demo11 engine flow checks passed: ' + str(output))
 
 
 if __name__ == '__main__':
-    main()
+    report_cli(main)

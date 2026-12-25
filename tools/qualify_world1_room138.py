@@ -8,6 +8,7 @@ import csv
 import json
 from pathlib import Path
 
+from recipe_checks import report_cli, write_report
 from audit_lower_inner_music import song_graph
 from prepare_rom import verify
 from qualify_world1_next_course import require, sha, word
@@ -16,7 +17,7 @@ from restore_star_world_1 import adapt_music, lorom
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def main():
+def main(output=ROOT / 'local/reports/world1-room138-qualification.json'):
     cfg = json.loads((ROOT / 'config/restorations/world1-room138-audio.json').read_text())
     sequence_cfg = json.loads((ROOT / 'config/restorations/world1-room138.json').read_text())
     intermediate = (ROOT / 'local/restoration/world1-room138/rom.sfc').read_bytes()
@@ -170,10 +171,9 @@ def main():
               'baseline_stall_trace_sha256': sha(trace.read_bytes()), 'captures': captures,
               'limits': ['Room138 full course, exits, collectibles and audible output remain unqualified.',
                          'Room106 incorrect music remains deferred.']}
-    output = ROOT / 'local/reports/world1-room138-qualification.json'
-    output.write_text(json.dumps(report, indent=2) + '\n')
-    print('Room138 recovery checks passed: ' + str(output.relative_to(ROOT)))
+    write_report(output, report)
+    print('Room138 recovery checks passed: ' + str(output))
 
 
 if __name__ == '__main__':
-    main()
+    report_cli(main)

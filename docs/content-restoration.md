@@ -610,8 +610,12 @@ New chain: `demo11-base` -> `demo11-room106` -> `demo11-room010-gfx` ->
 selector, and the shared graphics `12A`. Custom sprites `8D` and `0B` are **not**
 ported; Demo 1-1 supplies working equivalents.
 
-Verification is consolidated in `tools/check_demo11_line.py`, which currently reports
-**10/10**:
+The original Demo 1-1 milestone covered ten checks. The current
+`tools/check_demo11_line.py` includes later batches as well. Historical Demo
+1-1 and World 1 qualification commands accept `--output PATH` for a fresh
+report where shown by `--help`. They refuse to replace differing report bytes.
+See the [World 1 endpoint correction](demo11-rebase-plan.md#native-parity-for-the-eight-transferable-routes)
+for the separate eight-route replay.
 
 - the five recoveries, each with its own pinned qualifier;
 - World 1 route parity (eight demoOnly1-era routes replayed on both hosts);

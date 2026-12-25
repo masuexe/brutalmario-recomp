@@ -17,6 +17,7 @@ import struct
 import wave
 from pathlib import Path
 
+from recipe_checks import report_cli, write_report
 from m1 import ROOT as REPO_ROOT
 from prepare_rom import verify
 from qualify_world1_next_course import require, sha, word
@@ -41,7 +42,7 @@ def rms_zc(path, at_s=45.0, dur=6.0):
     return rms, zc
 
 
-def main():
+def main(output=ROOT / 'local/reports/demo11-star-music-qualification.json'):
     candidate = (ROOT / 'local/restoration' / HEAD / 'rom.sfc').read_bytes()
     cfg = json.loads((ROOT / 'config/restorations' / (HEAD + '.json')).read_text())
     verify(candidate, cfg['output'], 'candidate')
@@ -104,10 +105,9 @@ def main():
                    'upper-inner (song 24), lower-inner (song 40) and center requests are separate '
                    'open items, as are sprites and clear behaviour for all six rooms.'],
     }
-    output = ROOT / 'local/reports/demo11-star-music-qualification.json'
-    output.write_text(json.dumps(report, indent=2) + '\n')
-    print('Star music checks passed: ' + str(output.relative_to(ROOT)))
+    write_report(output, report)
+    print('Star music checks passed: ' + str(output))
 
 
 if __name__ == '__main__':
-    main()
+    report_cli(main)

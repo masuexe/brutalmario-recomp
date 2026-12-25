@@ -8,6 +8,7 @@ disables them, walks left into the tape, and lets the game perform the clear.
 import hashlib, json
 from pathlib import Path
 
+from recipe_checks import report_cli, write_report
 from m1 import ROOT as REPO_ROOT
 from prepare_rom import verify
 from qualify_world1_next_course import require, sha, word
@@ -18,7 +19,7 @@ BINARY = 'BrutalMarioDemo11Sprite0BSNESRecomp'
 SCRIPT = 'recomp/inputs/demo11-world1-1-goal.script'
 
 
-def main():
+def main(output=ROOT / 'local/reports/demo11-world1-1-goal.json'):
     candidate = (ROOT / 'local/restoration' / HEAD / 'rom.sfc').read_bytes()
     cfg = json.loads((ROOT / 'config/restorations' / (HEAD + '.json')).read_text())
     verify(candidate, cfg['output'], 'candidate')
@@ -71,10 +72,9 @@ def main():
                               'invulnerability fixtures to reach the far end.',
                               'Next-course selection after the clear (the map cursor step is not',
                               'part of this route).']
-    output = ROOT / 'local/reports/demo11-world1-1-goal.json'
-    output.write_text(json.dumps(report, indent=2) + '\n')
-    print('Demo11 World 1-1 goal checks passed: ' + str(output.relative_to(ROOT)))
+    write_report(output, report)
+    print('Demo11 World 1-1 goal checks passed: ' + str(output))
 
 
 if __name__ == '__main__':
-    main()
+    report_cli(main)

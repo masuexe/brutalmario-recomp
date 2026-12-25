@@ -8,6 +8,7 @@ an ordinary route to the cap blocks, a full clear, or new listening acceptance.
 import json
 from pathlib import Path
 
+from recipe_checks import report_cli, write_report
 from audit_demo11_line import allowed_regions
 from m1 import ROOT
 from prepare_rom import verify
@@ -54,7 +55,7 @@ def song(rom, number):
     return rom[offset:offset+count+8], rom[offset+4:offset+count+4]
 
 
-def main():
+def main(output=ROOT / 'local/reports/demo11-lower-inner-music.json'):
     cfg = read_json(ROOT / 'config/restorations' / (HEAD + '.json'))
     rom = (ROOT / 'local/restoration' / HEAD / 'rom.sfc').read_bytes()
     base = (ROOT / 'local/restoration' / BASE / 'rom.sfc').read_bytes()
@@ -159,10 +160,9 @@ def main():
                           'Warp-star regression is a segment, not a full 100-coin clear.',
                           'No new listening acceptance claimed; song payloads match the previously accepted correction exactly.',
                           'Center entry and other restoration work remain open.'])
-    output = ROOT / 'local/reports/demo11-lower-inner-music.json'
-    output.write_text(json.dumps(report, indent=2) + '\n')
-    print('Lower-inner cap-expiry/music checks passed: ' + str(output.relative_to(ROOT)))
+    write_report(output, report)
+    print('Lower-inner cap-expiry/music checks passed: ' + str(output))
 
 
 if __name__ == '__main__':
-    main()
+    report_cli(main)

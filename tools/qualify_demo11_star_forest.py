@@ -9,6 +9,7 @@ agree with fresh demoOnly1-line forest captures under the same scripts.
 import json
 from pathlib import Path
 
+from recipe_checks import report_cli, write_report
 from audit_demo11_line import allowed_regions
 from m1 import ROOT
 from prepare_rom import verify
@@ -278,7 +279,7 @@ def compare_with_donor(reference, donor):
                 raise ValueError(f'route differs from demoOnly1 forest: {route}/{tag}/{key}')
 
 
-def main():
+def main(output=ROOT / 'local/reports/demo11-star-forest.json'):
     base, final, cfg, donor, changed = verify_recipe()
     captures = {}
     reference_captures, reference_states = check_host('ref', False)
@@ -308,10 +309,9 @@ def main():
                           'The course-buffer comparison covers the initialized level tilemap, Map16/level buffer and sprite data regions against fresh demoOnly1-line captures.',
                           'No listening acceptance is inferred; the course uses existing recipient song selections.',
                           'The center Boss ending, other full-course/DK/death coverage and the broader restoration remain open.'])
-    output = ROOT / 'local/reports/demo11-star-forest.json'
-    output.write_text(json.dumps(report, indent=2) + '\n')
-    print('Forest Star checks passed: ' + str(output.relative_to(ROOT)))
+    write_report(output, report)
+    print('Forest Star checks passed: ' + str(output))
 
 
 if __name__ == '__main__':
-    main()
+    report_cli(main)

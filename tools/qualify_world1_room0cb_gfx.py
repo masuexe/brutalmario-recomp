@@ -7,9 +7,10 @@ only the pointer is written. Room 0CB's actual entry is NOT established, so this
 checks the resource install and a room138 entry regression, not the hidden room's
 appearance.
 """
-import hashlib, json
+import json
 from pathlib import Path
 
+from recipe_checks import report_cli, write_report
 from prepare_rom import verify
 from restore_star_world_1 import lorom, lz2, pointer_offset
 from qualify_world1_next_course import require, sha, word
@@ -17,7 +18,7 @@ from qualify_world1_next_course import require, sha, word
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def main():
+def main(output=ROOT / 'local/reports/world1-room0cb-gfx-qualification.json'):
     cfg = json.loads((ROOT / 'config/restorations/world1-room0cb-gfx.json').read_text())
     candidate = (ROOT / 'local/restoration/world1-room0cb-gfx/rom.sfc').read_bytes()
     base = (ROOT / 'local/restoration/world1-room138-sprite/rom.sfc').read_bytes()
@@ -109,10 +110,9 @@ def main():
                    'therefore NOT verified, only the resource install.',
                    'Rooms 000, 100 and 116 select the same graphics and inherit the fix',
                    'without separate entry checks. Audible output is not claimed.']}
-    output = ROOT / 'local/reports/world1-room0cb-gfx-qualification.json'
-    output.write_text(json.dumps(report, indent=2) + '\n')
-    print('Room0CB graphics checks passed: ' + str(output.relative_to(ROOT)))
+    write_report(output, report)
+    print('Room0CB graphics checks passed: ' + str(output))
 
 
 if __name__ == '__main__':
-    main()
+    report_cli(main)

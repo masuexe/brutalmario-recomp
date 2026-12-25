@@ -14,6 +14,7 @@ place in the race counter. The secret branch is not covered by this check.
 import json
 from pathlib import Path
 
+from recipe_checks import report_cli, write_report
 from m1 import ROOT
 from qualify_demo11_lower_inner_music import capture
 from qualify_world1_next_course import require, sha, word
@@ -58,11 +59,11 @@ def music_requests(capture_name):
             and int(event['val'], 16) not in (0, 0x20, 0x80)]
 
 
-def check_route(host, route, script, native):
+def check_route(host, route, script, native, rom_sha):
     tag = 'native' if native else 'ref'
     name = 'd11-ui-' + route + '-' + tag
     directory, receipt = capture(name, HEAD, script, native)
-    require(receipt['rom_sha256'] == sha(head_rom), 'capture ROM differs: ' + name)
+    require(receipt['rom_sha256'] == rom_sha, 'capture ROM differs: ' + name)
     if route == 'entry':
         active = state(name, 'active')
         require(active['mode'] == 0x14 and active['room'] == 0x007 and active['lives'] == 4,
@@ -120,16 +121,15 @@ def compare_route(a, b, route, strict):
                         f'sample differs: {route}/{sample}/{field}: {value} != {other}')
 
 
-def main():
-    global head_rom
+def main(output=ROOT / 'local/reports/demo11-star-upper-inner-route.json'):
     cfg = json.loads((ROOT / 'config/restorations' / (HEAD + '.json')).read_text())
-    head_rom = (ROOT / 'local/restoration' / HEAD / 'rom.sfc').read_bytes()
-    require(sha(head_rom) == cfg['output']['sha256'], 'head ROM identity differs')
+    rom_sha = sha((ROOT / 'local/restoration' / HEAD / 'rom.sfc').read_bytes())
+    require(rom_sha == cfg['output']['sha256'], 'head ROM identity differs')
     captures = {}
     for route, script in ROUTES.items():
-        name, receipt = check_route('reference', route, script, False)
+        name, receipt = check_route('reference', route, script, False, rom_sha)
         captures[name] = receipt
-        native_name, receipt = check_route('native', route, script, True)
+        native_name, receipt = check_route('native', route, script, True, rom_sha)
         captures[native_name] = receipt
         compare_route(native_name, name, route, strict=(route != 'entry'))
     for route, script in ROUTES.items():
@@ -140,11 +140,11 @@ def main():
 
     build = json.loads((ROOT / 'local/build' / HEAD / 'm1-build.json').read_text())
     binary = ROOT / 'local/build' / HEAD / 'BrutalMarioDemo11StarWorldBgmSNESRecomp'
-    require(build['rom_sha256'] == sha(head_rom) and
+    require(build['rom_sha256'] == rom_sha and
             build['binary_sha256'] == sha(binary.read_bytes()), 'native build identity differs')
 
     report = dict(scope=__doc__.strip(), head=HEAD, donor_target=DONOR,
-                  rom_sha256=sha(head_rom), binary_sha256=build['binary_sha256'],
+                  rom_sha256=rom_sha, binary_sha256=build['binary_sha256'],
                   captures=captures,
                   wiki_sources=['https://brutalmario.fandom.com/wiki/Cave_Star',
                                 'https://brutalmario.fandom.com/wiki/Music',
@@ -154,10 +154,9 @@ def main():
                           'The normal clear is qualified. The secret branch is not covered; the Japanese wiki route requires defeating every Koopa so the goal block turns off, and the race-counter storage was not identified in this checkpoint.',
                           'The entry coaster positions differ by one frame between hosts (entry180 has a one-pixel offset; entry600 has a different coaster height). The check compares mode, room and player X high byte, not the exact coaster pixel.',
                           'An unassisted full traversal is not claimed. The save flag and SRAM constants are recipient-local.'])
-    output = ROOT / 'local/reports/demo11-star-upper-inner-route.json'
-    output.write_text(json.dumps(report, indent=2) + '\n')
-    print('Upper-inner Cave Star route checks passed: ' + str(output.relative_to(ROOT)))
+    write_report(output, report)
+    print('Upper-inner Cave Star route checks passed: ' + str(output))
 
 
 if __name__ == '__main__':
-    main()
+    report_cli(main)
